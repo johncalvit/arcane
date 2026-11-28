@@ -1916,7 +1916,7 @@
           <div class="field"><label>Restore Blood</label><input type="text" id="cf-blood" placeholder="0"></div>
           <div class="field"><label>Buff Attribute</label><input type="text" id="cf-buffattr" placeholder="e.g. Night Vision"></div>
           <div class="field"><label>Buff Amount</label><input type="text" id="cf-buffamount" placeholder="0"></div>
-          <div class="field"><label>Buff Duration (min)</label><input type="text" id="cf-buffminutes" placeholder="e.g. 10-100"></div>
+          <div class="field"><label>Buff Duration</label><input type="text" id="cf-buffminutes" placeholder="e.g. 10-100 (min) or 2-4 hours" title="How long the buff lasts on the game clock. A single number or a range (rolled each time it is used). Minutes unless you add a unit: rounds, hours or days. Blank = the GM ends it by hand."></div>
           <div class="field"><label>Blast Radius (ft)</label><input type="text" id="cf-blastradius" placeholder="0" title="Above 0 makes this a thrown explosive (a grenade) instead of something you drink"></div>
           <div class="field"><label>Blast Max Damage</label><input type="text" id="cf-blastdamage" placeholder="0"></div>
           <div class="field"><label>Blast Damage Type</label>
@@ -2128,7 +2128,7 @@
           <div class="field"><label>Secondary Chance % (Attack, on hit)</label><input type="text" id="spf-secondarychance" placeholder="e.g. 60 — rolled like Bleeding; blank/100 = guaranteed"></div>
           <div class="field"><label>Buff Attribute</label><input type="text" id="spf-buffattr" placeholder="e.g. Night Vision"></div>
           <div class="field"><label>Buff Amount</label><input type="text" id="spf-buffamount" placeholder="0"></div>
-          <div class="field"><label>Buff Duration (min)</label><input type="text" id="spf-buffminutes" placeholder="e.g. 10-100"></div>
+          <div class="field"><label>Buff Duration</label><input type="text" id="spf-buffminutes" placeholder="e.g. 10-100 (min) or 2-4 hours" title="A single number or a range (rolled each cast). Minutes unless you add a unit: rounds, hours or days. Use Effect Duration for a fixed time."></div>
           <div class="field" title="How long the spell's condition or buff lasts, counted on the game clock (a combat round is 3 seconds). Maintained spells last until the caster stops instead."><label>Effect Duration</label>
             <div style="display:flex;gap:6px;"><input type="text" id="spf-durn" placeholder="e.g. 10" style="width:80px;">
             <select id="spf-duru"><option value="">None</option><option value="rounds">rounds</option><option value="minutes">minutes</option><option value="hours">hours</option><option value="days">days</option></select></div></div>
@@ -3884,7 +3884,7 @@ function _spellDetailCardHTML(spell) {
       ${spell.saveFormula ? `<div class="ps-row"><span class="ps-label">Save</span><span class="ps-val">${_paEsc(spell.saveFormula)}</span></div>` : ''}
       ${spell.restoreToughness || spell.restoreStamina || spell.restoreBlood ? `<div class="ps-row"><span class="ps-label">Restores</span><span class="ps-val">${[['Toughness', spell.restoreToughness], ['Stamina', spell.restoreStamina], ['Blood', spell.restoreBlood]].filter(r => r[1]).map(r => r[0] + ' ' + r[1]).join(', ')}</span></div>` : ''}
       ${spell.setsCondition ? `<div class="ps-row"><span class="ps-label">Condition</span><span class="ps-val">${_paEsc(spell.setsCondition)}</span></div>` : ''}
-      ${spell.buffAttr ? `<div class="ps-row"><span class="ps-label">Buff</span><span class="ps-val">${_paEsc(spell.buffAttr)} +${_paEsc(String(spell.buffAmount))}${spell.buffMinutes ? ' for ' + _paEsc(String(spell.buffMinutes)) + ' min' : ''}</span></div>` : ''}
+      ${spell.buffAttr ? `<div class="ps-row"><span class="ps-label">Buff</span><span class="ps-val">${_paEsc(spell.buffAttr)} +${_paEsc(String(spell.buffAmount))}${spell.buffMinutes ? ' for ' + _paEsc(_fxDurLabel(spell.buffMinutes)) : ''}</span></div>` : ''}
       ${spell.maintained ? `<div class="ps-row"><span class="ps-label">Duration</span><span class="ps-val">Until the caster stops</span></div>`
         : (spell.durationUnit && spell.durationN > 0) ? `<div class="ps-row"><span class="ps-label">Duration</span><span class="ps-val">${_paEsc(String(spell.durationN))} ${_paEsc(String(spell.durationUnit))}</span></div>` : ''}
     </div>`;
@@ -7088,7 +7088,7 @@ function buildConsumablesManagerTable() {
   _alphaSort(CONSUMABLES, 'name').forEach((row, i) => {
     const restores = [];
     if (row.restoreToughness) restores.push(row.restoreToughness);
-    const buff = row.buffAttr ? `${row.buffAttr} +${row.buffAmount}${row.buffMinutes ? ' ('+row.buffMinutes+'m)' : ''}` : '—';
+    const buff = row.buffAttr ? `${row.buffAttr} +${row.buffAmount}${row.buffMinutes ? ' (' + (/[a-z]/i.test(row.buffMinutes) ? row.buffMinutes : row.buffMinutes + 'm') + ')' : ''}` : '—';
     const tr = document.createElement('tr');
     const nameCell = row.description
       ? `<td title="${row.description.replace(/"/g,'&quot;')}" style="cursor:help;border-bottom:1px dotted var(--text-dim);">${row.name}</td>`
@@ -8900,7 +8900,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261127c';
+const VERSION = 'v0.1.20261127d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10572,13 +10572,22 @@ function _fxSpellSeconds(spell) {
   if (!spell || spell.maintained) return 0;
   const u = FX_UNIT_SECONDS[String(spell.durationUnit || '').replace(/s$/, '')], n = Number(spell.durationN);
   if (u && n > 0) return Math.round(n * u);
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*$/.exec(String(spell.buffMinutes || ''));
-  if (m && spell.buffAttr) {
-    const lo = parseFloat(m[1]), hi = m[2] != null ? parseFloat(m[2]) : lo;
-    return Math.round((lo + Math.random() * Math.max(0, hi - lo)) * 60);
-  }
-  return 0;
+  return spell.buffAttr ? _fxParseDurationText(spell.buffMinutes) : 0;
 }
+// "20", "10-100" (minutes), or with a unit: "2-4 hours", "10 rounds", "1 day". A range is rolled once, evenly, so a
+// potion can last a different time each time it is drunk. 0 when it is empty or unreadable.
+function _fxParseDurationText(text) {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*([a-z]*)\s*$/i.exec(String(text || ''));
+  if (!m) return 0;
+  const w = m[3].toLowerCase();
+  const unit = !w ? 60 : /^r/.test(w) ? FX_UNIT_SECONDS.round : /^(m|min)/.test(w) ? 60 : /^(h|hr)/.test(w) ? 3600 : /^d/.test(w) ? 86400 : 0;
+  if (!unit) return 0;
+  const lo = parseFloat(m[1]), hi = m[2] != null ? parseFloat(m[2]) : lo;
+  return Math.round((lo + Math.random() * Math.max(0, hi - lo)) * unit);
+}
+function _fxDurLabel(text) { text = String(text || '').trim(); return /[a-z]/i.test(text) ? text : text + ' min'; }
+// "cast by Betty · " for a spell, "from Betty · " for an item.
+function _fxByLine(r) { return r.c ? (r.i ? 'from ' : 'cast by ') + r.c + ' · ' : ''; }
 function _fxParse(conds) {
   const out = [];
   for (const c of conds || []) {
@@ -10641,7 +10650,7 @@ async function _expireSpellEffects() {
 function _fxCalloutHTML(tokenId) {
   return _fxParse(getConditions(tokenId)).map(r => `<div class="fx-row" data-caster="${_paEsc(r.ct || '')}">
       <div style="flex:1;min-width:0;"><div class="fx-spell">${_paEsc(r.s)}</div>
-        <div class="fx-sub">${r.c ? 'cast by ' + _paEsc(r.c) + ' · ' : ''}${r.k === 'maintained' ? 'maintained' : _paEsc(_fxTimeLeft(r.e)) + ' left'}</div></div>
+        <div class="fx-sub">${_paEsc(_fxByLine(r))}${r.k === 'maintained' ? 'maintained' : _paEsc(_fxTimeLeft(r.e)) + ' left'}</div></div>
       <button class="fx-info" data-spell="${_paEsc(r.s)}" title="Spell details">ⓘ</button></div>`).join('');
 }
 function _fxPulseCaster(casterTokenId, on) {
@@ -10686,17 +10695,29 @@ function _fxRefreshBadge(tokenId, el, conds) {
   el.appendChild(b);
 }
 
+function _itemEffectCardHTML(c) {
+  const bits = [];
+  if (c.restoreToughness) bits.push('Restores ' + c.restoreToughness + ' Toughness');
+  if (c.restoreStamina) bits.push('Restores ' + c.restoreStamina + ' Stamina');
+  if (c.restoreBlood) bits.push('Restores ' + c.restoreBlood + ' Blood');
+  if (c.buffAttr) bits.push(`${c.buffAttr} +${c.buffAmount}${c.buffMinutes ? ' for ' + _fxDurLabel(c.buffMinutes) : ''}`);
+  return `<div style="font-weight:bold;color:var(--gold);font-size:1rem;margin-bottom:6px;">${_paEsc(c.name)}</div>`
+    + bits.map(b => `<div style="font-size:0.8rem;margin:2px 0;">${_paEsc(b)}</div>`).join('')
+    + (c.description ? `<div style="font-size:0.78rem;color:var(--text-dim);margin:8px 0;">${_paEsc(c.description)}</div>` : '');
+}
+
 // A spell's reference card in a small window (from the Active Effects list).
 function openSpellDetailModal(name) {
   const spell = SPELLS.find(s => s.name === name);
-  if (!spell) { showToast('That spell is not in this campaign\'s spell list.', 'warn'); return; }
+  const item = spell ? null : CONSUMABLES.find(c => c.name === name);
+  if (!spell && !item) { showToast('That spell is not in this campaign\'s spell list.', 'warn'); return; }
   document.getElementById('spell-detail-modal')?.remove();
   const ov = document.createElement('div');
   ov.id = 'spell-detail-modal';
   ov.style.cssText = 'position:fixed;inset:0;z-index:3200;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;';
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
   ov.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:16px 18px;width:380px;max-width:94vw;max-height:86vh;overflow:auto;">
-    ${_spellDetailCardHTML(spell)}<div style="text-align:right;"><button class="btn" id="sdm-close">Close</button></div></div>`;
+    ${spell ? _spellDetailCardHTML(spell) : _itemEffectCardHTML(item)}<div style="text-align:right;"><button class="btn" id="sdm-close">Close</button></div></div>`;
   document.body.appendChild(ov);
   ov.querySelector('#sdm-close').onclick = () => ov.remove();
 }
@@ -12530,6 +12551,8 @@ async function applyConsumable(consumable, targetToken, itemName, holderRef) {
         _refreshTokenBadges(ent.tokenId);
         const { error } = await sb.from('map_tokens').update({ conditions: t.conditions }).eq('id', ent.tokenId);
         if (error) _writeErrorToast(error, 'map_tokens (buff)');
+        // A potion with a duration is tracked on the game clock like a spell (a range such as "10-100" is rolled now).
+        await _addSpellEffect(ent.tokenId, Object.assign({}, consumable, { name: itemName }), getEntity(holderRef), { buff: `${attrDef.key}:${consumable.buffAmount}`, i: 1 });
       }
     }
   }

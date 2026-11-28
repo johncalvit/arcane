@@ -140,7 +140,7 @@ function _paSecEffects(ent) {
   if (!recs.length) return '';
   const rows = recs.map(r => `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:0.78rem;">
       <div style="flex:1;min-width:0;"><div style="color:var(--text);font-weight:bold;">${_paEsc(r.s)}</div>
-        <div style="color:var(--text-dim);font-size:0.7rem;">${r.c ? 'cast by ' + _paEsc(r.c) + ' · ' : ''}${r.k === 'maintained' ? 'maintained' : _paEsc(_fxTimeLeft(r.e)) + ' left'}</div></div>
+        <div style="color:var(--text-dim);font-size:0.7rem;">${_paEsc(_fxByLine(r))}${r.k === 'maintained' ? 'maintained' : _paEsc(_fxTimeLeft(r.e)) + ' left'}</div></div>
       <button class="pa-view-btn" data-pa="fx-info" data-spell="${_paEsc(r.s)}" title="Spell details">ⓘ</button></div>`).join('');
   return _paSection('Active Effects', rows);
 }

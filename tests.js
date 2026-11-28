@@ -1084,6 +1084,15 @@ test('Clock', 'night runs 19:00 to 06:00 and a clock-following map is dark by th
   } finally { [gameSeconds, _gameClockOk, mapDarkFlag, mapFollowClock] = keep; }
 });
 
+test('Effects', 'potion durations: a number, a range, or a unit, rolled when drunk', async T => {
+  T.eq(_fxParseDurationText('20'), 1200, 'bare number is minutes'); T.eq(_fxParseDurationText('2 hours'), 7200); T.eq(_fxParseDurationText('10 rounds'), 30);
+  T.eq(_fxParseDurationText('1 day'), 86400); T.eq(_fxParseDurationText(''), 0); T.eq(_fxParseDurationText('a while'), 0); T.eq(_fxParseDurationText('5 fortnights'), 0);
+  T.random(0); T.eq(_fxParseDurationText('2-4 hours'), 7200, 'bottom of the range'); T.random(0.999999); T.ok(_fxParseDurationText('2-4 hours') >= 14390, 'top of the range');
+  T.eq(_fxSpellSeconds({ name: 'Night Eyes', buffAttr: 'Night Vision', buffMinutes: '30' }), 1800, 'a potion record uses the same rule');
+  T.eq(_fxSpellSeconds({ name: 'Plain', buffMinutes: '30' }), 0, 'no buff, no timer');
+  T.ok(_fxByLine({ c: 'Betty', i: 1 }).startsWith('from Betty') && _fxByLine({ c: 'Betty' }).startsWith('cast by Betty'), 'items are "from", spells "cast by"');
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');
