@@ -26,7 +26,7 @@ This lists the conditions affecting the character. The GM and the game assign an
 
 ### Active Effects
 
-Below your conditions, **Active Effects** lists the lasting spells on you or on any token you can see: the spell, who cast it (magic is obvious, so everyone can see the caster), how long is left, and an ⓘ that opens the spell's details. A timed effect ends by itself when the game clock reaches its end (a combat round is 3 seconds, so a ten-round spell lasts thirty seconds of game time), and a maintained spell ends when its caster stops sustaining it. The GM sets a spell's Effect Duration in Game Config under Spells.
+Below your conditions, **Active Effects** lists the lasting spells on you or on any token you can see: the spell, who cast it (magic is obvious, so everyone can see the caster), how long is left, and an ⓘ that opens the spell's details. A timed effect ends by itself when the game clock reaches its end (a combat round is 3 seconds, so a ten-round spell lasts thirty seconds of game time), and a maintained spell ends when its caster stops sustaining it. A token with lasting effects also shows a ✨ badge (with a count when there are several). Click it for a small list of the same details, and hover it, or any row, to make the caster's token glow so you can see where the power comes from. The GM sets a spell's Effect Duration in Game Config under Spells.
 
 ### Combat
 

@@ -590,6 +590,22 @@
   }
   .token-ring img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
   .token-icon { font-size: 1.2rem; }
+  .token-fx-badge {
+    position: absolute; transform: translate(-50%, -50%); z-index: 23; cursor: pointer;
+    font-size: 0.7rem; line-height: 1; padding: 1px 3px; border-radius: 9px;
+    background: rgba(20,12,36,0.85); border: 1px solid #c8a0ff; color: #f0e0ff; white-space: nowrap;
+  }
+  .token-fx-badge:hover { background: rgba(60,30,100,0.95); }
+  @keyframes fx-caster-pulse { 0%,100% { filter: drop-shadow(0 0 2px #c8a0ff); } 50% { filter: drop-shadow(0 0 12px #e8c8ff) drop-shadow(0 0 6px #c060e0); } }
+  .map-token.fx-caster-pulse .token-ring { animation: fx-caster-pulse 0.8s ease-in-out infinite; border-color: #e8c8ff; }
+  #fx-callout { position: fixed; z-index: 3100; width: 250px; background: var(--bg2); border: 1px solid var(--gold); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 18px rgba(0,0,0,0.6); }
+  #fx-callout .fx-title { font-size: 0.7rem; color: var(--gold); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
+  #fx-callout .fx-row { display: flex; align-items: center; gap: 8px; padding: 5px 2px; border-top: 1px solid var(--border); font-size: 0.78rem; }
+  #fx-callout .fx-row:hover { background: rgba(200,160,255,0.1); }
+  #fx-callout .fx-spell { color: var(--text); font-weight: bold; }
+  #fx-callout .fx-sub { color: var(--text-dim); font-size: 0.7rem; }
+  #fx-callout .fx-info { background: none; border: 1px solid var(--border); border-radius: 50%; color: var(--text-dim); cursor: pointer; width: 22px; height: 22px; }
+  .map-token.token-shadow .token-fx-badge { display: none; }
   .token-cond-overlay {
     position: absolute;
     top: 50%; left: 50%;
@@ -8885,7 +8901,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261126z';
+const VERSION = 'v0.1.20261127a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10583,6 +10599,57 @@ async function _expireSpellEffects() {
     }
   }
 }
+// ── Token effect badge + callout ───────────────────────────────────────────────
+// A token carrying lasting spell effects shows a ✨ badge with the count. Clicking it opens a callout listing each effect
+// (spell, caster, time left, spell details link). Hovering the badge or a row pulses the caster's token so the power
+// visibly traces back to whoever cast it.
+function _fxCalloutHTML(tokenId) {
+  return _fxParse(getConditions(tokenId)).map(r => `<div class="fx-row" data-caster="${_paEsc(r.ct || '')}">
+      <div style="flex:1;min-width:0;"><div class="fx-spell">${_paEsc(r.s)}</div>
+        <div class="fx-sub">${r.c ? 'cast by ' + _paEsc(r.c) + ' · ' : ''}${r.k === 'maintained' ? 'maintained' : _paEsc(_fxTimeLeft(r.e)) + ' left'}</div></div>
+      <button class="fx-info" data-spell="${_paEsc(r.s)}" title="Spell details">ⓘ</button></div>`).join('');
+}
+function _fxPulseCaster(casterTokenId, on) {
+  document.querySelectorAll('.map-token.fx-caster-pulse').forEach(e => e.classList.remove('fx-caster-pulse'));
+  if (on && casterTokenId) document.getElementById('token-' + casterTokenId)?.classList.add('fx-caster-pulse');
+}
+function _fxCloseCallout() { document.getElementById('fx-callout')?.remove(); _fxPulseCaster(null, false); }
+function _fxOpenCallout(tokenId, anchor) {
+  const had = document.getElementById('fx-callout')?.dataset.token === tokenId;
+  _fxCloseCallout();
+  if (had) return;
+  const html = _fxCalloutHTML(tokenId);
+  if (!html) return;
+  const box = document.createElement('div');
+  box.id = 'fx-callout'; box.dataset.token = tokenId;
+  box.innerHTML = `<div class="fx-title">Active effects · ${_paEsc(mapTokens[tokenId]?.label || '')}</div>${html}`;
+  document.body.appendChild(box);
+  const a = anchor.getBoundingClientRect(), b = box.getBoundingClientRect();
+  box.style.left = Math.max(6, Math.min(innerWidth - b.width - 6, a.left)) + 'px';
+  box.style.top = Math.max(6, Math.min(innerHeight - b.height - 6, a.bottom + 6)) + 'px';
+  box.addEventListener('mousedown', e => e.stopPropagation());
+  box.addEventListener('click', e => { const i = e.target.closest('.fx-info'); if (i) openSpellDetailModal(i.dataset.spell); });
+  box.addEventListener('mouseover', e => { const r = e.target.closest('.fx-row'); _fxPulseCaster(r?.dataset.caster, !!r); });
+  box.addEventListener('mouseleave', () => _fxPulseCaster(null, false));
+}
+document.addEventListener('mousedown', e => { if (!e.target.closest('#fx-callout, .token-fx-badge')) _fxCloseCallout(); });
+function _fxRefreshBadge(tokenId, el, conds) {
+  el.querySelector('.token-fx-badge')?.remove();
+  const recs = conds.has('dead') ? [] : _fxParse(conds);
+  if (!recs.length) return;
+  const size = getTokenSize(mapTokens[tokenId]), off = Math.round(size * 0.354);
+  const b = document.createElement('div');
+  b.className = 'token-fx-badge';
+  b.title = recs.length + ' active spell effect' + (recs.length === 1 ? '' : 's');
+  b.style.left = `calc(50% - ${off}px)`; b.style.top = `calc(50% - ${off}px)`;
+  b.textContent = '✨' + (recs.length > 1 ? recs.length : '');
+  b.addEventListener('mousedown', e => e.stopPropagation()); // clicking the badge must not start a token drag
+  b.addEventListener('click', e => { e.stopPropagation(); _fxOpenCallout(tokenId, b); });
+  b.addEventListener('mouseenter', () => { const first = recs[0]; _fxPulseCaster(first.ct, true); });
+  b.addEventListener('mouseleave', () => { if (!document.getElementById('fx-callout')) _fxPulseCaster(null, false); });
+  el.appendChild(b);
+}
+
 // A spell's reference card in a small window (from the Active Effects list).
 function openSpellDetailModal(name) {
   const spell = SPELLS.find(s => s.name === name);
@@ -11002,6 +11069,7 @@ function _refreshTokenBadges(tokenId) {
   scheduleLights(); // a light-spell condition may have just been added or cleared
   el.querySelectorAll('.token-cond-overlay').forEach(b => b.remove());
   const conds = getConditions(tokenId);
+  _fxRefreshBadge(tokenId, el, conds);
   if (!conds.size) { el.querySelector('.token-label-icons')?.remove(); return; }
 
   // Most severe critical condition gets a large centered overlay on the token image

@@ -1057,6 +1057,19 @@ test('Effects', 'a timed effect ends when the clock passes it, unwinding its con
   T.ok(tk.conditions.includes('buffed') && tk.conditions.includes('buff:Speed:3'), 'a buff that has not ended is untouched');
 });
 
+test('Effects', 'the token callout lists each effect with its caster and time left', async T => {
+  T.map();
+  const tk = T.token('t1', 50, 50);
+  tk.conditions = ['fx:' + JSON.stringify({ s: 'Haste', c: 'Betty', ct: 'c1', e: gameSeconds + 600, k: 'timed' }), 'fx:' + JSON.stringify({ s: 'Ice Shield', c: 'Orin', ct: 'c2', e: null, k: 'maintained' }), 'bleeding'];
+  const html = _fxCalloutHTML('t1');
+  T.ok(html.includes('Haste') && html.includes('cast by Betty') && html.includes('10 min left'), 'timed row');
+  T.ok(html.includes('Ice Shield') && html.includes('maintained') && html.includes('data-caster="c2"'), 'maintained row names its caster token');
+  T.ok(!html.includes('bleeding'), 'ordinary conditions are not listed');
+  const el = document.createElement('div'); document.body.appendChild(el);
+  try { _fxRefreshBadge('t1', el, getConditions('t1')); T.eq(el.querySelector('.token-fx-badge')?.textContent, '✨2', 'badge shows the count'); }
+  finally { el.remove(); }
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');
