@@ -110,6 +110,8 @@ The GM may also have hidden things on the map — traps, secret doors, switches.
 
 The campaign has one clock, shown in the header as the day and time (for example "Day 12 · 14:30"). Everyone sees it. The GM clicks it to pass time: type a number and pick minutes, hours, days or weeks, or use a preset (an 8 hour sleep, a 7 day rest). Every combat round adds 3 seconds. Passing more than a minute ends any maintained spell, because a caster cannot hold one across a night's rest. The GM can also set the clock to any day and time.
 
+**Day and night.** The lighting button on the Maps & Notes tab cycles three modes for the active map: **Always day**, **Always dark** (dungeons, buildings) and **Clock**. A Clock map is dark from 19:00 to 06:00 and light otherwise, every day, with no twilight. When dusk or dawn arrives, including in the middle of a fight, a banner appears on everyone's screen and a line goes in the Journal. Maps keep whatever mode they had until the GM switches them to Clock.
+
 ## Journal
 
 The Journal (bottom left) records what happens during the session — attacks, damage, spells, and so on — so you can scroll back if you missed something. It is saved for the campaign, so it is still there after a reload or the next session. Only the GM can permanently clear the history (the ✕ button, with a confirmation); for players, ✕ just hides the entries on their own screen until they reload.

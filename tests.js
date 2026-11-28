@@ -1070,6 +1070,20 @@ test('Effects', 'the token callout lists each effect with its caster and time le
   finally { el.remove(); }
 });
 
+test('Clock', 'night runs 19:00 to 06:00 and a clock-following map is dark by the clock, other maps by their own setting', async T => {
+  T.eq(_isNightTime(5 * 3600 + 59 * 60), true, '05:59 is night'); T.eq(_isNightTime(6 * 3600), false, '06:00 is day');
+  T.eq(_isNightTime(18 * 3600 + 59 * 60), false, '18:59 is day'); T.eq(_isNightTime(19 * 3600), true, '19:00 is night');
+  T.eq(_isNightTime(86400 * 3 + 2 * 3600), true, 'works on later days');
+  const keep = [gameSeconds, _gameClockOk, mapDarkFlag, mapFollowClock];
+  try {
+    _gameClockOk = true; gameSeconds = 12 * 3600;
+    mapFollowClock = false; mapDarkFlag = true; T.eq(_effectiveMapDark(), true, 'always dark stays dark at noon');
+    mapDarkFlag = false; T.eq(_effectiveMapDark(), false, 'always day');
+    mapFollowClock = true; T.eq(_effectiveMapDark(), false, 'clock at noon is day'); gameSeconds = 22 * 3600; T.eq(_effectiveMapDark(), true, 'clock at 22:00 is night');
+    _gameClockOk = false; T.eq(_effectiveMapDark(), false, 'no clock available: falls back to the map flag');
+  } finally { [gameSeconds, _gameClockOk, mapDarkFlag, mapFollowClock] = keep; }
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');

@@ -8900,7 +8900,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261127b';
+const VERSION = 'v0.1.20261127c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10487,7 +10487,7 @@ async function loadGameClock() {
   _gameClockOk = false;
   if (!currentCampaignId) { renderGameClock(); return; }
   const { data, error } = await sb.from('campaigns').select('game_seconds').eq('id', currentCampaignId).maybeSingle();
-  if (!error && data && data.game_seconds != null) { gameSeconds = Number(data.game_seconds) || 0; _gameClockOk = true; }
+  if (!error && data && data.game_seconds != null) { gameSeconds = Number(data.game_seconds) || 0; _gameClockOk = true; _applyMapLighting(false); }
   renderGameClock();
 }
 // GM only: move the clock forward by `delta` seconds (or, with opts.set, to an absolute time). Returns true if it moved.
@@ -10499,6 +10499,7 @@ async function advanceGameClock(delta, opts) {
   const moved = next - gameSeconds;
   gameSeconds = next;
   renderGameClock();
+  _applyMapLighting(true);
   const { error } = await sb.from('campaigns').update({ game_seconds: gameSeconds }).eq('id', currentCampaignId);
   if (error) _writeErrorToast(error, 'campaigns (game clock)');
   // Nobody can sustain a spell across more than a minute of passing time: maintained spells end.
@@ -10521,6 +10522,41 @@ async function passGameTime(n, unit) {
 }
 // Each combat round is 3 seconds of game time (called from the GM's round advance).
 function _gameClockCombatRound() { if (isGM() && _gameClockOk) advanceGameClock(COMBAT_ROUND_SECONDS, { silent: true }); }
+
+// ── Day / night from the clock ────────────────────────────────────────────────
+// A map is in one of three lighting modes: Day (always), Dark (always: dungeons, interiors) or Clock (dark from dusk to
+// dawn, every day, no twilight). In Clock mode the game clock decides; dusk or dawn arriving shows a banner to everyone.
+const DUSK_HOUR = 19, DAWN_HOUR = 6;
+var mapDarkFlag = false, mapFollowClock = false;
+function _isNightTime(sec) { const h = (((sec % 86400) + 86400) % 86400) / 3600; return h >= DUSK_HOUR || h < DAWN_HOUR; }
+function _effectiveMapDark() { return (mapFollowClock && _gameClockOk) ? _isNightTime(gameSeconds) : !!mapDarkFlag; }
+// Re-derive the lighting after the clock or the map's mode changes; `loud` announces a dusk/dawn change that the clock caused.
+function _applyMapLighting(loud) {
+  const was = mapIsDark;
+  mapIsDark = _effectiveMapDark();
+  if (mapIsDark === was) return;
+  _updateMapLightingBtn();
+  if (typeof drawSentinelRanges === 'function') drawSentinelRanges();
+  scheduleLights();
+  if (loud && mapFollowClock) {
+    _lightingBanner(mapIsDark);
+    if (isGM()) logCombat(mapIsDark ? `Dusk falls. It is now ${formatGameClock(gameSeconds)}.` : `Dawn breaks. It is now ${formatGameClock(gameSeconds)}.`, 'roll');
+  }
+}
+function _lightingBanner(dark) {
+  document.getElementById('lighting-banner')?.remove();
+  const b = document.createElement('div');
+  b.id = 'lighting-banner';
+  b.style.cssText = 'position:fixed;top:22%;left:50%;transform:translateX(-50%);z-index:3300;padding:14px 34px;border-radius:12px;pointer-events:none;'
+    + 'font-size:1.6rem;font-weight:bold;letter-spacing:0.08em;text-align:center;transition:opacity 1.2s;opacity:0;'
+    + (dark ? 'background:rgba(14,12,40,0.92);color:#b8c4ff;border:2px solid #6a78d8;' : 'background:rgba(80,50,10,0.92);color:#ffe2a0;border:2px solid #e0a040;')
+    + 'box-shadow:0 0 40px ' + (dark ? 'rgba(90,110,230,0.7)' : 'rgba(255,190,80,0.7)') + ';';
+  b.innerHTML = dark ? '🌙 Dusk falls<div style="font-size:0.8rem;font-weight:normal;letter-spacing:0;margin-top:4px;">The light fails. Characters now rely on Night Vision and light sources.</div>'
+                     : '🌅 Dawn breaks<div style="font-size:0.8rem;font-weight:normal;letter-spacing:0;margin-top:4px;">Daylight returns.</div>';
+  document.body.appendChild(b);
+  requestAnimationFrame(() => { b.style.opacity = '1'; });
+  setTimeout(() => { b.style.opacity = '0'; setTimeout(() => b.remove(), 1300); }, 5000);
+}
 
 // ═══ ACTIVE SPELL EFFECTS ═══════════════════════════════════════════════════
 // Every lasting spell effect on a token is recorded as a hidden marker on that token:
@@ -17954,7 +17990,7 @@ function subscribeMapRealtime() {
       filter: `id=eq.${currentCampaignId}`,
     }, payload => {
       if (payload.new.game_seconds != null && Number(payload.new.game_seconds) !== gameSeconds) {
-        gameSeconds = Number(payload.new.game_seconds) || 0; _gameClockOk = true; renderGameClock();
+        gameSeconds = Number(payload.new.game_seconds) || 0; _gameClockOk = true; renderGameClock(); _applyMapLighting(true);
         if (typeof refreshUI === 'function') refreshUI(); // time-left readouts
         if (document.getElementById('game-clock-panel')) openGameClockPanel();
       }
@@ -18130,7 +18166,8 @@ function subscribeMapRealtime() {
     // The GM flipped the active map's Day/Dark lighting (see
     // toggleMapLighting) — every Vigilant cone depends on this, so redraw.
     .on('broadcast', { event: 'map-lighting-sync' }, ({ payload }) => {
-      mapIsDark = !!payload.dark;
+      mapDarkFlag = !!payload.dark; mapFollowClock = !!payload.clock;
+      mapIsDark = _effectiveMapDark();
       _updateMapLightingBtn();
       if (typeof drawSentinelRanges === 'function') drawSentinelRanges();
       scheduleLights();
@@ -18339,8 +18376,10 @@ async function loadActiveMap(mapId) {
   // it yet (see supabase-add-map-lighting.sql) still loads the map fine;
   // this just silently defaults to Day instead of breaking map loading for
   // every player. See toggleMapLighting/_vigilantVisionRangeFt.
-  const { data: lightData } = await sb.from('maps').select('dark').eq('id', mapId).single();
-  mapIsDark = !!lightData?.dark;
+  let { data: lightData, error: lightErr } = await sb.from('maps').select('dark, light_clock').eq('id', mapId).single();
+  if (lightErr) ({ data: lightData } = await sb.from('maps').select('dark').eq('id', mapId).single()); // light_clock column not added yet
+  mapDarkFlag = !!lightData?.dark; mapFollowClock = !!lightData?.light_clock;
+  mapIsDark = _effectiveMapDark();
   _updateMapLightingBtn();
   if (typeof drawSentinelRanges === 'function') drawSentinelRanges();
   scheduleLights();
@@ -18457,20 +18496,27 @@ async function activateMap(mapId) {
 // syncs wall changes.
 async function toggleMapLighting() {
   if (!isGM() || !activeMapId) return;
-  mapIsDark = !mapIsDark;
+  // Day -> Dark -> Clock -> Day (Clock is skipped when this campaign has no game clock yet).
+  if (mapFollowClock) { mapFollowClock = false; mapDarkFlag = false; }
+  else if (mapDarkFlag) { mapDarkFlag = false; if (_gameClockOk) mapFollowClock = true; }
+  else mapDarkFlag = true;
+  mapIsDark = _effectiveMapDark();
   _updateMapLightingBtn();
   drawSentinelRanges();
   scheduleLights();
-  mapChannel?.send({ type: 'broadcast', event: 'map-lighting-sync', payload: { dark: mapIsDark } });
-  const { error } = await sb.from('maps').update({ dark: mapIsDark }).eq('id', activeMapId);
+  mapChannel?.send({ type: 'broadcast', event: 'map-lighting-sync', payload: { dark: mapDarkFlag, clock: mapFollowClock } });
+  let { error } = await sb.from('maps').update({ dark: mapDarkFlag, light_clock: mapFollowClock }).eq('id', activeMapId);
+  if (error) ({ error } = await sb.from('maps').update({ dark: mapDarkFlag }).eq('id', activeMapId));
   if (error) showToast('Lighting set locally, but not saved — ask the GM to run supabase-add-map-lighting.sql', 'error');
+  else if (mapFollowClock) { const { error: e2 } = await sb.from('maps').select('light_clock').eq('id', activeMapId).limit(1); if (e2) showToast('Clock lighting is not saved yet — run supabase-map-light-clock.sql', 'error'); }
 }
 
 function _updateMapLightingBtn() {
   const btn = document.getElementById('map-lighting-btn');
   if (!btn) return;
-  btn.textContent = mapIsDark ? '🌙 Dark' : '☀ Day';
-  btn.title = 'Vigilant vision cones use ' + (mapIsDark ? 'Night' : 'Day') + ' Vision on this map. Click to switch.';
+  btn.textContent = mapFollowClock ? `🕐 Clock: ${mapIsDark ? '🌙 Night' : '☀ Day'}` : mapDarkFlag ? '🌙 Always dark' : '☀ Always day';
+  btn.title = 'Lighting on this map (Vigilant cones, darkness, vision). Click to cycle: Always day, Always dark, Clock (dark from 19:00 to 06:00 by the game clock). Now: '
+    + (mapFollowClock ? 'Clock' : mapDarkFlag ? 'Always dark' : 'Always day') + '.';
 }
 
 // ─── Map upload ───────────────────────────────────────────────────────────────
