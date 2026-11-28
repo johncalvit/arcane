@@ -8876,7 +8876,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261126x';
+const VERSION = 'v0.1.20261126y';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10503,25 +10503,26 @@ function openGameClockPanel() {
   const p = _gameClockParts(gameSeconds);
   const box = document.createElement('div');
   box.id = 'game-clock-panel';
-  box.style.cssText = 'position:fixed;top:54px;right:16px;z-index:3100;background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:14px 16px;width:300px;max-width:92vw;font-family:var(--ui-font);font-size:0.82rem;color:var(--text);box-shadow:0 4px 16px rgba(0,0,0,0.5);';
-  const inp = 'background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:4px;font-family:var(--ui-font);font-size:0.82rem;padding:3px 6px;';
+  box.style.cssText = 'position:fixed;top:54px;right:16px;z-index:3100;background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:14px 16px;width:300px;max-width:92vw;font-family:var(--ui-font);font-size:0.82rem;line-height:1.3;color:var(--text);box-shadow:0 4px 16px rgba(0,0,0,0.5);';
+  const inp = 'background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:4px;font-family:var(--ui-font);font-size:0.82rem;padding:4px 6px;box-sizing:border-box;';
+  const btn = 'padding:5px 10px;font-size:0.78rem;white-space:nowrap;cursor:pointer;';
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
       <b style="color:var(--gold2);">🕰 ${_paEsc(formatGameClock(gameSeconds))}</b>
-      <button class="btn-sm" id="gcp-close" title="Close">✕</button></div>
+      <button class="btn-sm" id="gcp-close" title="Close" style="${btn}">✕</button></div>
     <div style="color:var(--text-dim);font-size:0.72rem;margin-bottom:4px;">Pass time</div>
-    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
-      <input id="gcp-n" type="number" min="0" step="any" value="1" style="width:70px;${inp}">
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+      <input id="gcp-n" type="number" min="0" step="any" value="1" style="width:72px;${inp}">
       <select id="gcp-unit" style="${inp}">${['minute', 'hour', 'day', 'week'].map(u => `<option value="${u}">${u}s</option>`).join('')}</select>
-      <button class="btn" id="gcp-pass" style="padding:4px 12px;">Pass</button></div>
-    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px;">
-      ${GAME_TIME_PRESETS.map((q, i) => `<button class="btn-sm" data-preset="${i}">${_paEsc(q.label)}</button>`).join('')}</div>
+      <button class="btn" id="gcp-pass" style="${btn}">Pass</button></div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px;">
+      ${GAME_TIME_PRESETS.map((q, i) => `<button class="btn-sm" data-preset="${i}" style="${btn}">${_paEsc(q.label)}</button>`).join('')}</div>
     <div style="color:var(--text-dim);font-size:0.72rem;margin-bottom:4px;">Set the clock</div>
-    <div style="display:flex;gap:6px;align-items:center;">
-      Day <input id="gcp-day" type="number" min="1" value="${p.day}" style="width:64px;${inp}">
-      <input id="gcp-hh" type="number" min="0" max="23" value="${p.hh}" style="width:50px;${inp}">:<input id="gcp-mm" type="number" min="0" max="59" value="${p.mm}" style="width:50px;${inp}">
-      <button class="btn-sm" id="gcp-set">Set</button></div>
-    <div style="color:var(--text-dim);font-size:0.68rem;margin-top:10px;">Each combat round adds 3 seconds. Passing more than a minute ends maintained spells.</div>`;
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span>Day</span><input id="gcp-day" type="number" min="1" value="${p.day}" style="width:64px;${inp}">
+      <input id="gcp-hh" type="number" min="0" max="23" value="${p.hh}" style="width:52px;${inp}"><span>:</span><input id="gcp-mm" type="number" min="0" max="59" value="${p.mm}" style="width:52px;${inp}">
+      <button class="btn-sm" id="gcp-set" style="${btn}">Set</button></div>
+    <div style="color:var(--text-dim);font-size:0.68rem;margin-top:12px;line-height:1.4;">Each combat round adds 3 seconds. Passing more than a minute ends maintained spells.</div>`;
   document.body.appendChild(box);
   const refresh = () => { box.querySelector('b').textContent = '🕰 ' + formatGameClock(gameSeconds); };
   box.querySelector('#gcp-close').onclick = () => box.remove();
