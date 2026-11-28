@@ -1026,6 +1026,37 @@ test('Clock', 'the game clock formats, adds time in every unit and rejects nonse
   T.ok(GAME_TIME_PRESETS.every(q => _gameTimeSeconds(q.n, q.unit) > 0), 'every preset is a real amount of time');
 });
 
+test('Effects', 'spell effect durations: units, the old buff-minutes text, maintained spells, readable time left', async T => {
+  T.eq(_fxSpellSeconds({ durationN: 10, durationUnit: 'rounds' }), 30, '10 rounds is 30 seconds');
+  T.eq(_fxSpellSeconds({ durationN: 2, durationUnit: 'hours' }), 7200); T.eq(_fxSpellSeconds({ durationN: 3, durationUnit: 'days' }), 259200);
+  T.eq(_fxSpellSeconds({ maintained: true, durationN: 5, durationUnit: 'hours' }), 0, 'a maintained spell has no timer');
+  T.eq(_fxSpellSeconds({ name: 'x' }), 0, 'no duration, no timer');
+  T.eq(_fxSpellSeconds({ buffAttr: 'Power', buffMinutes: '20' }), 1200, 'the old buff minutes still work');
+  const r = _fxSpellSeconds({ buffAttr: 'Power', buffMinutes: '10-100' }); T.ok(r >= 600 && r <= 6000, 'a range is rolled: ' + r);
+  T.eq(_fxTimeLeft(130, 100), '10 rounds'); T.eq(_fxTimeLeft(103, 100), '1 round'); T.eq(_fxTimeLeft(100 + 1500, 100), '25 min');
+  T.eq(_fxTimeLeft(100 + 3600 * 5 + 600, 100), '5 hr 10 min'); T.eq(_fxTimeLeft(100 + 86400 * 4, 100), '4 days'); T.eq(_fxTimeLeft(50, 100), '1 round', 'never negative');
+  const rec = { s: 'Fire Shield', c: 'Betty', ct: 'tk1', e: 500, k: 'timed', cond: 'glow' };
+  const parsed = _fxParse(new Set(['bleeding', 'fx:' + JSON.stringify(rec), 'fx:{broken', 'buff:Power:3']));
+  T.eq(parsed.length, 1, 'only valid fx markers'); T.eq(parsed[0].s, 'Fire Shield'); T.eq(parsed[0].c, 'Betty');
+});
+test('Effects', 'a timed effect ends when the clock passes it, unwinding its condition and buff', async T => {
+  T.map();
+  const tk = T.token('t1', 50, 50);
+  const old = JSON.stringify({ s: 'Mage Light', c: 'Betty', ct: 'c1', e: 100, k: 'timed', cond: 'magelight' });
+  const live = JSON.stringify({ s: 'Haste', c: 'Betty', ct: 'c1', e: 9999, k: 'timed', buff: 'Speed:3' });
+  const held = JSON.stringify({ s: 'Ice Shield', c: 'Betty', ct: 'c1', e: null, k: 'maintained' });
+  tk.conditions = ['fx:' + old, 'fx:' + live, 'fx:' + held, 'magelight', 'buffed', 'buff:Speed:3'];
+  const calls = [];
+  T.stub('setCondition', async (id, key, on) => { calls.push((on ? '+' : '-') + key.slice(0, 12)); tk.conditions = tk.conditions.filter(c => c !== key); if (on) tk.conditions.push(key); });
+  T.stub('logCombat', () => {});
+  const before = gameSeconds; gameSeconds = 200;
+  try { await _expireSpellEffects(); } finally { gameSeconds = before; }
+  T.ok(calls.some(c => c === '-magelight'), 'its condition is cleared: ' + calls.join(','));
+  T.ok(!tk.conditions.some(c => c.startsWith('fx:') && c.includes('Mage Light')), 'its record is gone');
+  T.ok(tk.conditions.some(c => c.includes('Haste')), 'a later effect stays'); T.ok(tk.conditions.some(c => c.includes('Ice Shield')), 'a maintained one stays');
+  T.ok(tk.conditions.includes('buffed') && tk.conditions.includes('buff:Speed:3'), 'a buff that has not ended is untouched');
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');

@@ -133,6 +133,18 @@ function _paSecHealth(ent, canEdit) {
   return _paSection('Health', html);
 }
 
+// Active spell effects on a token (the hidden fx: markers): spell, who cast it (everyone can see the caster - magic is
+// obvious), how long is left, and a link to the spell's details.
+function _paSecEffects(ent) {
+  const recs = typeof _fxParse === 'function' ? _fxParse(ent.conditions) : [];
+  if (!recs.length) return '';
+  const rows = recs.map(r => `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:0.78rem;">
+      <div style="flex:1;min-width:0;"><div style="color:var(--text);font-weight:bold;">${_paEsc(r.s)}</div>
+        <div style="color:var(--text-dim);font-size:0.7rem;">${r.c ? 'cast by ' + _paEsc(r.c) + ' · ' : ''}${r.k === 'maintained' ? 'maintained' : _paEsc(_fxTimeLeft(r.e)) + ' left'}</div></div>
+      <button class="pa-view-btn" data-pa="fx-info" data-spell="${_paEsc(r.s)}" title="Spell details">ⓘ</button></div>`).join('');
+  return _paSection('Active Effects', rows);
+}
+
 function _paSecConditions(ent) {
   if (!ent.tokenId) return _paSection('Conditions',
     `<div style="font-size:0.75rem;color:var(--text-dim);font-style:italic;">No token on map.</div>`);
@@ -442,6 +454,7 @@ function _paBind(el, ctx) {
       case 'figure': openFigureLightbox(t.querySelector('img')?.src, d.name); break;
       case 'back': backToMyCharacter(); break;
       case 'cond': setCondition(d.token, d.key, d.on === '1'); break;
+      case 'fx-info': openSpellDetailModal(d.spell); break;
       case 'roll-skill': openRoller({ label: d.name, target: +d.pct, targetLabel: 'or less' }); break;
       case 'open-spellbook': _openPlaySpellBookModal(d.cid); break;
       case 'roll-init': atRollInitiative(d.id); break;
@@ -600,7 +613,7 @@ function renderEntityPanel(ref, opts = {}) {
 
   // A monster seen by a player: name (in the banner), health, conditions and what it holds. Nothing else.
   if (_paFoeView(ent)) {
-    el.innerHTML = `${opts.prefixHtml || ''}<div class="pa-id-name" style="margin-bottom:8px;">${_paEsc(name)}</div>${_paSecHealth(ent, false)}${_paSecConditions(ent)}${_paSecEquip(ent, attrs, false, undefined)}`;
+    el.innerHTML = `${opts.prefixHtml || ''}<div class="pa-id-name" style="margin-bottom:8px;">${_paEsc(name)}</div>${_paSecHealth(ent, false)}${_paSecConditions(ent)}${_paSecEffects(ent)}${_paSecEquip(ent, attrs, false, undefined)}`;
     _paBind(el, { ent, isOwnSheet, skills, attrs });
     return;
   }
@@ -610,6 +623,7 @@ function renderEntityPanel(ref, opts = {}) {
     ${headerHtml}
     ${_paSecHealth(ent, canEdit)}
     ${_paSecConditions(ent)}
+    ${_paSecEffects(ent)}
     ${_paSecExplore(ent, canEdit)}
     ${_paSecCombat(ent, canEdit, opts.combatPrefix)}
     ${_paSecAbilities(ent, skills, attrs)}

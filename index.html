@@ -2114,6 +2114,9 @@
           <div class="field"><label>Buff Attribute</label><input type="text" id="spf-buffattr" placeholder="e.g. Night Vision"></div>
           <div class="field"><label>Buff Amount</label><input type="text" id="spf-buffamount" placeholder="0"></div>
           <div class="field"><label>Buff Duration (min)</label><input type="text" id="spf-buffminutes" placeholder="e.g. 10-100"></div>
+          <div class="field" title="How long the spell's condition or buff lasts, counted on the game clock (a combat round is 3 seconds). Maintained spells last until the caster stops instead."><label>Effect Duration</label>
+            <div style="display:flex;gap:6px;"><input type="text" id="spf-durn" placeholder="e.g. 10" style="width:80px;">
+            <select id="spf-duru"><option value="">None</option><option value="rounds">rounds</option><option value="minutes">minutes</option><option value="hours">hours</option><option value="days">days</option></select></div></div>
         </div>
         <div class="field" style="margin-top:10px;"><label>Description</label><textarea id="spf-description" rows="3" style="width:100%;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px;font-family:var(--ui-font);"></textarea></div>
         <div style="display:flex;gap:10px;margin-top:10px;">
@@ -3867,6 +3870,8 @@ function _spellDetailCardHTML(spell) {
       ${spell.restoreToughness || spell.restoreStamina || spell.restoreBlood ? `<div class="ps-row"><span class="ps-label">Restores</span><span class="ps-val">${[['Toughness', spell.restoreToughness], ['Stamina', spell.restoreStamina], ['Blood', spell.restoreBlood]].filter(r => r[1]).map(r => r[0] + ' ' + r[1]).join(', ')}</span></div>` : ''}
       ${spell.setsCondition ? `<div class="ps-row"><span class="ps-label">Condition</span><span class="ps-val">${_paEsc(spell.setsCondition)}</span></div>` : ''}
       ${spell.buffAttr ? `<div class="ps-row"><span class="ps-label">Buff</span><span class="ps-val">${_paEsc(spell.buffAttr)} +${_paEsc(String(spell.buffAmount))}${spell.buffMinutes ? ' for ' + _paEsc(String(spell.buffMinutes)) + ' min' : ''}</span></div>` : ''}
+      ${spell.maintained ? `<div class="ps-row"><span class="ps-label">Duration</span><span class="ps-val">Until the caster stops</span></div>`
+        : (spell.durationUnit && spell.durationN > 0) ? `<div class="ps-row"><span class="ps-label">Duration</span><span class="ps-val">${_paEsc(String(spell.durationN))} ${_paEsc(String(spell.durationUnit))}</span></div>` : ''}
     </div>`;
 }
 
@@ -7640,6 +7645,8 @@ function openSpellForm(index) {
   document.getElementById('spf-buffattr').value        = row ? (row.buffAttr || '') : '';
   document.getElementById('spf-buffamount').value      = row ? row.buffAmount : '';
   document.getElementById('spf-buffminutes').value     = row ? (row.buffMinutes || '') : '';
+  document.getElementById('spf-durn').value            = row && row.durationN ? row.durationN : '';
+  document.getElementById('spf-duru').value            = row ? (row.durationUnit || '') : '';
   document.getElementById('spf-description').value     = row ? (row.description || '') : '';
   document.getElementById('spell-form').style.display = 'block';
 }
@@ -7684,6 +7691,8 @@ function saveSpell() {
     buffAttr: document.getElementById('spf-buffattr').value.trim(),
     buffAmount: parseFloat(document.getElementById('spf-buffamount').value) || 0,
     buffMinutes: document.getElementById('spf-buffminutes').value.trim(),
+    durationN: parseFloat(document.getElementById('spf-durn').value) || 0,
+    durationUnit: document.getElementById('spf-duru').value || '',
     description: document.getElementById('spf-description').value.trim(),
   };
   if (editingSpellIndex !== null) {
@@ -8876,7 +8885,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261126y';
+const VERSION = 'v0.1.20261126z';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10479,6 +10488,7 @@ async function advanceGameClock(delta, opts) {
   if (error) _writeErrorToast(error, 'campaigns (game clock)');
   // Nobody can sustain a spell across more than a minute of passing time: maintained spells end.
   if (moved > 60 && !opts.silent) await _endMaintainedSpellsForTimePass();
+  await _expireSpellEffects();
   return true;
 }
 async function _endMaintainedSpellsForTimePass() {
@@ -10496,6 +10506,97 @@ async function passGameTime(n, unit) {
 }
 // Each combat round is 3 seconds of game time (called from the GM's round advance).
 function _gameClockCombatRound() { if (isGM() && _gameClockOk) advanceGameClock(COMBAT_ROUND_SECONDS, { silent: true }); }
+
+// ═══ ACTIVE SPELL EFFECTS ═══════════════════════════════════════════════════
+// Every lasting spell effect on a token is recorded as a hidden marker on that token:
+//   fx:{"s":spell,"c":caster name,"ct":caster token id,"e":game-clock second it ends (null = maintained),"k":"timed"|"maintained",
+//       "cond":condition key it applied,"buff":"Attr:amount"}
+// Same namespaced-marker style as buff: / maintaining:. A timed effect ends when the game clock passes "e" (see
+// advanceGameClock); a maintained one ends when its caster stops sustaining it. The caster is public: magic is obvious.
+const FX_ROUND_SECONDS = COMBAT_ROUND_SECONDS;
+const FX_UNIT_SECONDS = { round: COMBAT_ROUND_SECONDS, minute: 60, hour: 3600, day: 86400 };
+// Seconds a (non-maintained) spell's effect lasts, from its Duration fields, else its old "Buff Duration (min)" text
+// (a number or a range like "10-100", rolled once); 0 = no timer.
+function _fxSpellSeconds(spell) {
+  if (!spell || spell.maintained) return 0;
+  const u = FX_UNIT_SECONDS[String(spell.durationUnit || '').replace(/s$/, '')], n = Number(spell.durationN);
+  if (u && n > 0) return Math.round(n * u);
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*$/.exec(String(spell.buffMinutes || ''));
+  if (m && spell.buffAttr) {
+    const lo = parseFloat(m[1]), hi = m[2] != null ? parseFloat(m[2]) : lo;
+    return Math.round((lo + Math.random() * Math.max(0, hi - lo)) * 60);
+  }
+  return 0;
+}
+function _fxParse(conds) {
+  const out = [];
+  for (const c of conds || []) {
+    if (typeof c !== 'string' || !c.startsWith('fx:')) continue;
+    try { out.push(Object.assign(JSON.parse(c.slice(3)), { marker: c })); } catch (e) { /* a damaged marker is ignored */ }
+  }
+  return out;
+}
+// "3 rounds" / "12 min" / "2 hr 10 min" / "3 days" left until game second `e`.
+function _fxTimeLeft(e, now) {
+  const sec = Math.max(0, Math.round(e - (now == null ? gameSeconds : now)));
+  if (sec < 60) { const r = Math.max(1, Math.ceil(sec / COMBAT_ROUND_SECONDS)); return `${r} round${r === 1 ? '' : 's'}`; }
+  if (sec < 3600) return `${Math.ceil(sec / 60)} min`;
+  if (sec < 172800) { const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60); return m ? `${h} hr ${m} min` : `${h} hr`; }
+  return `${Math.round(sec / 86400)} days`;
+}
+async function _fxPut(tokenId, rec) {
+  const t = mapTokens[tokenId];
+  if (!t) return;
+  for (const old of _fxParse(getConditions(tokenId))) if (old.s === rec.s && old.ct === rec.ct) await setCondition(tokenId, old.marker, false); // a recast replaces
+  await setCondition(tokenId, 'fx:' + JSON.stringify(rec), true);
+}
+// A timed spell effect on `tokenId` (called where the condition / buff is applied).
+async function _addSpellEffect(tokenId, spell, casterEnt, extra) {
+  if (!tokenId || !spell || spell.maintained || !_gameClockOk) return;
+  const secs = _fxSpellSeconds(spell);
+  if (!secs) return;
+  await _fxPut(tokenId, Object.assign({ s: spell.name, c: casterEnt?.name || '', ct: casterEnt?.tokenId || null, e: gameSeconds + secs, k: 'timed' }, extra || {}));
+}
+// A maintained spell: recorded on its target, or on the caster for an area / creation spell.
+async function _addMaintainedEffect(casterEnt, spell, targetRef) {
+  const tok = targetRef ? _pathFindToken(targetRef) : (casterEnt?.tokenId ? mapTokens[casterEnt.tokenId] : null);
+  if (!tok) return;
+  await _fxPut(tok.id, { s: spell.name, c: casterEnt?.name || '', ct: casterEnt?.tokenId || null, e: null, k: 'maintained' });
+}
+async function _removeSpellEffects(casterTokenId, spellName) {
+  for (const t of Object.values(mapTokens || {}))
+    for (const r of _fxParse(getConditions(t.id))) if (r.k === 'maintained' && r.ct === casterTokenId && r.s === spellName) await setCondition(t.id, r.marker, false);
+}
+// GM: end every timed effect whose time has come, unwinding what it applied unless another effect still provides it.
+async function _expireSpellEffects() {
+  for (const t of Object.values(mapTokens || {})) {
+    for (const r of _fxParse(getConditions(t.id))) {
+      if (r.k !== 'timed' || r.e == null || r.e > gameSeconds) continue;
+      await setCondition(t.id, r.marker, false);
+      const rest = _fxParse(getConditions(t.id));
+      if (r.cond && !rest.some(x => x.cond === r.cond)) await setCondition(t.id, r.cond, false);
+      if (r.buff) {
+        await setCondition(t.id, 'buff:' + r.buff, false);
+        if (![...getConditions(t.id)].some(c => c.startsWith('buff:'))) await setCondition(t.id, 'buffed', false);
+      }
+      logCombat(`${r.s}${r.c ? ' (' + r.c + ')' : ''} fades from ${t.label}.`, 'roll');
+    }
+  }
+}
+// A spell's reference card in a small window (from the Active Effects list).
+function openSpellDetailModal(name) {
+  const spell = SPELLS.find(s => s.name === name);
+  if (!spell) { showToast('That spell is not in this campaign\'s spell list.', 'warn'); return; }
+  document.getElementById('spell-detail-modal')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'spell-detail-modal';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:3200;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;';
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  ov.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:16px 18px;width:380px;max-width:94vw;max-height:86vh;overflow:auto;">
+    ${_spellDetailCardHTML(spell)}<div style="text-align:right;"><button class="btn" id="sdm-close">Close</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('#sdm-close').onclick = () => ov.remove();
+}
 
 function openGameClockPanel() {
   if (!isGM() || !_gameClockOk) return;
@@ -12594,7 +12695,7 @@ const HIT_EFFECTS = [
     chance: ctx => Math.max(0, Math.min(1, (ctx.spell.secondaryChance || 100) / 100)),
     labelFor: ctx => CONDITION_DEFS.find(d => d.key === ctx.spell.setsCondition)?.label || ctx.spell.setsCondition,
     iconFor:  ctx => CONDITION_DEFS.find(d => d.key === ctx.spell.setsCondition)?.icon || '✨',
-    onHit: async ctx => { await _applySpellCondition(ctx.targetTokenId, ctx.spell.setsCondition, getEntity(ctx.attackerCombatantId)); },
+    onHit: async ctx => { await _applySpellCondition(ctx.targetTokenId, ctx.spell.setsCondition, getEntity(ctx.attackerCombatantId), ctx.spell); },
   },
   {
     // Webbing: a natural weapon with a `webs` value (Spinnerets) or a spell that sets 'webbed'. Needs no damage - like Grab it
@@ -14387,7 +14488,7 @@ async function _applyAoeFailure(casterEnt, spell, ent, token, opts = {}) {
   if (spell.setsCondition && !opts.skipCondition) {
     const roll = Math.floor(Math.random() * 100) + 1;
     if (roll <= (spell.secondaryChance || 100)) {
-      await _applySpellCondition(token.id, spell.setsCondition, casterEnt);
+      await _applySpellCondition(token.id, spell.setsCondition, casterEnt, spell);
       const condDef = CONDITION_DEFS.find(d => d.key === spell.setsCondition || d.label.toLowerCase() === spell.setsCondition.toLowerCase());
       condText = condDef ? condDef.label : spell.setsCondition;
     }
@@ -14404,7 +14505,7 @@ async function _applyAoeFailure(casterEnt, spell, ent, token, opts = {}) {
 // Set a single condition by key/label, same as a weapon-inflicted one —
 // shared by guaranteed spell effects (_applySpellEffectToTarget) and the
 // chance-rolled 'spell-secondary' HIT_EFFECTS entry below.
-async function _applySpellCondition(tokenId, conditionKey, casterEnt) {
+async function _applySpellCondition(tokenId, conditionKey, casterEnt, spell) {
   const condDef = CONDITION_DEFS.find(d => d.key === conditionKey || d.label.toLowerCase() === conditionKey.toLowerCase());
   if (!condDef) return;
   if (condDef.key === 'webbed') { await applyWeb(tokenId, _webStrength(casterEnt, 'spell')); return; } // strength comes from the caster
@@ -14425,6 +14526,7 @@ async function _applySpellCondition(tokenId, conditionKey, casterEnt) {
     changes.push(['slowsince:' + _atSharedRound(), true]);
   }
   await setConditions(tokenId, changes);
+  if (spell) await _addSpellEffect(tokenId, spell, casterEnt, { cond: condDef.key }); // a timed spell condition is tracked on the clock
 }
 
 // Apply a spell's fixed effect fields to a target — same shape/semantics as
@@ -14459,7 +14561,7 @@ async function _applySpellEffectToTarget(spell, targetRef, opts = {}) {
   }
   if (wasUnconscious && newDamage.toughness < tMax) await setCondition(ent.tokenId, 'unconscious', false);
   if (wasDead && newDamage.blood < bMax) await setCondition(ent.tokenId, 'dead', false);
-  if (spell.setsCondition && !opts.skipCondition) await _applySpellCondition(ent.tokenId, spell.setsCondition, opts.casterEnt);
+  if (spell.setsCondition && !opts.skipCondition) await _applySpellCondition(ent.tokenId, spell.setsCondition, opts.casterEnt, spell);
   if (spell.buffAttr && spell.buffAmount) {
     const attrDef = ATTRIBUTES.find(a => a.label === spell.buffAttr || a.key === spell.buffAttr);
     if (attrDef) {
@@ -14471,6 +14573,7 @@ async function _applySpellEffectToTarget(spell, targetRef, opts = {}) {
       _refreshTokenBadges(ent.tokenId);
       const { error } = await sb.from('map_tokens').update({ conditions: t.conditions }).eq('id', ent.tokenId);
       if (error) _writeErrorToast(error, 'map_tokens (buff)');
+      await _addSpellEffect(ent.tokenId, spell, opts.casterEnt, { buff: `${attrDef.key}:${spell.buffAmount}` });
     }
   }
 }
@@ -14495,6 +14598,7 @@ async function _startMaintaining(casterEnt, spell, targetRef) {
   _refreshTokenBadges(casterEnt.tokenId);
   const { error } = await sb.from('map_tokens').update({ conditions: t.conditions }).eq('id', casterEnt.tokenId);
   if (error) _writeErrorToast(error, 'map_tokens (maintain)');
+  await _addMaintainedEffect(casterEnt, spell, targetRef);
 }
 
 // Info about whatever spell `casterRef` is currently maintaining, or null.
@@ -14545,6 +14649,7 @@ async function atStopMaintaining(casterRef, opts) {
     mapWalls = mapWalls.filter(w => w.maintainedBy !== casterRef);
     if (mapWalls.length !== before) { await saveMapWalls(); drawWalls(); }
   }
+  await _removeSpellEffects(info.token.id, info.spell.name);
   if (!(opts && opts.silent)) {
     const casterEnt = getEntity(casterRef);
     logCombat(`${casterEnt?.name || 'Someone'} stops maintaining ${info.spell.name}.`, 'roll');
@@ -17782,6 +17887,7 @@ function subscribeMapRealtime() {
     }, payload => {
       if (payload.new.game_seconds != null && Number(payload.new.game_seconds) !== gameSeconds) {
         gameSeconds = Number(payload.new.game_seconds) || 0; _gameClockOk = true; renderGameClock();
+        if (typeof refreshUI === 'function') refreshUI(); // time-left readouts
         if (document.getElementById('game-clock-panel')) openGameClockPanel();
       }
       const newMapId = payload.new.active_map_id;

@@ -24,6 +24,10 @@ This lists the conditions affecting the character. The GM and the game assign an
 * **Effects:** Bleeding, Stunned, Slowed, Blinded, Deafened, Paralyzed, Prone, Burning, Corroding, Regenerating, Bathed.
 * **Grappling:** Held, Holding, Carrying.
 
+### Active Effects
+
+Below your conditions, **Active Effects** lists the lasting spells on you or on any token you can see: the spell, who cast it (magic is obvious, so everyone can see the caster), how long is left, and an ⓘ that opens the spell's details. A timed effect ends by itself when the game clock reaches its end (a combat round is 3 seconds, so a ten-round spell lasts thirty seconds of game time), and a maintained spell ends when its caster stops sustaining it. The GM sets a spell's Effect Duration in Game Config under Spells.
+
 ### Combat
 
 A melee critical miss (an attack roll of 96 or more always misses) can go wrong: 96-97 you may slip (fail a Physical Coordination save and you fall Prone), 98-99 you may fumble (fail a Manual Dexterity save and you drop the weapon), and on 100 you may hit yourself (fail a Physical Coordination save and you take half a damage roll, ignoring armor). Shots, throws and spells have no such table. A critical miss during a Whirlwind also breaks the spin: the remaining swings are lost.
