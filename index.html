@@ -8876,7 +8876,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261126w';
+const VERSION = 'v0.1.20261126x';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10416,9 +10416,125 @@ function enterPlayMode() {
     loadPlayCharCache();
   }
   subscribeMapRealtime();
+  loadGameClock();
   loadActiveMap(activeMapId);
   initMapInteraction();
   _startOwnTokenPoll();
+}
+
+// ═══ GAME CLOCK ══════════════════════════════════════════════════════════════
+// One campaign-wide clock, in seconds since Day 1, 00:00 (campaigns.game_seconds). The GM passes time from the play
+// header (a number and a unit, or a preset: a night's sleep, a week's rest) and each combat round adds 3 seconds.
+// Everyone sees it; it updates live through the campaigns realtime feed. If the column isn't there yet (the SQL
+// hasn't been run) the clock simply stays hidden.
+var gameSeconds = 0, _gameClockOk = false;
+const GAME_TIME_UNITS = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800 };
+const COMBAT_ROUND_SECONDS = 3;
+const GAME_TIME_PRESETS = [
+  { label: '10 min', n: 10, unit: 'minute' }, { label: '1 hr', n: 1, unit: 'hour' }, { label: '2 hr walk', n: 2, unit: 'hour' },
+  { label: '8 hr sleep', n: 8, unit: 'hour' }, { label: '1 day', n: 1, unit: 'day' }, { label: '7 days rest', n: 7, unit: 'day' },
+];
+// { day (1-based), hh, mm, ss } for a number of seconds.
+function _gameClockParts(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  return { day: Math.floor(sec / 86400) + 1, hh: Math.floor(sec % 86400 / 3600), mm: Math.floor(sec % 3600 / 60), ss: sec % 60 };
+}
+function formatGameClock(sec) {
+  const p = _gameClockParts(sec), z = n => String(n).padStart(2, '0');
+  return `Day ${p.day} · ${z(p.hh)}:${z(p.mm)}`;
+}
+// Seconds for "n units" (n may be fractional, e.g. 1.5 hours); 0 for an unknown unit or a non-positive number.
+function _gameTimeSeconds(n, unit) {
+  const u = GAME_TIME_UNITS[String(unit || '').replace(/s$/, '')];
+  const v = Number(n);
+  return u && v > 0 ? Math.round(v * u) : 0;
+}
+function _gameTimePhrase(n, unit) { const u = String(unit).replace(/s$/, ''); return `${n} ${u}${Number(n) === 1 ? '' : 's'}`; }
+
+function renderGameClock() {
+  const el = document.getElementById('game-clock');
+  if (!el) return;
+  el.style.display = _gameClockOk ? 'inline-flex' : 'none';
+  el.textContent = '🕰 ' + formatGameClock(gameSeconds);
+  el.style.cursor = isGM() ? 'pointer' : 'default';
+  el.title = isGM() ? 'The game clock. Click to pass time or set it.' : 'The game clock.';
+}
+async function loadGameClock() {
+  _gameClockOk = false;
+  if (!currentCampaignId) { renderGameClock(); return; }
+  const { data, error } = await sb.from('campaigns').select('game_seconds').eq('id', currentCampaignId).maybeSingle();
+  if (!error && data && data.game_seconds != null) { gameSeconds = Number(data.game_seconds) || 0; _gameClockOk = true; }
+  renderGameClock();
+}
+// GM only: move the clock forward by `delta` seconds (or, with opts.set, to an absolute time). Returns true if it moved.
+async function advanceGameClock(delta, opts) {
+  opts = opts || {};
+  if (!isGM() || !_gameClockOk) return false;
+  const next = opts.set ? Math.max(0, Math.round(delta)) : gameSeconds + Math.max(0, Math.round(delta));
+  if (next === gameSeconds) return false;
+  const moved = next - gameSeconds;
+  gameSeconds = next;
+  renderGameClock();
+  const { error } = await sb.from('campaigns').update({ game_seconds: gameSeconds }).eq('id', currentCampaignId);
+  if (error) _writeErrorToast(error, 'campaigns (game clock)');
+  // Nobody can sustain a spell across more than a minute of passing time: maintained spells end.
+  if (moved > 60 && !opts.silent) await _endMaintainedSpellsForTimePass();
+  return true;
+}
+async function _endMaintainedSpellsForTimePass() {
+  for (const t of Object.values(mapTokens || {})) {
+    if (![...getConditions(t.id)].some(c => c.startsWith('maintaining:'))) continue;
+    const cid = _tokenCid(t);
+    try { await atStopMaintaining(cid, { silent: true }); } catch (e) { console.warn('maintained spell not ended', e); }
+    logCombat(`${getEntity(cid)?.name || t.label} can't keep a spell going while time passes - it fades.`, 'roll');
+  }
+}
+async function passGameTime(n, unit) {
+  const secs = _gameTimeSeconds(n, unit);
+  if (!secs) { showToast('Enter an amount of time.', 'warn'); return; }
+  if (await advanceGameClock(secs)) logCombat(`${_gameTimePhrase(n, unit)} pass. It is now ${formatGameClock(gameSeconds)}.`, 'roll');
+}
+// Each combat round is 3 seconds of game time (called from the GM's round advance).
+function _gameClockCombatRound() { if (isGM() && _gameClockOk) advanceGameClock(COMBAT_ROUND_SECONDS, { silent: true }); }
+
+function openGameClockPanel() {
+  if (!isGM() || !_gameClockOk) return;
+  document.getElementById('game-clock-panel')?.remove();
+  const p = _gameClockParts(gameSeconds);
+  const box = document.createElement('div');
+  box.id = 'game-clock-panel';
+  box.style.cssText = 'position:fixed;top:54px;right:16px;z-index:3100;background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:14px 16px;width:300px;max-width:92vw;font-family:var(--ui-font);font-size:0.82rem;color:var(--text);box-shadow:0 4px 16px rgba(0,0,0,0.5);';
+  const inp = 'background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:4px;font-family:var(--ui-font);font-size:0.82rem;padding:3px 6px;';
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <b style="color:var(--gold2);">🕰 ${_paEsc(formatGameClock(gameSeconds))}</b>
+      <button class="btn-sm" id="gcp-close" title="Close">✕</button></div>
+    <div style="color:var(--text-dim);font-size:0.72rem;margin-bottom:4px;">Pass time</div>
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+      <input id="gcp-n" type="number" min="0" step="any" value="1" style="width:70px;${inp}">
+      <select id="gcp-unit" style="${inp}">${['minute', 'hour', 'day', 'week'].map(u => `<option value="${u}">${u}s</option>`).join('')}</select>
+      <button class="btn" id="gcp-pass" style="padding:4px 12px;">Pass</button></div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px;">
+      ${GAME_TIME_PRESETS.map((q, i) => `<button class="btn-sm" data-preset="${i}">${_paEsc(q.label)}</button>`).join('')}</div>
+    <div style="color:var(--text-dim);font-size:0.72rem;margin-bottom:4px;">Set the clock</div>
+    <div style="display:flex;gap:6px;align-items:center;">
+      Day <input id="gcp-day" type="number" min="1" value="${p.day}" style="width:64px;${inp}">
+      <input id="gcp-hh" type="number" min="0" max="23" value="${p.hh}" style="width:50px;${inp}">:<input id="gcp-mm" type="number" min="0" max="59" value="${p.mm}" style="width:50px;${inp}">
+      <button class="btn-sm" id="gcp-set">Set</button></div>
+    <div style="color:var(--text-dim);font-size:0.68rem;margin-top:10px;">Each combat round adds 3 seconds. Passing more than a minute ends maintained spells.</div>`;
+  document.body.appendChild(box);
+  const refresh = () => { box.querySelector('b').textContent = '🕰 ' + formatGameClock(gameSeconds); };
+  box.querySelector('#gcp-close').onclick = () => box.remove();
+  box.querySelector('#gcp-pass').onclick = async () => { await passGameTime(box.querySelector('#gcp-n').value, box.querySelector('#gcp-unit').value); refresh(); };
+  box.querySelectorAll('[data-preset]').forEach(b => b.onclick = async () => { const q = GAME_TIME_PRESETS[+b.dataset.preset]; await passGameTime(q.n, q.unit); refresh(); });
+  box.querySelector('#gcp-set').onclick = async () => {
+    const day = Math.max(1, Math.floor(+box.querySelector('#gcp-day').value || 1));
+    const hh = Math.min(23, Math.max(0, Math.floor(+box.querySelector('#gcp-hh').value || 0)));
+    const mm = Math.min(59, Math.max(0, Math.floor(+box.querySelector('#gcp-mm').value || 0)));
+    const to = (day - 1) * 86400 + hh * 3600 + mm * 60;
+    if (await advanceGameClock(to, { set: true, silent: true })) logCombat(`The clock is set to ${formatGameClock(gameSeconds)}.`, 'roll');
+    refresh();
+  };
 }
 
 function exitPlayMode() {
@@ -15707,6 +15823,7 @@ async function atNext() {
       }
     }
     atRound++;
+    _gameClockCombatRound(); // a round is 3 seconds of game time
     // Expire finished slot actions at round boundary
     atCombatants.forEach(c => {
       if (!c.slots) return;
@@ -17662,6 +17779,10 @@ function subscribeMapRealtime() {
       table: 'campaigns',
       filter: `id=eq.${currentCampaignId}`,
     }, payload => {
+      if (payload.new.game_seconds != null && Number(payload.new.game_seconds) !== gameSeconds) {
+        gameSeconds = Number(payload.new.game_seconds) || 0; _gameClockOk = true; renderGameClock();
+        if (document.getElementById('game-clock-panel')) openGameClockPanel();
+      }
       const newMapId = payload.new.active_map_id;
       if (newMapId !== activeMapId) {
         activeMapId = newMapId;
@@ -26513,6 +26634,7 @@ async function _deleteMapPin(pinId) {
   <div style="display:flex;align-items:center;gap:8px;height:var(--header-h);padding:0 12px;background:linear-gradient(180deg, #1a0a0a 0%, var(--bg2) 100%);border-bottom:2px solid var(--gold);flex-shrink:0;">
     <span id="play-title" class="mode-title">Grim Toll</span>
     <span id="play-active-map-name" style="font-size:0.76rem;color:var(--text-dim);margin-left:8px;font-style:italic;"></span>
+    <span id="game-clock" onclick="openGameClockPanel()" style="display:none;align-items:center;margin-left:12px;padding:2px 10px;border:1px solid var(--border);border-radius:12px;font-size:0.76rem;color:var(--gold2);background:rgba(201,168,76,0.08);white-space:nowrap;"></span>
     <div id="play-actions" style="margin-left:auto;display:flex;gap:8px;align-items:center;">
       <button id="player-notes-btn" class="play-btn" style="margin-left:0;display:none;" onclick="openCampaignNotesPanel()" title="Notes the GM has shared with the party">📓 Notes</button>
       <button class="play-btn" style="margin-left:0;padding:5px 12px;" onclick="openHelpPanel()" title="Help">?</button>

@@ -1014,6 +1014,18 @@ test('Config', 'the spell list filters by class and by type, and keeps real row 
   } finally { SPELLS.length = 0; keep[0].forEach(s => SPELLS.push(s)); spellMgrClass = keep[1]; spellMgrType = keep[2]; }
 });
 
+test('Clock', 'the game clock formats, adds time in every unit and rejects nonsense', async T => {
+  T.eq(formatGameClock(0), 'Day 1 · 00:00'); T.eq(formatGameClock(28800), 'Day 1 · 08:00');
+  T.eq(formatGameClock(86400 + 3600 * 14 + 60 * 30), 'Day 2 · 14:30');
+  T.eq(_gameClockParts(3 * 604800 + 5), { day: 22, hh: 0, mm: 0, ss: 5 });
+  T.eq(_gameTimeSeconds(8, 'hour'), 28800, 'a nights sleep'); T.eq(_gameTimeSeconds(7, 'days'), 604800, 'a week, plural unit');
+  T.eq(_gameTimeSeconds(1.5, 'hour'), 5400, 'fractions work'); T.eq(_gameTimeSeconds(10, 'minute'), 600);
+  T.eq(_gameTimeSeconds(0, 'hour'), 0); T.eq(_gameTimeSeconds(-3, 'hour'), 0); T.eq(_gameTimeSeconds('x', 'hour'), 0); T.eq(_gameTimeSeconds(5, 'fortnight'), 0);
+  T.eq(COMBAT_ROUND_SECONDS, 3, 'a round is three seconds');
+  T.eq(_gameTimePhrase(1, 'hour'), '1 hour'); T.eq(_gameTimePhrase(8, 'hours'), '8 hours');
+  T.ok(GAME_TIME_PRESETS.every(q => _gameTimeSeconds(q.n, q.unit) > 0), 'every preset is a real amount of time');
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');
