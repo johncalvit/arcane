@@ -592,10 +592,9 @@
   .token-icon { font-size: 1.2rem; }
   .token-fx-badge {
     position: absolute; transform: translate(-50%, -50%); z-index: 23; cursor: pointer;
-    font-size: 0.7rem; line-height: 1; padding: 1px 3px; border-radius: 9px;
-    background: rgba(20,12,36,0.85); border: 1px solid #c8a0ff; color: #f0e0ff; white-space: nowrap;
+    line-height: 1; color: #f0e0ff; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 6px #000;
   }
-  .token-fx-badge:hover { background: rgba(60,30,100,0.95); }
+  .token-fx-badge:hover { filter: brightness(1.4); }
   @keyframes fx-caster-pulse { 0%,100% { filter: drop-shadow(0 0 2px #c8a0ff); } 50% { filter: drop-shadow(0 0 12px #e8c8ff) drop-shadow(0 0 6px #c060e0); } }
   .map-token.fx-caster-pulse .token-ring { animation: fx-caster-pulse 0.8s ease-in-out infinite; border-color: #e8c8ff; }
   #fx-callout { position: fixed; z-index: 3100; width: 250px; background: var(--bg2); border: 1px solid var(--gold); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 18px rgba(0,0,0,0.6); }
@@ -8901,7 +8900,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261127a';
+const VERSION = 'v0.1.20261127b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10637,11 +10636,12 @@ function _fxRefreshBadge(tokenId, el, conds) {
   el.querySelector('.token-fx-badge')?.remove();
   const recs = conds.has('dead') ? [] : _fxParse(conds);
   if (!recs.length) return;
-  const size = getTokenSize(mapTokens[tokenId]), off = Math.round(size * 0.354);
+  const size = getTokenSize(mapTokens[tokenId]);
   const b = document.createElement('div');
   b.className = 'token-fx-badge';
   b.title = recs.length + ' active spell effect' + (recs.length === 1 ? '' : 's');
-  b.style.left = `calc(50% - ${off}px)`; b.style.top = `calc(50% - ${off}px)`;
+  b.style.fontSize = Math.max(8, Math.round(size * 0.26)) + 'px'; // scales with the token, so it stays small at any zoom
+  b.style.left = `calc(50% + ${Math.round(size * 0.62)}px)`; b.style.top = '50%'; // just right of the token, clear of its art
   b.textContent = '✨' + (recs.length > 1 ? recs.length : '');
   b.addEventListener('mousedown', e => e.stopPropagation()); // clicking the badge must not start a token drag
   b.addEventListener('click', e => { e.stopPropagation(); _fxOpenCallout(tokenId, b); });
