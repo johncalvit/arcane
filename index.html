@@ -8900,7 +8900,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261127e';
+const VERSION = 'v0.1.20261127f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -14642,7 +14642,7 @@ async function _applyAoeFailure(casterEnt, spell, ent, token, opts = {}) {
 async function _applySpellCondition(tokenId, conditionKey, casterEnt, spell) {
   const condDef = CONDITION_DEFS.find(d => d.key === conditionKey || d.label.toLowerCase() === conditionKey.toLowerCase());
   if (!condDef) return;
-  if (condDef.key === 'webbed') { await applyWeb(tokenId, _webStrength(casterEnt, 'spell')); return; } // strength comes from the caster
+  if (condDef.key === 'webbed') { await applyWeb(tokenId, _webStrength(casterEnt, 'spell')); if (spell) await _addSpellEffect(tokenId, spell, casterEnt, { cond: 'webbed' }); return; } // strength comes from the caster; a timed Web also dissolves on the clock
   const changes = [[condDef.key, true]];
   if (condDef.key === 'bleeding')  changes.push(['bleedsince:' + _atSharedRound(), true]);
   if (condDef.key === 'stunned')   changes.push(['stunsince:' + _atSharedRound(), true]);

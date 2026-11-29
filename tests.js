@@ -1109,6 +1109,21 @@ test('Effects', 'a Frost Fang slow ending keeps real leg wounds and clears its o
   T.ok(tk.conditions.includes('legdmg:LeftLeg'), 'a real leg wound stays');
 });
 
+test('Effects', 'a Web spell with a duration is tracked and dissolves on the clock', async T => {
+  T.map();
+  const tk = T.token('t1', 50, 50); tk.conditions = [];
+  T.stub('applyWeb', async () => { tk.conditions.push('webbed', 'web:30:1'); return true; });
+  T.stub('setCondition', async (id, key, on) => { if (!on && key === 'webbed') tk.conditions = tk.conditions.filter(c => c !== 'webbed' && !c.startsWith('web:')); else tk.conditions = tk.conditions.filter(c => c !== key); if (on) tk.conditions.push(key); });
+  T.stub('logCombat', () => {});
+  const keep = [gameSeconds, _gameClockOk]; _gameClockOk = true; gameSeconds = 1000;
+  try {
+    await _applySpellCondition('t1', 'webbed', { name: 'Betty', tokenId: 'c1' }, { name: 'Web', durationN: 3, durationUnit: 'rounds' });
+    T.eq(_fxParse(tk.conditions).length, 1, 'the web gets an effect record');
+    gameSeconds = 1010; await _expireSpellEffects();
+    T.ok(!tk.conditions.includes('webbed') && !tk.conditions.some(c => c.startsWith('web:') || c.startsWith('fx:')), 'it dissolves: ' + tk.conditions.join(','));
+  } finally { [gameSeconds, _gameClockOk] = keep; }
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');
