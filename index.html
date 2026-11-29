@@ -8900,7 +8900,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261127d';
+const VERSION = 'v0.1.20261127e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10634,7 +10634,14 @@ async function _expireSpellEffects() {
       if (r.k !== 'timed' || r.e == null || r.e > gameSeconds) continue;
       await setCondition(t.id, r.marker, false);
       const rest = _fxParse(getConditions(t.id));
-      if (r.cond && !rest.some(x => x.cond === r.cond)) await setCondition(t.id, r.cond, false);
+      if (r.cond && !rest.some(x => x.cond === r.cond)) {
+        // Clearing Slowed also sweeps every legdmg: marker, which would wipe real leg wounds taken in a fight: put those back,
+        // and drop the spell's own slowsince: escalation marker so a later cast starts fresh.
+        const legs = r.cond === 'slowed' ? [...getConditions(t.id)].filter(c => c.startsWith('legdmg:') && c !== 'legdmg:frostbite') : [];
+        await setCondition(t.id, r.cond, false);
+        for (const l of legs) await setCondition(t.id, l, true);
+        if (r.cond === 'slowed') for (const c of [...getConditions(t.id)].filter(c => c.startsWith('slowsince:'))) await setCondition(t.id, c, false);
+      }
       if (r.buff) {
         await setCondition(t.id, 'buff:' + r.buff, false);
         if (![...getConditions(t.id)].some(c => c.startsWith('buff:'))) await setCondition(t.id, 'buffed', false);

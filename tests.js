@@ -1093,6 +1093,22 @@ test('Effects', 'potion durations: a number, a range, or a unit, rolled when dru
   T.ok(_fxByLine({ c: 'Betty', i: 1 }).startsWith('from Betty') && _fxByLine({ c: 'Betty' }).startsWith('cast by Betty'), 'items are "from", spells "cast by"');
 });
 
+test('Effects', 'a Frost Fang slow ending keeps real leg wounds and clears its own markers', async T => {
+  T.map();
+  const tk = T.token('t1', 50, 50);
+  tk.conditions = ['fx:' + JSON.stringify({ s: 'Frost Fang', c: 'Betty', ct: 'c1', e: 100, k: 'timed', cond: 'slowed' }), 'slowed', 'legdmg:frostbite', 'legdmg:LeftLeg', 'slowsince:4'];
+  T.stub('setCondition', async (id, key, on) => {
+    if (!on && key === 'slowed') tk.conditions = tk.conditions.filter(c => c !== 'slowed' && !c.startsWith('legdmg:')); // the real sweep
+    else tk.conditions = tk.conditions.filter(c => c !== key);
+    if (on) tk.conditions.push(key);
+  });
+  T.stub('logCombat', () => {});
+  const before = gameSeconds; gameSeconds = 200;
+  try { await _expireSpellEffects(); } finally { gameSeconds = before; }
+  T.ok(!tk.conditions.includes('slowed') && !tk.conditions.includes('legdmg:frostbite') && !tk.conditions.some(c => c.startsWith('slowsince:')), 'the spell is fully gone: ' + tk.conditions.join(','));
+  T.ok(tk.conditions.includes('legdmg:LeftLeg'), 'a real leg wound stays');
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');
