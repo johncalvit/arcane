@@ -1124,6 +1124,29 @@ test('Effects', 'a Web spell with a duration is tracked and dissolves on the clo
   } finally { [gameSeconds, _gameClockOk] = keep; }
 });
 
+test('Ranged', 'a missed missile strays on a bell curve: never inside the target, mostly near misses, rarely wild', async T => {
+  let seed = 12345; const lcg = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  T.stubObj(Math, 'random', lcg);
+  const N = 4000, half = 4, miss = 30, sigma = STRAY_SIGMA_BASE_DEG + STRAY_SIGMA_PER_POINT_DEG * miss;
+  let min = 1e9, max = 0, within1 = 0, within2 = 0, left = 0;
+  for (let i = 0; i < N; i++) {
+    const d = _strayDeviation(miss, half);
+    min = Math.min(min, d.deg); max = Math.max(max, d.deg);
+    if (d.deg - half <= sigma) within1++;
+    if (d.deg - half <= 2 * sigma) within2++;
+    if (d.side < 0) left++;
+  }
+  T.ok(min >= half, 'never closer than the edge of the target: ' + min.toFixed(2));
+  T.ok(max <= half + STRAY_MAX_SIGMAS * sigma + 0.001, 'capped at 3 sigma: ' + max.toFixed(1));
+  T.ok(within1 / N > 0.62 && within1 / N < 0.74, 'about 68% within one sigma: ' + (within1 / N).toFixed(3));
+  T.ok(within2 / N > 0.92 && within2 / N < 0.98, 'about 95% within two: ' + (within2 / N).toFixed(3));
+  T.ok(left / N > 0.45 && left / N < 0.55, 'left and right are even: ' + (left / N).toFixed(3));
+  // a worse miss widens the bell
+  let a = 0, b = 0; for (let i = 0; i < 2000; i++) { a += _strayDeviation(2, 0).deg; b += _strayDeviation(80, 0).deg; }
+  T.ok(b > a * 2, 'a terrible miss strays further than a close one: ' + (a / 2000).toFixed(1) + ' vs ' + (b / 2000).toFixed(1));
+  T.ok(_strayDeviation(10, 99).deg >= STRAY_MAX_HALF_ANGLE_DEG, 'a huge near target is capped, not 90 degrees');
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');

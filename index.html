@@ -8900,7 +8900,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261127f';
+const VERSION = 'v0.1.20261129a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -17884,13 +17884,33 @@ function clearStrayRay(broadcast = false) {
   if (broadcast && mapChannel) mapChannel.send({ type: 'broadcast', event: 'clear-stray-ray', payload: {} });
 }
 
+// Where a missed missile goes: a bell curve (normal distribution) around the aim line. A miss has to clear the target's own
+// footprint, so the shot is at least the target's angular half-width off; beyond that the extra angle is half a bell curve,
+// so near misses (just past the edge) are by far the most common and wild angles are rare. How badly the attack missed
+// (roll minus the to-hit number) widens the bell: a close miss rarely strays far, a terrible one can. Left or right is a
+// coin flip. Returns the total deviation in degrees (always >= halfAngleDeg) and the side (-1 left, +1 right).
+const STRAY_SIGMA_BASE_DEG = 2, STRAY_SIGMA_PER_POINT_DEG = 0.12, STRAY_MAX_SIGMAS = 3, STRAY_MAX_HALF_ANGLE_DEG = 30;
+function _strayNormal() { // Box-Muller: one standard-normal sample from two uniform ones
+  const u1 = Math.max(1e-9, Math.random()), u2 = Math.random();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+function _strayDeviation(missAmount, halfAngleDeg) {
+  const sigma = STRAY_SIGMA_BASE_DEG + STRAY_SIGMA_PER_POINT_DEG * Math.max(0, missAmount);
+  const extra = Math.min(Math.abs(_strayNormal()), STRAY_MAX_SIGMAS) * sigma;
+  return { deg: Math.min(STRAY_MAX_HALF_ANGLE_DEG, Math.max(0, halfAngleDeg || 0)) + extra, side: Math.random() < 0.5 ? -1 : 1, sigma };
+}
+
 function _triggerStrayShot(roll, threshold, ctx) {
   if (!mapScalePPF) return;
   const missAmount  = roll - threshold;
-  const divergeDeg  = Math.floor(missAmount / 2);
-  const side        = (missAmount % 2 === 1) ? -1 : 1; // odd=left, even=right
+  const tgtTok      = mapTokens[ctx.tgtTokenId];
+  const tgtDistPx   = Math.hypot(ctx.tgtImgX - ctx.atkImgX, ctx.tgtImgY - ctx.atkImgY);
+  const halfAngle   = tgtTok && tgtDistPx > 0 ? Math.atan((getTokenSize(tgtTok) / 2) / tgtDistPx) * 180 / Math.PI : 0;
+  const dev         = _strayDeviation(missAmount, halfAngle);
+  const divergeDeg  = Math.round(dev.deg);
+  const side        = dev.side;
   const baseBearing = Math.atan2(ctx.tgtImgY - ctx.atkImgY, ctx.tgtImgX - ctx.atkImgX);
-  const newBearing  = baseBearing + (divergeDeg * side * Math.PI / 180);
+  const newBearing  = baseBearing + (dev.deg * side * Math.PI / 180);
   const rangePx     = ctx.rangeFt * mapScalePPF;
   // Ray travels to edge of map — use diagonal as guaranteed-long distance
   const mapDiag  = Math.hypot(mapImgW, mapImgH);
@@ -17913,7 +17933,7 @@ function _triggerStrayShot(roll, threshold, ctx) {
   if (!hits.length) return;
 
   const strayTarget = hits[0].token;
-  const dirStr = divergeDeg === 0
+  const dirStr = divergeDeg <= 1
     ? 'barely off-target'
     : `${divergeDeg}° to the ${side === -1 ? 'left' : 'right'}`;
 
