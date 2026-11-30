@@ -3794,12 +3794,47 @@ function _spellMemoryCost(attrs, spell, cls) {
   return (_spellMemoryBase(spell) + _spellDeficiency(attrs, spell)) * (c && !_classSpellMatch(c, spell) ? OFF_CLASS_COST_MULT : 1);
 }
 
-// Knowledge × Level — recomputed live (like every other derived attribute
-// here), so leveling up or reallocating raw stats immediately reflects in
-// how much room is left, both for what's already known (cost is computed
-// fresh, not locked in at purchase time) and for what's still affordable.
+// Memory Points = a class share of Knowledge x Level, plus whatever the "Learn ..." education adds. Recomputed
+// live, so leveling up or reallocating raw stats immediately reflects in how much room is left, both for what is
+// already known (cost is computed fresh, not locked in at purchase time) and for what is still affordable.
+// Casters and Primalists get the full Knowledge x Level, Disciples and Soulbound two thirds, Scouts and Monks a
+// third; a class with no magic (Warrior) gets none from this, only from education.
+const CLASS_MEMORY_FRACTION = { Caster: 1, Primalist: 1, Disciple: 0.66, Soulbound: 0.66, Scout: 0.33, Monk: 0.33 };
+// Four education subjects, one per school, that buy extra Memory Points: every full 10% of the subject is 1 point.
+// Each subject's percentage is its attribute x 3 per point invested (with education's usual diminishing returns).
+// The points go into the same pool whichever school they are named for; the off-school doubling applies to the
+// spells they buy, as always. They are built in: added to any config that lacks them.
+const MEMORY_LEARN_SKILLS = [
+  { name: 'Learn Arcane Spells',   type: 'Arcane',  attr: 'Logic' },
+  { name: 'Learn Prayers',         type: 'Deific',  attr: 'Intuition' },
+  { name: 'Learn Demonic Rituals', type: 'Demonic', attr: 'Knowledge' },
+  { name: 'Learn Earth Song',      type: 'Nature',  attr: 'Intuition' },
+];
+const MEMORY_PER_PCT = 10;
+function _isMemorySkill(name) { return MEMORY_LEARN_SKILLS.some(m => m.name === name); }
+// A "Learn ..." subject is not magic training: it must not count as knowing a school (casting bonus, creature spells).
+function _isMagicTrainingSkill(skill) { return !!skill && ['Arcane', 'Deific', 'Demonic', 'Nature'].includes(skill.type) && !_isMemorySkill(skill.name); }
+function _ensureMemorySkills() {
+  for (const m of MEMORY_LEARN_SKILLS) {
+    if (SKILLS.some(s => s.name === m.name)) continue;
+    SKILLS.push({ name: m.name, type: m.type, cost: 3, req: '', reqAttr: '', reqVal: '', successAttrs: [m.attr, m.attr, m.attr],
+      description: 'Every full 10% of this subject gives 1 extra Memory Point for learning spells. ' + m.attr + ' x 3 per point.' });
+  }
+}
+_ensureMemorySkills(); // the defaults loaded at startup get them too
+function _memoryPointsFromEducation(attrs) {
+  let sum = 0;
+  for (const m of MEMORY_LEARN_SKILLS) {
+    const sk = SKILLS.find(s => s.name === m.name), pts = skillInvestments[m.name] || 0;
+    if (sk && pts > 0) sum += Math.floor(calcSkillSuccess(sk, attrs, pts) / MEMORY_PER_PCT);
+  }
+  return sum;
+}
+function _memoryPointsBase(attrs, cls) {
+  return Math.round((attrs?.Knowledge || 0) * characterLevel * (CLASS_MEMORY_FRACTION[cls === undefined ? characterClass : cls] || 0));
+}
 function _memoryPointsTotal(attrs) {
-  return Math.round((attrs?.Knowledge || 0) * characterLevel);
+  return _memoryPointsBase(attrs) + _memoryPointsFromEducation(attrs);
 }
 
 function _memoryPointsUsed(attrs) {
@@ -3817,7 +3852,7 @@ function _memoryPointsUsed(attrs) {
 // (Spell Book text, confirm dialog and Unlearn button all follow it).
 const SPELL_LEARNING_PERMANENT = false;
 function _spellbookIntroText() {
-  return 'Any character with at least 1 point in Quintessence can memorize spells here, spending Memory Points (Knowledge × Level) — magic-related education (Arcane, Deific, Demonic, Nature) doesn\'t unlock spells, it only boosts casting success. Casters, Disciples, Soulbound and Primalists are at home in Arcane, Deific, Demonic and Nature magic: their matching education counts double, and spells from any other school cost double Quintessence and double Memory Points. '
+  return 'Any character with at least 1 point in Quintessence can memorize spells here, spending Memory Points (a share of Knowledge × Level by class: full for Casters and Primalists, two thirds for Disciples and Soulbound, a third for Scouts and Monks, plus 1 for every 10% in the Learn education subjects) — magic-related education (Arcane, Deific, Demonic, Nature) doesn\'t unlock spells, it only boosts casting success. Casters, Disciples, Soulbound and Primalists are at home in Arcane, Deific, Demonic and Nature magic: their matching education counts double, and spells from any other school cost double Quintessence and double Memory Points. '
     + (SPELL_LEARNING_PERMANENT ? 'Once memorized, a spell can\'t be unlearned or exchanged.' : 'You can unlearn a spell to get its Memory Points back and learn something else.');
 }
 
@@ -8926,7 +8961,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130e';
+const VERSION = 'v0.1.20261130f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -9587,7 +9622,7 @@ function _seedDefaults() {
   replaceObjectContents(BUILD_DATA,  DEFAULT_BUILD_DATA);
   replaceObjectContents(SOCIAL_DATA, DEFAULT_SOCIAL_DATA);
   replaceObjectContents(MENTAL_DATA, DEFAULT_MENTAL_DATA);
-  replaceArrayContents(SKILLS,    DEFAULT_SKILLS);    migrateSkills();
+  replaceArrayContents(SKILLS,    DEFAULT_SKILLS);    migrateSkills(); _ensureMemorySkills();
   replaceArrayContents(WEAPONS,   DEFAULT_WEAPONS);
   replaceArrayContents(EQUIPMENT, DEFAULT_EQUIPMENT);
   replaceArrayContents(MELEE_WEAPONS,  DEFAULT_MELEE_WEAPONS);
@@ -10088,6 +10123,7 @@ function applyConfigData(data) {
   URCHIN_WEALTH_MULT = data.urchinWealthMult  ?? 0.2;
   _coreAppliedVersion = Number(data.coreRulesVersion) || 0;
   migrateSkills();
+  _ensureMemorySkills();
   rebuildAllConfigUI();
   if (typeof _refreshCoreRulesButton === 'function') _refreshCoreRulesButton();
 }
@@ -13032,7 +13068,7 @@ function _maintainedQuintCost(info) { return _spellQuintCost(getEntity(_tokenCid
 // spell) stacks.
 function _spellSkillBonus(ent, spell) {
   const known = Object.keys(ent?.skills || {});
-  const matches = known.filter(k => (SKILLS.find(s => s.name === k) || {}).type === spell.magicClass).length;
+  const matches = known.filter(k => { const sk = SKILLS.find(s => s.name === k); return sk && sk.type === spell.magicClass && !_isMemorySkill(k); }).length;
   return matches * 5 * (_classSchoolMatch(_casterClass(ent), spell) ? IN_CLASS_EDUCATION_MULT : 1); // double in your own school (not for a spell merely listed for the class)
 }
 
@@ -13208,7 +13244,7 @@ async function atResolveRecovery(combatantId, effectKey, endsTurn) {
 // (same jsonb-default migration as weapons/equipment) for this to find
 // anything on a creature.
 function hasMagicClass(ent, magicClass) {
-  return Object.keys(ent?.skills || {}).some(k => (SKILLS.find(s => s.name === k) || {}).type === magicClass);
+  return Object.keys(ent?.skills || {}).some(k => { const sk = SKILLS.find(s => s.name === k); return !!sk && sk.type === magicClass && !_isMemorySkill(k); });
 }
 
 // Which spells an entity can actually cast. A character is gated by exactly

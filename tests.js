@@ -315,6 +315,24 @@ test('Spells', 'Quick Cast costs 3x the memory; unlearned spells cost nothing', 
   T.eq(_memoryPointsUsed(attrs), c * 3, 'basic + the 2x upgrade');
 });
 
+test('Spells', 'memory points: class share of Knowledge x Level plus 1 per 10% of the Learn education', async T => {
+  const attrs = { Knowledge: 10, Logic: 12, Intuition: 10 };
+  const keepL = characterLevel, keepI = skillInvestments;
+  try {
+    characterLevel = 3; skillInvestments = {};
+    T.eq(_memoryPointsBase(attrs, 'Caster'), 30); T.eq(_memoryPointsBase(attrs, 'Primalist'), 30);
+    T.eq(_memoryPointsBase(attrs, 'Disciple'), 20); T.eq(_memoryPointsBase(attrs, 'Soulbound'), 20);
+    T.eq(_memoryPointsBase(attrs, 'Monk'), 10); T.eq(_memoryPointsBase(attrs, 'Scout'), 10); T.eq(_memoryPointsBase(attrs, 'Warrior'), 0);
+    T.ok(SKILLS.some(s => s.name === 'Learn Prayers') && SKILLS.some(s => s.name === 'Learn Earth Song'), 'the four Learn subjects exist');
+    skillInvestments = { 'Learn Arcane Spells': 1 };   // Logic 12 x 3 = 36% -> 3 points
+    T.eq(_memoryPointsFromEducation(attrs), 3);
+    skillInvestments = { 'Learn Arcane Spells': 2, 'Learn Prayers': 1 }; // 54% -> 5, Intuition 10 x 3 = 30% -> 3
+    T.eq(_memoryPointsFromEducation(attrs), 8);
+    T.eq(_memoryPointsBase(attrs) + 8, _memoryPointsTotal(attrs), 'total adds them');
+    T.eq(_spellSkillBonus({ skills: { 'Learn Arcane Spells': 1 }, type: 'char', stats: { CharClass: 'Caster' } }, { magicClass: 'Arcane' }), 0, 'a Learn subject is not magic training');
+  } finally { characterLevel = keepL; skillInvestments = keepI; }
+});
+
 // ── Enchanted items ──────────────────────────────────────────────────────────
 test('Enchantments', 'effect text parses: attributes, percentages, Noise, and rejects nonsense', async T => {
   const fx = _parseEnchantEffects('Noise -50%, Night Vision +10, Power +10%, Bogus +1, Noise -5');
