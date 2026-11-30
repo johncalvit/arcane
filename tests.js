@@ -1170,6 +1170,19 @@ test('Classes', 'in your own school education counts double; outside it, Quintes
   T.eq(_spellMemoryCost({ Logic: 8 }, demon, 'Primalist'), 14, 'the deficiency surcharge doubles too ((5+2)x2)');
 });
 
+test('Classes', 'a spell listed for a class costs normal for it, without the doubled education; Soulbound feel armor half as much', async T => {
+  const heal = { name: 'Minor Heal', magicClass: 'Deific', cost: 4, difficultyStat: 'Logic', difficultyValue: 10, alsoClasses: ['Monk'] };
+  const monk = { type: 'char', stats: { CharClass: 'Monk' }, skills: {}, attrs: { Logic: 10 } };
+  const scout = { type: 'char', stats: { CharClass: 'Scout' }, skills: {}, attrs: { Logic: 10 } };
+  T.eq(_spellQuintCost(monk, heal), 4, 'a Monk pays the listed cost for a spell listed for Monks'); T.eq(_spellQuintCost(scout, heal), 8, 'a Scout does not');
+  T.eq(_spellMemoryCost({ Logic: 10 }, heal, 'Monk'), 4, 'normal Memory Points too'); T.eq(_spellMemoryCost({ Logic: 10 }, heal, 'Scout'), 8);
+  T.eq(_spellMemoryCost({ Logic: 10 }, { ...heal, alsoClasses: undefined }, 'Monk'), 8, 'an empty list changes nothing');
+  const sk = SKILLS.filter(s => s.type === 'Deific').slice(0, 1).map(s => s.name);
+  const monkEd = { ...monk, skills: Object.fromEntries(sk.map(n => [n, 1])) };
+  T.eq(_spellSkillBonus(monkEd, heal), 5, 'a listed spell gets the normal education bonus, not double');
+  T.eq(_classImpedanceMult('Soulbound'), 0.5); T.eq(_classImpedanceMult('Caster'), 1); T.eq(_classImpedanceMult('Warrior'), 1);
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');
