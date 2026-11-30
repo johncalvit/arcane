@@ -1249,6 +1249,7 @@
             <img id="figure-img" src="" style="display:none;width:100%;height:100%;object-fit:contain;">
             <span id="figure-placeholder" style="color:var(--text-dim);font-size:0.7rem;text-align:center;padding:8px;line-height:1.5;">Click to set<br>full-body image</span>
           </div>
+          <button class="btn" id="figure-view-btn" style="display:none;margin-top:4px;width:130px;padding:3px 6px;font-size:0.72rem;" onclick="openFigureLightbox(figureUrl, document.getElementById('char-name')?.value)" title="Show the full-body image at full size">View full image</button>
           <button class="btn" id="token-from-figure-btn" style="margin-top:4px;width:130px;padding:3px 6px;font-size:0.72rem;" onclick="setTokenFromFigure()" title="Frame the round token picture (shown on the map and in lists) from this full-body image. With no full-body image yet, pick a token picture file instead.">Set token image</button>
           <button class="btn" id="figure-clear-btn" style="display:none;margin-top:4px;width:130px;padding:3px 6px;font-size:0.72rem;" onclick="clearFigure()">Remove full-body image</button>
           <input type="file" id="figure-file-input" accept="image/*" style="display:none" onchange="onFigureFileSelected(this)">
@@ -3369,6 +3370,7 @@ function setFigureUrl(url) {
   if (figureUrl) { img.src = figureUrl; img.style.display = ''; ph.style.display = 'none'; box.style.borderColor = 'var(--gold)'; }
   else { img.removeAttribute('src'); img.style.display = 'none'; ph.style.display = ''; box.style.borderColor = 'var(--border)'; }
   if (clr) clr.style.display = figureUrl ? '' : 'none';
+  const vw = document.getElementById('figure-view-btn'); if (vw) vw.style.display = figureUrl ? '' : 'none';
 }
 function onFigureFileSelected(input) {
   const file = input.files[0];
@@ -8924,7 +8926,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130d';
+const VERSION = 'v0.1.20261130e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
