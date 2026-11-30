@@ -8961,7 +8961,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130f';
+const VERSION = 'v0.1.20261130g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -18744,6 +18744,7 @@ function applyMapTransform() {
   drawSentinelRanges();
   if (typeof drawWalls === 'function') drawWalls();
   if (typeof drawPins === 'function') drawPins();
+  if (typeof drawLightAreaPreview === 'function') drawLightAreaPreview(); // the Lights tool's outlines are in screen pixels: follow pan and zoom
 }
 
 // ═══ FORCED MOVEMENT FEEDBACK ═══ every client sees a streak from where the token was, floating text with
