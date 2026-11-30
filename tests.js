@@ -1147,6 +1147,29 @@ test('Ranged', 'a missed missile strays on a bell curve: never inside the target
   T.ok(_strayDeviation(10, 99).deg >= STRAY_MAX_HALF_ANGLE_DEG, 'a huge near target is capped, not 90 degrees');
 });
 
+test('Classes', 'Soulbound and Primalist exist and each class has its own school of magic', async T => {
+  T.ok(TECHNIQUE_CLASSES.includes('Soulbound') && TECHNIQUE_CLASSES.includes('Primalist'), 'both classes are listed');
+  T.eq(CLASS_MAGIC, { Caster: 'Arcane', Disciple: 'Deific', Soulbound: 'Demonic', Primalist: 'Nature' });
+  T.ok(_classLevelStats('Soulbound').length === 3 && _classLevelStats('Primalist').length === 3, 'they level three stats like every class');
+  T.ok(DEFAULT_TECHNIQUE_ALLOWANCE.Soulbound > 0 && DEFAULT_TECHNIQUE_ALLOWANCE.Primalist > 0, 'they have a technique allowance');
+});
+test('Classes', 'in your own school education counts double; outside it, Quintessence and Memory Points double', async T => {
+  const demon = { name: 'Hellfire', magicClass: 'Demonic', cost: 5, difficultyStat: 'Logic', difficultyValue: 10 };
+  const nature = { name: 'Thorns', magicClass: 'Nature', cost: 4, difficultyStat: 'Logic', difficultyValue: 10 };
+  const sk = SKILLS.filter(s => s.type === 'Demonic').slice(0, 1).map(s => s.name);
+  T.ok(sk.length === 1, 'there is a Demonic skill to test with');
+  const mk = (cls, type) => ({ type: type || 'char', stats: { CharClass: cls }, skills: Object.fromEntries(sk.map(n => [n, 1])), attrs: { Logic: 10 } });
+  T.eq(_spellSkillBonus(mk('Soulbound'), demon), 10, 'Soulbound: Demonic education is double (+10)');
+  T.eq(_spellSkillBonus(mk('Caster'), demon), 5, 'another class gets the normal +5');
+  T.eq(_spellQuintCost(mk('Soulbound'), demon), 5, 'own school: listed cost'); T.eq(_spellQuintCost(mk('Soulbound'), nature), 8, 'other school: double');
+  T.eq(_spellQuintCost(mk('Primalist'), nature), 4); T.eq(_spellQuintCost(mk('Warrior'), nature), 8, 'a class with no school pays double for everything');
+  T.eq(_spellQuintCost(mk('Soulbound', 'creature'), nature), 4, 'creatures cast at the listed cost');
+  T.eq(_spellQuintCost(mk('Caster'), { ...nature, _ench: {} }), 4, 'an enchanted item is not a class spell');
+  const attrs = { Logic: 10 };
+  T.eq(_spellMemoryCost(attrs, demon, 'Soulbound'), 5, 'own school: normal Memory Points'); T.eq(_spellMemoryCost(attrs, demon, 'Primalist'), 10, 'off school: double');
+  T.eq(_spellMemoryCost({ Logic: 8 }, demon, 'Primalist'), 14, 'the deficiency surcharge doubles too ((5+2)x2)');
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');

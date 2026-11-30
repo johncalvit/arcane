@@ -6,7 +6,7 @@ Start in **Character Mode** (top right). Everything you set here is saved to you
 
 ## 1. Name, Species & Traits
 
-On the Traits & Attributes page: character name, Species, Sex, Age, Height, Build, Social and Mental Disposition, Native Language, and **Class** (Warrior, Disciple, or Caster). Species and Body Type drive a lot of the math later (size, speed, natural attributes), so pick those first. **Class** sets how many techniques you earn per level (see Techniques below). Everything else is flavor you can freely change.
+On the Traits & Attributes page: character name, Species, Sex, Age, Height, Build, Social and Mental Disposition, Native Language, and **Class** (Warrior, Disciple, Caster, Soulbound, Primalist, Monk or Scout). Species and Body Type drive a lot of the math later (size, speed, natural attributes), so pick those first. **Class** sets how many techniques you earn per level (see Techniques below). Everything else is flavor you can freely change.
 
 ## 2. Raw Stats
 
@@ -32,7 +32,7 @@ Equip the armor pieces you own into each body slot (Head, Torso, Arms, Legs, etc
 
 ## 7. Spell Book (casters only)
 
-At least 1 point in Quintessence makes you eligible to memorize any spell — magic-related education (Arcane, Deific, Demonic, Nature) isn't required to learn one, it only boosts your casting success later. Memorizing spends Memory Points (Knowledge × Level, shown at the top of the page) — a spell you're a poor match for costs extra to hold onto. You can unlearn a spell later to get its Memory Points back and choose another. Casting itself happens in Play Mode, only from what you've memorized here; a spell's range and your own senses affect how easy it is to hit with.
+At least 1 point in Quintessence makes you eligible to memorize any spell — magic-related education (Arcane, Deific, Demonic, Nature) isn't required to learn one, it only boosts your casting success later. Memorizing spends Memory Points (Knowledge × Level, shown at the top of the page) — a spell you're a poor match for costs extra to hold onto. **Your class has a home school of magic:** Casters are at home in Arcane, Disciples in Deific (prayers), Soulbound (warlocks) in Demonic and Primalists (druids) in Nature. In your own school, matching education counts double toward casting success. A spell from any other school costs double Memory Points here and double Quintessence when cast, so you can still learn it, but it is expensive. Warriors, Monks and Scouts have no home school, so all their spells cost double. You can unlearn a spell later to get its Memory Points back and choose another. Casting itself happens in Play Mode, only from what you've memorized here; a spell's range and your own senses affect how easy it is to hit with.
 
 ## 8. Techniques
 

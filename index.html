@@ -1320,7 +1320,7 @@
         <div class="field field-inline">
           <label>Class</label>
           <select id="sel-charclass" onchange="setCharacterClass(this.value)" title="Sets how many techniques you get per level (set in Game Config → Techniques).">
-            <option>Warrior</option><option>Disciple</option><option>Caster</option><option>Monk</option><option>Scout</option>
+            <option>Warrior</option><option>Disciple</option><option>Caster</option><option>Soulbound</option><option>Primalist</option><option>Monk</option><option>Scout</option>
           </select>
         </div>
         <div class="field field-inline" id="is-template-row" style="display:none;" title="Mark this character as a reusable monster/NPC template (GM)">
@@ -2633,6 +2633,8 @@ const CLASS_LEVEL_STATS = {
   Warrior:  ['Endurance', 'Strength', 'Agility'],
   Disciple: ['Endurance', 'Quintessence', 'Strength'],
   Caster:   ['Endurance', 'Quintessence', 'Intellect'],
+  Soulbound: ['Endurance', 'Quintessence', 'Intellect'],
+  Primalist: ['Endurance', 'Quintessence', 'Senses'],
   Scout:    ['Endurance', 'Agility', 'Senses'],
   Monk:     ['Endurance', 'Quintessence', 'Agility'],
 };
@@ -3782,8 +3784,10 @@ function _spellIsQuick(ent, spell) {
 function _spellMemoryBase(spell) {
   return spell.memoryCost || Math.max(1, spell.cost || 1);
 }
-function _spellMemoryCost(attrs, spell) {
-  return _spellMemoryBase(spell) + _spellDeficiency(attrs, spell);
+// Outside the class's own school the whole cost (base plus any deficiency) doubles. `cls` defaults to the character being built.
+function _spellMemoryCost(attrs, spell, cls) {
+  const c = cls === undefined ? characterClass : cls;
+  return (_spellMemoryBase(spell) + _spellDeficiency(attrs, spell)) * (c && !_classSpellMatch(c, spell) ? OFF_CLASS_COST_MULT : 1);
 }
 
 // Knowledge × Level — recomputed live (like every other derived attribute
@@ -3809,7 +3813,7 @@ function _memoryPointsUsed(attrs) {
 // (Spell Book text, confirm dialog and Unlearn button all follow it).
 const SPELL_LEARNING_PERMANENT = false;
 function _spellbookIntroText() {
-  return 'Any character with at least 1 point in Quintessence can memorize spells here, spending Memory Points (Knowledge × Level) — magic-related education (Arcane, Deific, Demonic, Nature) doesn\'t unlock spells, it only boosts casting success. '
+  return 'Any character with at least 1 point in Quintessence can memorize spells here, spending Memory Points (Knowledge × Level) — magic-related education (Arcane, Deific, Demonic, Nature) doesn\'t unlock spells, it only boosts casting success. Casters, Disciples, Soulbound and Primalists are at home in Arcane, Deific, Demonic and Nature magic: their matching education counts double, and spells from any other school cost double Quintessence and double Memory Points. '
     + (SPELL_LEARNING_PERMANENT ? 'Once memorized, a spell can\'t be unlearned or exchanged.' : 'You can unlearn a spell to get its Memory Points back and learn something else.');
 }
 
@@ -3983,7 +3987,7 @@ function buildSpellBookPanel(attrs) {
   // state, but skillInvestments' keys are exactly the skill names
   // _spellSkillBonus looks for, so it works as-is for the "known skills"
   // check that feeds the class-match bonus.
-  const pseudoEnt = { attrs, skills: skillInvestments, level: characterLevel, stats: { QuickSpells: characterQuickSpells } };
+  const pseudoEnt = { type: 'char', attrs, skills: skillInvestments, level: characterLevel, stats: { QuickSpells: characterQuickSpells, CharClass: characterClass } };
 
   container.innerHTML = filtered.map(spell => {
     const known = characterKnownSpells.includes(spell.name);
@@ -3994,14 +3998,15 @@ function buildSpellBookPanel(attrs) {
     const qCost = cost1 * QUICK_CAST_MULT;              // learn straight to Quick Cast
     const upCost = cost1 * (QUICK_CAST_MULT - 1);       // upgrade a known basic spell
     const qs = spell.name.replace(/'/g, "\\'");
-    const defNote = cost1 !== base ? ` (${base} base + ${cost1 - base} deficiency)` : '';
+    const offCls = !_classSpellMatch(characterClass, spell);
+    const defNote = (cost1 !== base || offCls) ? ` (${base} base${offCls ? ' × 2 outside your class' : ''}${cost1 !== base * (offCls ? 2 : 1) ? ' + deficiency' : ''})` : '';
     const canAfford = known || cost <= left;
     // Base (round-1, no skill investment needed to see it) cast success%,
     // and whether the character's own Difficulty Stat meets the spell's
     // requirement outright (green) or falls short (red, same deficiency
     // _spellMemoryCost already charges extra for).
-    const castPct = _spellSuccessRoll({ ...pseudoEnt, stats: { QuickSpells: [] } }, spell, 1);
-    const quickPct = _spellSuccessRoll({ ...pseudoEnt, stats: { QuickSpells: [spell.name] } }, spell, 1);
+    const castPct = _spellSuccessRoll({ ...pseudoEnt, stats: { QuickSpells: [], CharClass: characterClass } }, spell, 1);
+    const quickPct = _spellSuccessRoll({ ...pseudoEnt, stats: { QuickSpells: [spell.name], CharClass: characterClass } }, spell, 1);
     const sufficient = _spellDeficiency(attrs, spell) === 0;
     const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;
       background:${sufficient ? '#4de080' : '#e05555'};margin-right:5px;flex-shrink:0;"
@@ -6166,8 +6171,9 @@ let editingSpellIndex = null;
 // Config data (TECHNIQUES, TECHNIQUE_ALLOWANCE) — edited in Game Config →
 // Techniques, saved with the config and merged by Core Rules.
 // Scout: a Ranger / Rogue blend - light armor, hit and run.
-const TECHNIQUE_CLASSES = ['Warrior', 'Disciple', 'Caster', 'Monk', 'Scout'];
-const DEFAULT_TECHNIQUE_ALLOWANCE = { Warrior: 3, Disciple: 2, Caster: 1, Monk: 2, Scout: 3 };
+// Soulbound: a Warlock, bound to demonic power. Primalist: a Druid, drawing on nature.
+const TECHNIQUE_CLASSES = ['Warrior', 'Disciple', 'Caster', 'Soulbound', 'Primalist', 'Monk', 'Scout'];
+const DEFAULT_TECHNIQUE_ALLOWANCE = { Warrior: 3, Disciple: 2, Caster: 1, Soulbound: 1, Primalist: 1, Monk: 2, Scout: 3 };
 function _techSlug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
 // Technique I / II / III (unlock at levels 1 / 2 / 3, each +10 hit and +1 damage — they
 // stack) for every weapon type, plus a Parry technique (+10 parry, level 2) for every type
@@ -7282,7 +7288,7 @@ async function _payEnchantCost(ent, ench) {
   return paid;
 }
 async function _paySpellCost(ent, spell) {
-  return spell && spell._ench ? _payEnchantCost(ent, spell._ench.ench) : _payQuintessence(ent, spell.cost || 0);
+  return spell && spell._ench ? _payEnchantCost(ent, spell._ench.ench) : _payQuintessence(ent, _spellQuintCost(ent, spell));
 }
 
 // The pending item activation, picked up by _resolveSpellCast once a target is chosen.
@@ -8900,7 +8906,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261129a';
+const VERSION = 'v0.1.20261130a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -9970,6 +9976,10 @@ function applyConfigData(data) {
   // Configs saved before the Scout class: give it its technique allowance (a GM who edits it later keeps their value).
   if (data.techniqueAllowance && Object.keys(data.techniqueAllowance).length && data.techniqueAllowance.Scout == null)
     data.techniqueAllowance = Object.assign({}, data.techniqueAllowance, { Scout: DEFAULT_TECHNIQUE_ALLOWANCE.Scout });
+  // Configs saved before the Soulbound and Primalist classes: give them a technique allowance (a GM who edits it later keeps theirs).
+  for (const c of ['Soulbound', 'Primalist'])
+    if (data.techniqueAllowance && Object.keys(data.techniqueAllowance).length && data.techniqueAllowance[c] == null)
+      data.techniqueAllowance = Object.assign({}, data.techniqueAllowance, { [c]: DEFAULT_TECHNIQUE_ALLOWANCE[c] });
   // Configs saved before Stealth Kill: add its rows (for the Knife / Short Sword weapons the config has) and the
   // Camouflage enchantment once. A GM who later edits or deletes them keeps their version.
   if (data.stealthKill !== 1) {
@@ -12971,6 +12981,25 @@ function _spellStatTerm(statVal, difficultyValue) {
   return Math.max(-4, Math.min(4, gap)) * 3;
 }
 
+// ── Magic classes ────────────────────────────────────────────────────────────
+// Four classes each have a school of magic they are at home in: Caster = Arcane, Disciple = Deific (prayers),
+// Soulbound = Demonic, Primalist = Nature. In their own school the related education (Arcane Theory, Earthsongs, ...)
+// counts double toward casting success, and the spell costs its listed Quintessence and Memory Points. Casting outside
+// your school (any other class's spells, and every spell for a class with no school) costs twice the Quintessence and
+// twice the Memory Points: allowed, but discouraged. Only characters have a class; creatures cast as listed.
+const CLASS_MAGIC = { Caster: 'Arcane', Disciple: 'Deific', Soulbound: 'Demonic', Primalist: 'Nature' };
+const OFF_CLASS_COST_MULT = 2, IN_CLASS_EDUCATION_MULT = 2;
+function _casterClass(ent) {
+  if (!ent || ent.type !== 'char') return null;
+  const c = ent.stats?.CharClass;
+  return TECHNIQUE_CLASSES.includes(c) ? c : 'Warrior';
+}
+function _classSpellMatch(cls, spell) { return !!cls && !!spell && CLASS_MAGIC[cls] === spell.magicClass; } // in the class's own school
+function _spellOffClass(ent, spell) { const cls = _casterClass(ent); return !!cls && !!spell && !spell._ench && !_classSpellMatch(cls, spell); }
+// Quintessence this caster pays to cast (or per round to maintain) the spell.
+function _spellQuintCost(ent, spell) { return (spell?.cost || 0) * (_spellOffClass(ent, spell) ? OFF_CLASS_COST_MULT : 1); }
+function _maintainedQuintCost(info) { return _spellQuintCost(getEntity(_tokenCid(info.token)), info.spell); }
+
 // Flat +5 per magic-type skill the caster actually knows that matches this
 // spell's class (Arcane/Deific/Demonic/Nature) — knowing more than one
 // relevant skill (e.g. both Enchanting and Magic: Elemental for an Arcane
@@ -12978,7 +13007,7 @@ function _spellStatTerm(statVal, difficultyValue) {
 function _spellSkillBonus(ent, spell) {
   const known = Object.keys(ent?.skills || {});
   const matches = known.filter(k => (SKILLS.find(s => s.name === k) || {}).type === spell.magicClass).length;
-  return matches * 5;
+  return matches * 5 * (_classSpellMatch(_casterClass(ent), spell) ? IN_CLASS_EDUCATION_MULT : 1); // double in your own school
 }
 
 // The constant per-round rate for this caster/spell pairing — nothing about
@@ -13219,7 +13248,8 @@ function _openSpellPickerModal(combatantId) {
   known.forEach(spell => {
     const notBuilt = spell.targetType === 'Item' || (spell.targetType === 'Area' && !_BUILT_AOE_SHAPES.includes(spell.aoeShape));
     const round1Pct = _castOdds(ent, spell, 1);
-    const costLabel = `${spell.cost}${spell.maintained ? '/rd' : ''}q`;
+    const offClass = _spellOffClass(ent, spell);
+    const costLabel = `${_spellQuintCost(ent, spell)}${spell.maintained ? '/rd' : ''}q${offClass ? ' ×2' : ''}`;
     const row = document.createElement('button');
     row.disabled = notBuilt;
     row.style.cssText = `display:flex;justify-content:space-between;align-items:center;gap:14px;
@@ -13230,7 +13260,7 @@ function _openSpellPickerModal(combatantId) {
       cursor:${notBuilt ? 'not-allowed' : 'pointer'};opacity:${notBuilt ? '0.5' : '1'};`;
     const capNote = _spellSuccessCap(ent, spell) < 95 ? ` · armor caps casting at ${_spellSuccessCap(ent, spell)}%` : '';
     row.title = notBuilt ? `${spell.targetType}-target spells aren't built yet`
-                          : `${spell.range} · ${spell.difficultyStat} ${spell.difficultyValue} · builds ~${Math.round(_spellPerRoundBonus(ent, spell))}%/round the longer you concentrate${capNote}`;
+                          : `${spell.range} · ${spell.difficultyStat} ${spell.difficultyValue} · builds ~${Math.round(_spellPerRoundBonus(ent, spell))}%/round the longer you concentrate${capNote}${offClass ? ` · outside your class: double Quintessence cost` : ''}`;
     row.innerHTML = `<span>${_paEsc(spell.name)} <span style="font-size:0.68rem;color:var(--text-dim);">(${spell.magicClass} · ${spell.targetType})</span></span>
       <span style="font-size:0.72rem;white-space:nowrap;">${round1Pct}%${_castUnhurried() ? '' : ' rd1'} · ${costLabel}</span>`;
     row.onclick = async () => {
@@ -13353,7 +13383,7 @@ async function atCastSpell(casterCid, spellName) {
     showToast(`${spell.name} isn't buildable yet.`, 'error');
     return;
   }
-  if (_totalCastableResource(ent) < (spell.cost || 0)) {
+  if (_totalCastableResource(ent) < _spellQuintCost(ent, spell)) {
     showToast(`Not enough Quintessence (or Stamina/Toughness/Blood to draw on) to cast ${spell.name}.`, 'error');
     return;
   }
@@ -14889,7 +14919,7 @@ function _spellDeficiency(attrs, spell) {
 
 function _spellMiscastModifier(casterEnt, spell) {
   const deficiency = _spellDeficiency(casterEnt?.attrs, spell);
-  return deficiency * (spell.cost || 0);
+  return deficiency * _spellQuintCost(casterEnt, spell);
 }
 
 function _paidCostNote(paid) {
@@ -14944,7 +14974,7 @@ async function _resolveSpellMiscast(casterEnt, spell) {
   return _resolveSpellMiscastNow(casterEnt, spell);
 }
 async function _resolveSpellMiscastNow(casterEnt, spell) {
-  const cost = spell.cost || 0;
+  const cost = _spellQuintCost(casterEnt, spell);
   const modifier = _spellMiscastModifier(casterEnt, spell);
   const modLabel = modifier ? ` (+${modifier} deficiency)` : '';
 
@@ -16046,12 +16076,12 @@ async function atNext() {
         await atStopMaintaining(c.id, { silent: true });
         continue;
       }
-      if (_totalCastableResource(casterEnt) < (info.spell.cost || 0)) {
+      if (_totalCastableResource(casterEnt) < _spellQuintCost(casterEnt, info.spell)) {
         logCombat(`${casterEnt.name}'s ${info.spell.name} lapses — not enough left to sustain it.`, 'roll');
         await atStopMaintaining(c.id, { silent: true });
         continue;
       }
-      await _payQuintessence(casterEnt, info.spell.cost || 0);
+      await _payQuintessence(casterEnt, _spellQuintCost(casterEnt, info.spell));
       const after = getEntity(c.id);
       if (after.conditions.has('unconscious') || after.conditions.has('dead')) {
         await atStopMaintaining(c.id, { silent: true });
@@ -25791,7 +25821,7 @@ Equip the armor pieces you own into each body slot (Head, Torso, Arms, Legs, etc
 
 ## 7. Spell Book (casters only)
 
-At least 1 point in Quintessence makes you eligible to memorize any spell — magic-related education (Arcane, Deific, Demonic, Nature) isn't required to learn one, it only boosts your casting success later. Memorizing spends Memory Points (Knowledge × Level, shown at the top of the page) — a spell you're a poor match for costs extra to hold onto. You can unlearn a spell later to get its Memory Points back and choose another. Casting itself happens in Play Mode, only from what you've memorized here; a spell's range and your own senses affect how easy it is to hit with.
+At least 1 point in Quintessence makes you eligible to memorize any spell — magic-related education (Arcane, Deific, Demonic, Nature) isn't required to learn one, it only boosts your casting success later. Memorizing spends Memory Points (Knowledge × Level, shown at the top of the page) — a spell you're a poor match for costs extra to hold onto, and a spell outside your class's own school of magic costs double (Memory Points here and Quintessence when cast), while education in your own school counts double. You can unlearn a spell later to get its Memory Points back and choose another. Casting itself happens in Play Mode, only from what you've memorized here; a spell's range and your own senses affect how easy it is to hit with.
 
 ## 8. Techniques
 

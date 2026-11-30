@@ -1335,7 +1335,7 @@ function _dlgRender(body) {
         // Lasts until stopped or the caster goes unconscious — persists
         // across turns on its own, no re-casting needed each round.
         spellChip = _dlgChip({
-          label: `🔮 ${maintaining.spell.name}`, sub: `active · ${maintaining.spell.cost}q/rd`, lit: true,
+          label: `🔮 ${maintaining.spell.name}`, sub: `active · ${_maintainedQuintCost(maintaining)}q/rd`, lit: true,
           title: 'Click to stop maintaining this spell',
           data: { dact: 'stopmaintain' },
         });
@@ -1751,7 +1751,7 @@ function _exploreRender(body) {
     const inWindup = typeof cur === 'string' && cur.startsWith('Casting: ');
     let chip;
     if (maintaining) {
-      chip = _dlgChip({ label: `🔮 ${maintaining.spell.name}`, sub: `active · ${maintaining.spell.cost}q/rd`, lit: true,
+      chip = _dlgChip({ label: `🔮 ${maintaining.spell.name}`, sub: `active · ${_maintainedQuintCost(maintaining)}q/rd`, lit: true,
         title: 'Click to stop maintaining this spell', data: { dact: 'xstop' } });
     } else if (inWindup) {
       const spellName = cur.slice('Casting: '.length);
