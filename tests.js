@@ -1183,6 +1183,22 @@ test('Classes', 'a spell listed for a class costs normal for it, without the dou
   T.eq(_classImpedanceMult('Soulbound'), 0.5); T.eq(_classImpedanceMult('Caster'), 1); T.eq(_classImpedanceMult('Warrior'), 1);
 });
 
+test('Builder', 'leaving the character builder only asks about saving when the sheet has changed', async T => {
+  let sheet = { name: 'Droz', stats: { Strength: 10 } };
+  T.stub('gatherCharacterData', () => sheet);
+  let asked = 0;
+  T.stub('styledConfirm', async () => { asked++; return false; });
+  _charBaseline = null;
+  T.eq(_charIsDirty(), true, 'with no baseline (an import, or nothing loaded) it counts as unsaved');
+  _charMarkClean();
+  T.eq(_charIsDirty(), false, 'right after a load or save it is clean');
+  T.eq(await _offerSaveBeforeLeavingCharDesign(), true, 'clean: lets you through'); T.eq(asked, 0, '...without asking');
+  sheet = { name: 'Droz', stats: { Strength: 11 } };
+  T.eq(_charIsDirty(), true, 'a stat change makes it dirty');
+  await _offerSaveBeforeLeavingCharDesign(); T.eq(asked, 1, 'dirty: asks to save');
+  _charBaseline = null;
+});
+
 // ── Monk ─────────────────────────────────────────────────────────────────────
 test('Monk', 'the Monk class, its class-locked techniques, the bare-handed Block / Iron Fist unlocks and Soul Armor', async T => {
   T.ok(TECHNIQUE_CLASSES.includes('Monk'), 'Monk is a class');

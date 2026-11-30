@@ -8041,7 +8041,15 @@ function _updateBuilderTitle() {
 // all and no token could ever represent them once they joined the map. A
 // gentle reminder, not a hard block: Cancel always lets them through,
 // unsaved, if that's really what they want.
+// What the builder looked like when it was last loaded from the database, saved or started blank (as the JSON the save would
+// send). Leaving for Play Mode or Config Mode only asks about saving when the sheet differs from it. null = unknown (a file
+// import, or nothing loaded yet): treated as unsaved, so the reminder still appears.
+var _charBaseline = null;
+function _charSnapshot() { try { return JSON.stringify(gatherCharacterData()); } catch (e) { return null; } }
+function _charMarkClean() { _charBaseline = _charSnapshot(); }
+function _charIsDirty() { const now = _charSnapshot(); return _charBaseline == null || now == null || now !== _charBaseline; }
 async function _offerSaveBeforeLeavingCharDesign() {
+  if (!_charIsDirty()) return true; // nothing changed on the displayed character: no reminder
   const data = gatherCharacterData();
   const hasName = !!(data.name && data.name.trim());
   if (!hasName) {
@@ -8520,6 +8528,7 @@ async function saveCharacter() {
   } else {
     setCharSaveStatus('☁ Saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), true);
     _figureTouched = false;
+    _charMarkClean();
     // Ensure a campaign_characters link exists (Phase 3: characters are
     // user-owned and join campaigns via the join table; campaign_id is kept
     // in sync as the home campaign for now).
@@ -8749,6 +8758,7 @@ async function loadCharacter(id) {
   setCharSaveStatus('Loaded: ' + data.name, true);
   buildStorageSection();
   _collectIncomingItems(); // gifts that arrived while this character was closed
+  _charMarkClean();
 }
 
 async function deleteCharacter(id, name) {
@@ -8811,6 +8821,7 @@ function _doNewCharacter() {
   buildArmorFields(); // rebuilds each slot's options against the now-empty owned list
   buildStorageSection();
   recalc();
+  _charMarkClean(); // a blank sheet has nothing to save yet
 }
 
 function exportCharacter() {
@@ -8836,6 +8847,7 @@ function importCharacter(input) {
       currentCharacterId = null;
       setCharSaveStatus('Imported from file — click Save to add to campaign.', false);
       applyCharacterData(data);
+      _charBaseline = null; // an imported sheet has not been saved
     } catch (err) {
       alert('Failed to load character file: ' + err.message);
     }
@@ -8912,7 +8924,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130b';
+const VERSION = 'v0.1.20261130c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
