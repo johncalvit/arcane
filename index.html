@@ -8961,7 +8961,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130h';
+const VERSION = 'v0.1.20261130i';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10281,11 +10281,9 @@ function applyCharacterData(data) {
   // that never needed to know about pieces at all).
   characterWorn = (data.stats?.Worn && typeof data.stats.Worn === 'object') ? { ...data.stats.Worn } : {};
   const ownedArmor = Array.isArray(data.stats?.ArmorOwned) ? data.stats.ArmorOwned : [];
-  if (ownedArmor.length) {
-    const tbody = document.getElementById('armor-owned-list');
-    tbody.innerHTML = '';
-    ownedArmor.forEach(o => _appendArmorRow(o));
-  }
+  // Always replace the list: a character with no armor must not keep the one loaded before it (and then save it).
+  document.getElementById('armor-owned-list').innerHTML = '';
+  ownedArmor.forEach(o => _appendArmorRow(o));
   buildArmorFields();
   const equippedArmor = data.stats?.ArmorEquipped;
   if (equippedArmor) {
