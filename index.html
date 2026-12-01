@@ -4725,15 +4725,16 @@ async function _openGiveModal(src) {
   const { data: camp } = await sb.from('campaigns').select('active_map_id').eq('id', currentCampaignId).single();
   const mapId = camp?.active_map_id;
   const [tokRes] = await Promise.all([
-    mapId ? sb.from('map_tokens').select('entity_type, entity_id, label, visible').eq('map_id', mapId) : Promise.resolve({ data: [] }),
+    mapId ? sb.from('map_tokens').select('entity_type, entity_id, label, visible, conditions').eq('map_id', mapId) : Promise.resolve({ data: [] }),
     loadPlayCharCache(), loadSessionCreatureCache(),
   ]);
-  const toks = (tokRes.data || []).filter(t => t.entity_id && (t.visible !== false || isGM()));
+  // Players are only offered allies: listing the foes would give away the enemy forces. (The GM sees everyone.)
+  const toks = (tokRes.data || []).filter(t => t.entity_id && (t.visible !== false || isGM()) && (isGM() || !_isTokenFoe(t)));
   const uniq = arr => [...new Map(arr.map(x => [x.id, x])).values()];
   const chars = uniq(toks.filter(t => t.entity_type === 'character' && t.entity_id !== currentCharacterId)
     .map(t => playCharCache[t.entity_id] || { id: t.entity_id, name: t.label, species: '' }));
   const creatures = uniq(toks.filter(t => t.entity_type === 'creature').map(t => sessionCreatureCache[t.entity_id]).filter(Boolean));
-  const mapNote = mapId ? 'Only characters, mounts and monsters on the active map can be given things.' : 'No map is active, so there is no one to give things to right now.';
+  const mapNote = mapId ? (isGM() ? 'Only characters, mounts and monsters on the active map can be given things.' : 'Only allies on the active map can be given things.') : 'No map is active, so there is no one to give things to right now.';
   const isArmor = it.kind === 'armor';
   const opt = (kind, id, name, sub, disabled) => `<label style="display:flex;align-items:center;gap:8px;padding:5px 6px;border:1px solid var(--border);border-radius:4px;${disabled ? 'opacity:0.45;' : 'cursor:pointer;'}">
     <input type="radio" name="give-to" value="${kind}:${id}" ${disabled ? 'disabled' : ''}><span style="flex:1;">${_paEsc(name)}</span><span class="landing-dim">${_paEsc(sub || '')}</span></label>`;
@@ -4744,8 +4745,8 @@ async function _openGiveModal(src) {
     <div class="landing-dim">${mapNote}</div>
     <div class="pa-sub">Characters on the map</div>
     ${chars.length ? chars.map(c => opt('character', c.id, c.name, c.species)).join('') : '<div class="landing-dim">No other characters on the active map.</div>'}
-    <div class="pa-sub" style="margin-top:6px;">Mounts &amp; monsters${isArmor ? ' <span style="text-transform:none;letter-spacing:0;">(armor pieces can\'t be given to creatures)</span>' : ''}</div>
-    ${creatures.length ? creatures.map(c => opt('creature', c.id, c.name, c.species, isArmor)).join('') : '<div class="landing-dim">No mounts or monsters on the active map.</div>'}
+    <div class="pa-sub" style="margin-top:6px;">${isGM() ? 'Mounts &amp; monsters' : 'Mounts &amp; allied creatures'}${isArmor ? ' <span style="text-transform:none;letter-spacing:0;">(armor pieces can\'t be given to creatures)</span>' : ''}</div>
+    ${creatures.length ? creatures.map(c => opt('creature', c.id, c.name, c.species, isArmor)).join('') : '<div class="landing-dim">' + (isGM() ? 'No mounts or monsters on the active map.' : 'No mounts or allied creatures on the active map.') + '</div>'}
     <div id="give-status" style="font-size:0.78rem;color:var(--gold2);min-height:1em;"></div>
     <div style="display:flex;gap:10px;justify-content:center;"><button class="btn" id="give-go">Give</button><button class="btn danger" onclick="document.getElementById('give-modal').remove()">Cancel</button></div></div>`;
   document.getElementById('give-go').onclick = async () => {
@@ -8961,7 +8962,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130i';
+const VERSION = 'v0.1.20261130j';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
