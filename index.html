@@ -8962,7 +8962,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130j';
+const VERSION = 'v0.1.20261130k';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11684,7 +11684,7 @@ function _writeErrorToast(error, context) {
 
 // The single write path: merge patch into the cache row, persist the patch
 // columns to the DB, invalidate memoized attrs, refresh the UI.
-const RELAYED_CHAR_PATCH_KEYS = ['damage', 'held_items', 'weapons', 'equipment'];
+const RELAYED_CHAR_PATCH_KEYS = ['damage', 'held_items', 'weapons', 'equipment', 'stats'];
 async function updateEntity(ref, patch) {
   const row = _entityCacheRow(ref);
   if (!row) return false;
@@ -12186,8 +12186,21 @@ async function dropItemOnMap(dropperTokenId, itemName, payload, maxFt) {
 // DOM (which getLoadoutItemNames + saveCharacter read) matches the cache after a
 // drop/pickup — otherwise a saved item would resurrect and the hand dropdown
 // would still list a dropped item. Only meaningful for the loaded own character.
-function _rebuildBuilderLoadout(row) {
+function _rebuildBuilderLoadout(row, opts) {
   if (!row) return;
+  if (opts && opts.armor) { // owned armor lives in stats.ArmorOwned (looting moves pieces between characters)
+    const al = document.getElementById('armor-owned-list');
+    if (al) {
+      al.innerHTML = '';
+      (Array.isArray(row.stats?.ArmorOwned) ? row.stats.ArmorOwned : []).forEach(o => _appendArmorRow(o));
+      buildArmorFields();
+      const eq = row.stats?.ArmorEquipped || {};
+      for (const area of _builderArmorSlots()) {
+        const el = document.getElementById('armor-' + area.key), val = eq[area.key];
+        if (el && val && [...el.options].some(o => o.value === val)) el.value = val;
+      }
+    }
+  }
   const wl = document.getElementById('weapon-list');
   if (wl) {
     wl.innerHTML = '';
@@ -12200,9 +12213,9 @@ function _rebuildBuilderLoadout(row) {
   }
 }
 // If this ref is the loaded own character, resync its builder tables + selectors.
-function _syncOwnBuilder(ref) {
+function _syncOwnBuilder(ref, opts) {
   if (ref !== 'char::' + currentCharacterId) return;
-  _rebuildBuilderLoadout(_entityCacheRow(ref));
+  _rebuildBuilderLoadout(_entityCacheRow(ref), opts);
   if (typeof buildHandSelectors === 'function') buildHandSelectors();
   if (typeof _syncHandSelectsFromCache === 'function') _syncHandSelectsFromCache();
   if (typeof recalc === 'function') recalc();
@@ -12438,7 +12451,7 @@ function _catalogItemRecord(name) {
 }
 // What can be taken from a body: its weapons and equipment, plus anything it is holding that isn't tracked
 // in an inventory list. Natural weapons (claws, fangs, bare hands) are not loot.
-function _lootItems(bodyRef) {
+function _lootItems(bodyRef, looterRef) {
   const row = _entityCacheRow(bodyRef);
   if (!row) return [];
   const heldNames = Object.values(row.held_items || {}).filter(Boolean);
@@ -12451,6 +12464,12 @@ function _lootItems(bodyRef) {
     out.push({ name: n, kind: _lookupItemKind(n), qty: 1, wt: rec.wt ?? rec.unitWt ?? 0 });
   }
   for (const o of out) o.held = heldNames.includes(o.name);
+  // Armor pieces (characters only: creatures are not on the owned-armor system), for a looter who can carry them.
+  if (String(looterRef || '').startsWith('char::')) {
+    const worn = Object.values(row.stats?.ArmorEquipped || {});
+    for (const a of (Array.isArray(row.stats?.ArmorOwned) ? row.stats.ArmorOwned : []))
+      out.push({ name: a.name + ' (size ' + a.size + ')', kind: 'armor', pieceId: a.id, qty: 1, wt: Number(a.weight) || 0, worn: worn.includes(a.id) });
+  }
   return out;
 }
 async function openLootModal(looterRef, bodyToken) {
@@ -12471,11 +12490,11 @@ function _lootRender() {
     document.body.appendChild(ov);
   }
   const looter = getEntity(st.looterRef), body = getEntity(st.bodyRef);
-  st.items = _lootItems(st.bodyRef);
+  st.items = _lootItems(st.bodyRef, st.looterRef);
   const combat = _atIsCombatActive();
   const fmt = v => Math.round((v || 0) * 10) / 10;
   const rows = st.items.map((it, i) => `<tr>
-      <td>${_paEsc(it.name)}${it.qty > 1 ? ' ×' + it.qty : ''}${it.held ? ' <span style="color:var(--text-dim);font-size:0.72rem;">(in hand)</span>' : ''}${_enchantByName(_equipRow(it.name)?.enchant) ? ' ✨' : ''}</td>
+      <td>${_paEsc(it.name)}${it.qty > 1 ? ' ×' + it.qty : ''}${it.held ? ' <span style="color:var(--text-dim);font-size:0.72rem;">(in hand)</span>' : ''}${it.worn ? ' <span style="color:var(--text-dim);font-size:0.72rem;">(worn)</span>' : ''}${_enchantByName(_equipRow(it.name)?.enchant) ? ' ✨' : ''}</td>
       <td style="text-align:right;">${fmt(it.wt)} lbs</td>
       <td style="text-align:right;"><button class="btn" style="padding:4px 12px;font-size:0.78rem;" onclick="lootTake(${i})">Take${it.qty > 1 ? ' 1' : ''}</button></td></tr>`).join('');
   ov.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:18px 20px;min-width:340px;max-width:92vw;max-height:84vh;overflow:auto;font-family:var(--ui-font);color:var(--text);box-shadow:0 6px 24px rgba(0,0,0,0.6);">
@@ -12485,6 +12504,24 @@ function _lootRender() {
       ${rows ? `<table class="loadout-table" style="width:100%;"><tbody>${rows}</tbody></table>` : '<div style="color:var(--text-dim);font-style:italic;margin:8px 0;">Nothing to take.</div>'}
       <div style="display:flex;justify-content:flex-end;margin-top:14px;"><button class="at-btn" onclick="lootClose()">${st.taken ? 'Done' : 'Leave it'}</button></div>
     </div>`;
+}
+// An armor piece moves with its own record (size, material, enchantment...) from the body's owned list to the looter's,
+// and comes off the body's worn slots. It lands in the looter's pack, not worn.
+async function _lootTakeArmor(st, it, bodyRow, looterRow) {
+  const owned = Array.isArray(bodyRow.stats?.ArmorOwned) ? bodyRow.stats.ArmorOwned : [];
+  const piece = owned.find(o => o.id === it.pieceId);
+  if (!piece) { showToast(`${it.name} is no longer there.`, 'warn'); return false; }
+  const bodyBefore = { stats: bodyRow.stats };
+  const wornNow = Object.fromEntries(Object.entries(bodyRow.stats?.ArmorEquipped || {}).filter(([, v]) => v !== piece.id));
+  if (!(await updateEntity(st.bodyRef, { stats: Object.assign({}, bodyRow.stats || {}, { ArmorOwned: owned.filter(o => o !== piece), ArmorEquipped: wornNow }) }))) return false;
+  const mine = Array.isArray(looterRow.stats?.ArmorOwned) ? looterRow.stats.ArmorOwned : [];
+  if (!(await updateEntity(st.looterRef, { stats: Object.assign({}, looterRow.stats || {}, { ArmorOwned: [...mine, piece] }) }))) {
+    await updateEntity(st.bodyRef, bodyBefore); // put it back
+    return false;
+  }
+  _syncOwnBuilder(st.looterRef, { armor: true });
+  _syncOwnBuilder(st.bodyRef, { armor: true });
+  return true;
 }
 async function lootTake(i) {
   const st = _lootState;
@@ -12496,6 +12533,14 @@ async function lootTake(i) {
     const bodyRow = _entityCacheRow(st.bodyRef), looterRow = _entityCacheRow(st.looterRef);
     const looter = getEntity(st.looterRef), body = getEntity(st.bodyRef);
     if (!bodyRow || !looterRow || !looter) return;
+    if (it.kind === 'armor') {
+      if (!(await _lootTakeArmor(st, it, bodyRow, looterRow))) return;
+      st.taken++;
+      logCombat(`${looter.name} takes ${name} from ${body?.name || 'a body'}.`, 'roll');
+      showToast(`${looter.name} took ${name}.`, 'good');
+      refreshUI();
+      return;
+    }
     const tracks = (ref, row) => ref.startsWith('char::') || Array.isArray(row.weapons) || Array.isArray(row.equipment);
     const looterTracks = tracks(st.looterRef, looterRow);
     if (!looterTracks && looter.held?.right && looter.held?.left) { showToast(`${looter.name} has nowhere to put ${name}.`, 'warn'); return; }
@@ -18421,6 +18466,8 @@ function subscribeMapRealtime() {
       for (const k of ['id', 'campaign_id', 'user_id', 'owner_id']) delete p[k];
       Object.assign(row, p);
       delete row._attrs;
+      if (payload.table === 'characters' && payload.id === currentCharacterId && (p.weapons || p.equipment || p.held_items || p.stats))
+        _syncOwnBuilder('char::' + payload.id, { armor: !!p.stats?.ArmorOwned }); // keep the builder in step so a later save does not undo it
       refreshUI();
     })
     // A player's change to someone else's character (heal, aid): only the GM's session can write it.
@@ -18433,6 +18480,11 @@ function subscribeMapRealtime() {
       if (!Object.keys(patch).length) return;
       const ref = 'char::' + payload.id;
       if (!(await ensureEntityLoaded(ref))) return;
+      if (patch.stats) { // only the owned/worn armor lists may be relayed; the rest of the stats stay as the GM has them
+        const ns = Object.assign({}, _entityCacheRow(ref)?.stats || {});
+        for (const k of ['ArmorOwned', 'ArmorEquipped']) if (k in patch.stats) ns[k] = patch.stats[k];
+        patch.stats = ns;
+      }
       await updateEntity(ref, patch);
     })
     .on('broadcast', { event: 'item-gift' }, ({ payload }) => { if (payload && payload.to === currentCharacterId) _collectIncomingItems(); })

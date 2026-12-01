@@ -462,6 +462,21 @@ test('Loot', 'taking items moves them from the body to the looter and adds their
   lootClose();
   T.ok(!document.getElementById('loot-modal')); T.eq(reopened, 1); T.eq(rec.log.length, 2);
 });
+test('Loot', 'armor pieces can be taken from a character body: they leave its worn slots and land in the pack of the looter', async T => {
+  T.map(); T.fakeWrites();
+  const piece = { id: 'a1', name: 'Barbute (Bronze)', slot: 'head', material: 'Bronze Plate', size: 4, weight: 4, cost: 800 };
+  const me = T.char('looter', { stats: { ArmorOwned: [], ArmorEquipped: {} } });
+  const body = T.char('body', { stats: { XP: 50, ArmorOwned: [piece], ArmorEquipped: { head: 'a1' } } });
+  const b = T.token('T_b', 14, 10, 'character', 'T_body', ['dead']);
+  T.stub('_dlgMaybeReopen', () => {}); T.stub('_atIsCombatActive', () => false);
+  T.eq(_lootItems(body, me).filter(i => i.kind === 'armor').map(i => [i.name, i.worn]), [['Barbute (Bronze) (size 4)', true]]);
+  T.eq(_lootItems(body).filter(i => i.kind === 'armor').length, 0, 'a looter that cannot carry armor is not offered it');
+  await openLootModal(me, b);
+  await lootTake(_lootState.items.findIndex(i => i.kind === 'armor'));
+  T.eq(T.row(body).stats.ArmorOwned, []); T.eq(T.row(body).stats.ArmorEquipped, {}); T.eq(T.row(body).stats.XP, 50, 'other stats are kept');
+  T.eq(T.row(me).stats.ArmorOwned.map(a => a.name), ['Barbute (Bronze)']); T.eq(T.row(me).stats.ArmorEquipped, {}, 'it is carried, not worn');
+  lootClose();
+});
 test('Loot', 'in combat one item closes the list; a refused write changes nothing', async T => {
   T.map(); T.fakeWrites();
   const me = T.char('looter'), body = T.char('body', { weapons: [{ name: 'Mace', wt: 6 }, { name: 'Dagger', wt: 1 }] });
