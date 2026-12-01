@@ -492,6 +492,17 @@ test('Hands', 'letting go of a two-handed item with one hand keeps it in the oth
   T.eq(T.row(ref).held_items, { right: null, left: null }); T.eq(T.row(ref).weapons.length, 0); T.eq(dropped, 1);
 });
 
+test('Hands', 'a drop that could not be saved leaves nothing on the floor (the item is still in hand)', async T => {
+  T.fakeWrites();
+  const ref = T.char('fighter', { weapons: [{ name: 'Hammer, War', wt: 6 }], held_items: { right: 'Hammer, War', left: null } });
+  let dropped = 0; T.stub('dropItemOnMap', async () => { dropped++; });
+  T.stub('_entityToken', () => ({ id: 'tk' }));
+  T.stub('updateEntity', async () => false); // the write was refused
+  await dropHeldItem(ref, 'right');
+  T.eq(dropped, 0, 'no ground copy when the hand could not be emptied');
+  T.eq(T.row(ref).held_items.right, 'Hammer, War');
+});
+
 test('Hands', 'the Loadout page hand selectors set what is held, and show a two-handed grip', async T => {
   const wl = document.getElementById('weapon-list'), before = wl.innerHTML;
   const r = document.getElementById('ps-hand-right'), l = document.getElementById('ps-hand-left');

@@ -8961,7 +8961,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130g';
+const VERSION = 'v0.1.20261130h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11685,6 +11685,7 @@ function _writeErrorToast(error, context) {
 
 // The single write path: merge patch into the cache row, persist the patch
 // columns to the DB, invalidate memoized attrs, refresh the UI.
+const RELAYED_CHAR_PATCH_KEYS = ['damage', 'held_items', 'weapons', 'equipment'];
 async function updateEntity(ref, patch) {
   const row = _entityCacheRow(ref);
   if (!row) return false;
@@ -11706,7 +11707,8 @@ async function updateEntity(ref, patch) {
   if (!error && !(written && written.length)) error = { message: 'No permission to change this ' + (table === 'characters' ? 'character' : 'creature') + ' (permission) - the change was not saved.' };
   // A player can only write their own character row. Their heal/aid on ANOTHER character is handed to the GM's
   // screen to save (the GM can write any character in the campaign); the optimistic change stays meanwhile.
-  if (error && table === 'characters' && !isGM() && mapChannel && Object.keys(patch).every(k => k === 'damage')) {
+  // Gear knocked out of someone's hands (a drop from a hit on their arm) takes the same route.
+  if (error && table === 'characters' && !isGM() && mapChannel && Object.keys(patch).every(k => RELAYED_CHAR_PATCH_KEYS.includes(k))) {
     try {
       mapChannel.send({ type: 'broadcast', event: 'entity-patch-request', payload: { id: row.id, patch } });
       mapChannel.send({ type: 'broadcast', event: 'entity-patch', payload: { table, id: row.id, patch } });
@@ -12339,7 +12341,8 @@ async function dropHeldItem(ref, side, nearTokenId, scatterMaxFt) {
     payload = { kind: ext.kind, record: ext.record };
     patch.weapons = ext.weapons; patch.equipment = ext.equipment;
   }
-  await updateEntity(ref, patch);
+  // If the change could not be saved, the item is still in their hand: do not also put it on the floor.
+  if (!(await updateEntity(ref, patch))) return;
   _syncOwnBuilder(ref);
   const tok = nearTokenId ? (mapTokens[nearTokenId] || _entityToken(ref)) : _entityToken(ref);
   if (tok) await dropItemOnMap(tok.id, name, payload, nearTokenId ? scatterMaxFt : undefined);
@@ -18424,11 +18427,14 @@ function subscribeMapRealtime() {
     // A player's change to someone else's character (heal, aid): only the GM's session can write it.
     .on('broadcast', { event: 'entity-patch-request' }, async ({ payload }) => {
       if (!isGM() || !payload || !payload.id || !payload.patch || typeof payload.patch !== 'object') return;
-      const dmg = payload.patch.damage;
-      if (!dmg || typeof dmg !== 'object' || Object.keys(payload.patch).length !== 1) return; // damage only
+      const keys = Object.keys(payload.patch);
+      if (!keys.length || !keys.every(k => RELAYED_CHAR_PATCH_KEYS.includes(k))) return; // damage and dropped gear only
+      const patch = {};
+      for (const k of keys) if (payload.patch[k] && typeof payload.patch[k] === 'object') patch[k] = payload.patch[k];
+      if (!Object.keys(patch).length) return;
       const ref = 'char::' + payload.id;
       if (!(await ensureEntityLoaded(ref))) return;
-      await updateEntity(ref, { damage: dmg });
+      await updateEntity(ref, patch);
     })
     .on('broadcast', { event: 'item-gift' }, ({ payload }) => { if (payload && payload.to === currentCharacterId) _collectIncomingItems(); })
     // A player with no token on the active map asked to be added (see the
