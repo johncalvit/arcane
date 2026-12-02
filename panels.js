@@ -111,9 +111,67 @@ function _paViewEquipment(ent, attrs) {
   const carriedHtml = carried.length
     ? carried.map(n => `<div class="ps-stat-row"><span class="ps-stat-label">${_itemNameSpan(n)}${ammoNote(n)}</span></div>`).join('')
     : '<div style="color:var(--text-dim);font-style:italic;font-size:0.8rem;">Nothing carried.</div>';
+  const gm = isGM() && ent.type !== 'char' && Array.isArray(_entityCacheRow(ent.ref)?.equipment);
   _paOpenModal('Equipment',
     `<div class="pa-sub">Weapon actions</div>${rows || '<div style="color:var(--text-dim);font-style:italic;font-size:0.8rem;">No weapons held.</div>'}
-     <div class="pa-sub" style="margin-top:10px;">Carried</div>${carriedHtml}`);
+     <div class="pa-sub" style="margin-top:10px;">Carried</div>${carriedHtml}${gm ? _paGearEditHtml(ent) : ''}`,
+    gm ? card => {
+      card.onclick = async e => {
+        const b = e.target.closest('[data-pa]');
+        if (!b) return;
+        if (b.dataset.pa === 'gear-del') await _paGearRemove(ent, b.dataset.kind, +b.dataset.i);
+        else if (b.dataset.pa === 'gear-add') {
+          const sel = card.querySelector('#pa-gear-pick'), q = Math.max(1, parseInt(card.querySelector('#pa-gear-qty')?.value, 10) || 1);
+          if (!sel || !sel.value) return;
+          await _paGearAdd(ent, sel.value, q);
+        } else return;
+        _paViewEquipment(getEntity(ent.ref) || ent, attrs);
+      };
+    } : null);
+}
+// GM only, for a spawned monster: its carried gear (what it drops when looted, and where arrows that hit it pile up).
+function _paGearEditHtml(ent) {
+  const row = _entityCacheRow(ent.ref) || {};
+  const btn = (kind, i) => `<button class="btn danger" style="padding:1px 8px;font-size:0.72rem;margin-left:8px;" data-pa="gear-del" data-kind="${kind}" data-i="${i}">Remove</button>`;
+  const list = [
+    ...(row.weapons || []).map((w, i) => ({ w, i, kind: 'weapon' })).filter(x => x.w && x.w.name && !(typeof _isNaturalWeaponName === 'function' && _isNaturalWeaponName(x.w.name)))
+      .map(x => `<div class="ps-stat-row"><span class="ps-stat-label">${_paEsc(x.w.name)}${btn('weapon', x.i)}</span></div>`),
+    ...(row.equipment || []).map((e, i) => `<div class="ps-stat-row"><span class="ps-stat-label">${_paEsc(e.name)} × ${Number(e.qty) || 1}${btn('equipment', i)}</span></div>`),
+  ];
+  const opts = g => g.map(n => `<option value="${_paEsc(n)}">${_paEsc(n)}</option>`).join('');
+  const weapons = (typeof _weaponLoadoutCatalog === 'function' ? _weaponLoadoutCatalog() : []).map(w => w.name);
+  const ammo = EQUIPMENT.filter(e => typeof _ammoDef === 'function' && _ammoDef(e.name)).map(e => e.name);
+  const gear = EQUIPMENT.filter(e => !(typeof _ammoDef === 'function' && _ammoDef(e.name))).map(e => e.name);
+  return `<div class="pa-sub" style="margin-top:12px;">Gear it carries (GM)</div>
+    ${list.length ? list.join('') : '<div style="color:var(--text-dim);font-style:italic;font-size:0.8rem;">Nothing yet.</div>'}
+    <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+      <select id="pa-gear-pick" style="max-width:200px;"><option value="">Add an item…</option>
+        <optgroup label="Ammunition">${opts(ammo)}</optgroup><optgroup label="Weapons">${opts(weapons)}</optgroup><optgroup label="Equipment">${opts(gear)}</optgroup></select>
+      <input type="number" id="pa-gear-qty" min="1" value="1" style="width:60px;" title="How many (stacks for equipment and ammunition; weapons are added one at a time)">
+      <button class="btn" style="padding:3px 12px;" data-pa="gear-add">Add</button></div>`;
+}
+async function _paGearAdd(ent, name, qty) {
+  const row = _entityCacheRow(ent.ref);
+  if (!row) return;
+  if (_lookupItemKind(name) === 'weapon') {
+    const rec = _catalogItemRecord(name);
+    const w = [...(row.weapons || [])]; for (let i = 0; i < qty; i++) w.push({ ...rec });
+    await updateEntity(ent.ref, { weapons: w });
+  } else {
+    const eq = (row.equipment || []).map(e => ({ ...e }));
+    const ex = eq.find(e => e.name === name);
+    if (ex) ex.qty = (Number(ex.qty) || 1) + qty; else eq.push({ name, qty, unitWt: Number(_lookupEquipItem(name)?.wt) || 0 });
+    await updateEntity(ent.ref, { equipment: eq });
+  }
+}
+async function _paGearRemove(ent, kind, i) {
+  const row = _entityCacheRow(ent.ref);
+  if (!row) return;
+  const key = kind === 'weapon' ? 'weapons' : 'equipment';
+  const arr = [...(row[key] || [])];
+  if (i < 0 || i >= arr.length) return;
+  arr.splice(i, 1);
+  await updateEntity(ent.ref, { [key]: arr });
 }
 
 

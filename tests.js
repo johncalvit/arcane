@@ -856,6 +856,22 @@ test('Ammunition', 'a round that hits a spawned monster is carried by it and sho
   T.ok(!old.equipment, 'a creature row without the equipment column is left alone, not written to');
 });
 
+test('Ammunition', 'the GM can add gear to a spawned monster and remove it again', async T => {
+  const row = { equipment: [{ name: 'Rope', qty: 1, unitWt: 5 }], weapons: [{ name: 'Rusty Knife' }], held_items: {} };
+  T.stub('_entityCacheRow', () => row);
+  T.stub('updateEntity', async (ref, patch) => { Object.assign(row, patch); return true; });
+  const ent = { ref: 'creature::g1' };
+  await _paGearAdd(ent, 'Rope', 2);
+  T.eq(row.equipment.find(e => e.name === 'Rope').qty, 3, 'equipment stacks');
+  await _paGearAdd(ent, 'Torch', 4);
+  T.eq(row.equipment.find(e => e.name === 'Torch').qty, 4, 'a new stack with its quantity');
+  await _paGearRemove(ent, 'equipment', 0);
+  T.ok(!row.equipment.some(e => e.name === 'Rope'), 'a stack comes off');
+  await _paGearRemove(ent, 'weapon', 0);
+  T.eq(row.weapons.length, 0, 'and so does a weapon');
+  T.ok(_paGearEditHtml(ent).includes('Gear it carries'), 'the editor renders');
+});
+
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {
   T.eq(_webStrength({ attrs: { Power: 80 } }, 'natural'), 80, 'a natural web is as strong as the spider\'s Power');
   T.eq(_webStrength({ attrs: { Power: 5 } }, 'natural'), WEB.minStrength, 'a weak spinner still holds');
