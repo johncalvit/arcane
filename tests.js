@@ -840,6 +840,22 @@ test('Ammunition', 'catalog ammunition fits by type, adjusts the damage, is boug
   } finally { EQUIPMENT.length = 0; saved.forEach(e => EQUIPMENT.push(e)); }
 });
 
+test('Ammunition', 'a round that hits a spawned monster is carried by it and shows in its loot', async T => {
+  const mrow = { equipment: [], weapons: [], held_items: {}, stats: {} };
+  T.stub('_entityCacheRow', ref => ref === 'creature::m1' ? mrow : null);
+  T.stub('_syncOwnBuilder', () => {});
+  T.stub('updateEntity', async (ref, patch) => { Object.assign(mrow, patch); return true; });
+  await _lodgeAmmo({ ammoItem: { name: 'Arrows', wt: 0.1 }, targetEntityType: 'creature', targetEntityId: 'm1' });
+  await _lodgeAmmo({ ammoItem: { name: 'Arrows', wt: 0.1 }, targetEntityType: 'creature', targetEntityId: 'm1' });
+  T.eq(mrow.equipment.length, 1, 'one stack'); T.eq(mrow.equipment[0].qty, 2, 'two rounds');
+  const loot = _lootItems('creature::m1', 'char::a');
+  T.ok(loot.some(l => l.name === 'Arrows' && l.qty === 2), 'the loot window offers them');
+  const old = { weapons: [] };
+  T.stub('_entityCacheRow', () => old);
+  await _lodgeAmmo({ ammoItem: { name: 'Arrows', wt: 0.1 }, targetEntityType: 'creature', targetEntityId: 'x' });
+  T.ok(!old.equipment, 'a creature row without the equipment column is left alone, not written to');
+});
+
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {
   T.eq(_webStrength({ attrs: { Power: 80 } }, 'natural'), 80, 'a natural web is as strong as the spider\'s Power');
   T.eq(_webStrength({ attrs: { Power: 5 } }, 'natural'), WEB.minStrength, 'a weak spinner still holds');
