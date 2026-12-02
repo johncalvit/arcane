@@ -46,6 +46,8 @@ A melee critical miss (an attack roll of 96 or more always misses) can go wrong:
 
 **Target needs a ranged weapon.** A Target stance guards a narrow cone as far as the longest ranged weapon in hand reaches (15 times its range increment), for characters and monsters alike. With no ranged weapon in hand the action is refused.
 
+**Melee reach.** Click your character's token (or start dragging it) and an orange dashed circle shows how far your held melee weapons reach, measured from the edge of your token, so you can see where you can strike before you move. A foe inside the reach gets a red ring. Bare hands reach about a foot beyond your token. The GM sees the circle for any selected token; players see it only for their own character. Switching to "My Character" hides it.
+
 **Sentinel and Target reactions.** When a mover crosses into several Sentinel or Target zones, each watcher is asked in the order the mover reaches them, and a watcher's attack is rolled on the watcher's own screen (the GM for monsters). The mover waits until that attack is finished before the next watcher is asked. If a reaction knocks the mover out, they stay where they fell.
 
 **Passing a character to another owner (GM).** In the Tokens panel, each campaign character has a **⇄** button. Choose who gets it: any player in the campaign, or you (which turns it into an NPC). The character keeps everything (XP, gear, storage, purse, token); the new owner finds it in their character list, and the old owner loses access. Only the GM can do this, so there is no export/import and no duplicate.

@@ -333,6 +333,28 @@ test('Spells', 'memory points: class share of Knowledge x Level plus 1 per 10% o
   } finally { characterLevel = keepL; skillInvestments = keepI; }
 });
 
+test('Reach', 'the selected character shows its melee reach, foes inside it are ringed, and a Sentinel does not draw it twice', async T => {
+  T.geo(); T.stub('isGM', () => true); T.stub('_fogEntityVisible', () => true);
+  const made = !document.getElementById('sentinel-svg');
+  const svg = document.getElementById('sentinel-svg') || document.body.appendChild(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'svg'), { id: 'sentinel-svg' }));
+  const keep = _reachSelId;
+  try {
+    T.token('me', 50, 50, 'character', 'T_me'); T.token('near', 53, 50, 'creature'); T.token('far', 80, 50, 'creature');
+    T.stub('getEntity', ref => ({ ref, name: ref, attrs: {}, held: {} }));
+    _reachSelId = null; drawSentinelRanges();
+    T.eq(svg.querySelectorAll('path').length, 0, 'nothing selected, nothing drawn');
+    _setReachSelected('me');
+    T.eq(svg.querySelectorAll('path').length, 1, 'one reach circle');
+    T.ok(/5ft/.test(svg.textContent), 'labelled with the reach');
+    T.eq(svg.querySelectorAll('circle').length, 1, 'only the foe inside the reach is ringed');
+    mapTokens.me.conditions = ['sentinel']; drawSentinelRanges();
+    T.eq(svg.querySelectorAll('path').length, 1, 'a Sentinel stance draws its own ring, not a second one');
+    T.ok(!/⚔/.test(svg.textContent), 'and this one stays out of it');
+    mapTokens.me.conditions = []; T.stub('isGM', () => false); drawSentinelRanges();
+    T.eq(svg.querySelectorAll('path').length, 0, 'a player does not see the reach of a character that is not their own');
+  } finally { _reachSelId = keep; if (made) svg.remove(); else svg.innerHTML = ''; }
+});
+
 // ── Enchanted items ──────────────────────────────────────────────────────────
 test('Enchantments', 'effect text parses: attributes, percentages, Noise, and rejects nonsense', async T => {
   const fx = _parseEnchantEffects('Noise -50%, Night Vision +10, Power +10%, Bogus +1, Noise -5');

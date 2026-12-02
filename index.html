@@ -8962,7 +8962,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261130k';
+const VERSION = 'v0.1.20261202a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11737,12 +11737,14 @@ let _tokenInfoViewId = null;
 
 function backToMyCharacter() {
   _tokenInfoViewId = null;
+  _setReachSelected(null);
   renderPlayCharacter();
 }
 
 // Re-render the left panel in place after any entity data change.
 function refreshUI() {
   _updateAllTokenRings();
+  if (_reachSelId && typeof drawSentinelRanges === 'function') drawSentinelRanges(); // a weapon change alters the reach
   scheduleLights(); // a held item changing (picking up/dropping a Torch) moves a light with it
   if (_tokenInfoViewId && mapTokens[_tokenInfoViewId]) {
     showTokenInfo(_tokenInfoViewId);
@@ -19376,6 +19378,7 @@ function startTokenDrag(e, tokenId) {
 
   _dragStanceDropped = false;
   dragTokenId = tokenId;
+  _reachSelId = tokenId; // drawn on the first move
   _dragStartXPct = t.x_pct;
   _dragStartYPct = t.y_pct;
   const el = document.getElementById('token-' + tokenId);
@@ -19436,7 +19439,7 @@ function onTokenMouseMove(e) {
     mapTokens[dragTokenId].x_pct = x_pct;
     mapTokens[dragTokenId].y_pct = y_pct;
   }
-  if (getConditions(dragTokenId).has('sentinel')) drawSentinelRanges();
+  if (getConditions(dragTokenId).has('sentinel') || _reachSelId === dragTokenId) drawSentinelRanges();
   scheduleLights();
   _dragMoveIndicator(dragTokenId, rawX, rawY); // shows where the cursor is; the indicator marks where the token really stops
 
@@ -20924,6 +20927,60 @@ function drawSentinelRanges() {
       svg.appendChild(label);
     }
   }
+  _drawSelectedReach(svg, segs, toVp);
+}
+
+// ── Melee reach of the selected character ─────────────────────────────────────
+// The token last clicked or dragged shows how far its melee weapons reach (the same circle a Sentinel stance shows, in
+// the same color), so players can see where they can strike before they move. Moving ends a Sentinel stance, so a
+// stance ring and this one never need to be on screen together. A player sees it for their own character only
+// (a foe's held weapons are not theirs to read); the GM sees it for anyone. Foes the reach touches get a red ring.
+var _reachSelId = null;
+function _setReachSelected(tokenId) { _reachSelId = tokenId || null; if (typeof drawSentinelRanges === 'function') drawSentinelRanges(); }
+function _drawSelectedReach(svg, segs, toVp) {
+  const t = _reachSelId && mapTokens[_reachSelId];
+  if (!t || (t.entity_type !== 'character' && t.entity_type !== 'creature')) return;
+  if (!isGM() && !(t.entity_type === 'character' && t.entity_id === currentCharacterId)) return;
+  const conds = getConditions(t.id);
+  if (conds.has('sentinel') || ['dead', 'unconscious', 'paralyzed'].some(k => conds.has(k))) return; // the stance already draws it / cannot strike
+  const ent = getEntity(_refForToken(t));
+  if (ent && !_hasMeleeCapability(ent)) return; // only ranged weapons in hand
+  if (!_fogEntityVisible(t)) return;
+  const reach = _sentinelMeleeReachFt(t);
+  const ox = (t.x_pct / 100) * mapImgW, oy = (t.y_pct / 100) * mapImgH;
+  const radiusImgPx = getTokenSize(t) / 2 + reach * mapScalePPF;
+  const fan = _wallTrimmedFan(ox, oy, radiusImgPx, 0, 2 * Math.PI, segs).map(toVp);
+  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  shape.setAttribute('d', fan.length ? `M ${fan.map(p => `${p.x} ${p.y}`).join(' L ')} Z` : '');
+  shape.setAttribute('fill', 'rgba(255,140,0,0.06)');
+  shape.setAttribute('stroke', '#ff8c00');
+  shape.setAttribute('stroke-width', '2');
+  shape.setAttribute('stroke-dasharray', '8,4');
+  svg.appendChild(shape);
+  const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  label.setAttribute('x', ox * mapScale + mapOffsetX);
+  label.setAttribute('y', oy * mapScale + mapOffsetY - radiusImgPx * mapScale - 6);
+  label.setAttribute('text-anchor', 'middle');
+  label.setAttribute('fill', '#ff8c00');
+  label.setAttribute('font-size', '11');
+  label.setAttribute('font-family', 'Arial Narrow,Archivo Narrow,Liberation Sans Narrow,Arial,sans-serif');
+  label.setAttribute('style', 'paint-order:stroke;stroke:#000;stroke-width:3;stroke-linejoin:round;');
+  label.textContent = `⚔ ${t.label} · ${reach}ft`;
+  svg.appendChild(label);
+  // Foes inside the reach (token edge to token edge, the same gap an attack is judged by).
+  for (const o of Object.values(mapTokens)) {
+    if (o.id === t.id || (o.entity_type !== 'character' && o.entity_type !== 'creature')) continue;
+    if (!_isEnemyOf(t, o) || !_fogEntityVisible(o)) continue;
+    const oc = getConditions(o.id);
+    if (['dead'].some(k => oc.has(k))) continue;
+    if (_edgeToEdgeDistFt(t, o, o.x_pct, o.y_pct) > reach + 0.5) continue;
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    c.setAttribute('cx', (o.x_pct / 100) * mapImgW * mapScale + mapOffsetX);
+    c.setAttribute('cy', (o.y_pct / 100) * mapImgH * mapScale + mapOffsetY);
+    c.setAttribute('r', (getTokenSize(o) / 2) * mapScale + 3);
+    c.setAttribute('fill', 'none'); c.setAttribute('stroke', '#e05050'); c.setAttribute('stroke-width', '3');
+    svg.appendChild(c);
+  }
 }
 
 // ── Target action (ranged Sentinel) — aim step ────────────────────────────
@@ -21677,6 +21734,7 @@ async function showTokenInfo(tokenId) {
   if (!el) return;
 
   _tokenInfoViewId = tokenId; // refreshUI() re-renders this view on data changes
+  _setReachSelected(tokenId); // its melee reach shows on the map
   if (typeof _renderActiveBanner === 'function') _renderActiveBanner(); // keep the banner up
 
   if (t.entity_type === 'item') { renderItemPanel(t); return; }
