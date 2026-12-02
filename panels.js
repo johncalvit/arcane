@@ -1190,7 +1190,17 @@ function _dlgRender(body) {
         data: { dact: 'set', slot: chKey, label: lungeLbl, dur: 3, locks: 0 },
       });
     }
-    return loadChip + lungeChip + rows.map(({ r, ranged }) => {
+    // Ammunition: with more than one kind that fits this weapon, a chip names the one in use and switches to the next.
+    let ammoChip = '';
+    if (rows.some(x => x.ranged && x.r.damageMax > 0 && x.r.reload !== 'N/A') && typeof _ammoCandidates === 'function') {
+      const cands = _ammoCandidates(combatantId, itemName);
+      if (cands.length > 1) {
+        const cur = _ammoPick(combatantId, itemName);
+        ammoChip = _dlgChip({ label: '🏹 ' + cur.name, sub: `${cands.length} kinds · tap to switch`,
+          title: 'Which ammunition this weapon fires. Tap to switch to the next kind you carry.', data: { dact: 'ammo-cycle', item: itemName } });
+      }
+    }
+    return ammoChip + loadChip + lungeChip + rows.map(({ r, ranged }) => {
       const lbl = `${r.action} — ${itemName}`;
       if (cur?.label === lbl) return ''; // already shown as the lit chip
       const dur = r.action.toLowerCase().includes('load') || r.action.toLowerCase().includes('nock') ? 3
@@ -2085,6 +2095,10 @@ async function _dlgAct(d, id, body) {
     }
     case 'off':
       atClearSlot(id, d.slot);
+      _dlgRender(body);
+      break;
+    case 'ammo-cycle':
+      _ammoCycle(id, d.item);
       _dlgRender(body);
       break;
     case 'attack': {

@@ -1966,6 +1966,9 @@
           <div class="field"><label>Price (pence)</label><input type="text" id="ef-price" placeholder="0" title="100 pence = 1 Crown"></div>
           <div class="field"><label>Worn as</label><select id="ef-wear" style="width:100%;" title="Jewelry and belts are worn in their own slot on the character's Loadout tab. Anything else works while held in a hand."><option value="">— Not worn (held) —</option><option value="ring">Ring</option><option value="necklace">Necklace</option><option value="belt">Belt</option></select></div>
           <div class="field"><label>Enchantment</label><select id="ef-enchant" style="width:100%;"></select></div>
+          <div class="field"><label>Ammunition for</label><input type="text" id="ef-ammofor" list="weapon-type-list" placeholder="e.g. Bow, Arrows" title="Makes this item AMMUNITION (sold on the Shop's Ammunition tab, bought by the number). List what it fits, separated by commas: a Weapon Type (Bow, Crossbow...), a weapon's name, or just Arrows / Bolts for any bow / crossbow. Leave blank for ordinary equipment."></div>
+          <div class="field"><label>Ammo damage type</label><select id="ef-ammotype" style="width:100%;" title="Replaces the weapon's damage type for a shot with this ammunition (fire arrows burn, blunts crush). Blank = the weapon's own."><option value="">— The weapon's own —</option><option value="slash">Slash</option><option value="pierce">Stab</option><option value="crush">Smash</option><option value="burn">Burn</option><option value="shock">Shock</option><option value="freeze">Freeze</option><option value="corrode">Corrode</option></select></div>
+          <div class="field"><label>Ammo damage +/-</label><input type="text" id="ef-ammodmg" placeholder="0" title="Added to the weapon's maximum damage for a shot with this ammunition (negative lowers it). The weapon still sets the power."></div>
         </div>
         <div style="display:flex;gap:10px;margin-top:10px;">
           <button class="btn" onclick="saveEquip()">Save Equipment</button>
@@ -1974,7 +1977,7 @@
       </div>
 
       <table class="loadout-table">
-        <thead><tr><th>Name</th><th>Wt</th><th>Price</th><th>Worn as</th><th>Enchantment</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Wt</th><th>Price</th><th>Worn as</th><th>Enchantment</th><th>Ammunition</th><th></th></tr></thead>
         <tbody id="equipmgr-list"></tbody>
       </table>
     </div>
@@ -2170,6 +2173,7 @@
       <div id="shop-tabs" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;border-bottom:1px solid var(--border);">
         <button type="button" class="shop-tab" id="shop-tab-melee" onclick="shopTab('melee')">⚔ Melee</button>
         <button type="button" class="shop-tab" id="shop-tab-ranged" onclick="shopTab('ranged')">🏹 Ranged</button>
+        <button type="button" class="shop-tab" id="shop-tab-ammo" onclick="shopTab('ammo')">➶ Ammunition</button>
         <button type="button" class="shop-tab" id="shop-tab-armor" onclick="shopTab('armor')">🪖 Armor</button>
         <button type="button" class="shop-tab" id="shop-tab-equip" onclick="shopTab('equip')">🎒 Equipment</button>
         <button type="button" class="shop-tab" id="shop-tab-consum" onclick="shopTab('consum')">🧪 Consumables</button>
@@ -2186,6 +2190,14 @@
         <table class="loadout-table">
           <thead><tr><th>Weapon</th><th>Damage Type</th><th>Max Dmg</th><th>Min Power</th><th>Wt</th><th>Price</th><th title="How many you already have (carried + in storage)">Owned</th><th></th></tr></thead>
           <tbody id="shop-ranged-list"></tbody>
+        </table>
+      </div>
+
+      <div class="shop-pane" id="body-shop-ammo">
+        <p style="color:var(--text-dim);font-size:0.78rem;margin-bottom:8px;">Bought by the number, kept as one stack in your pack. A round that hits its target stays in it (take it back by looting); one that misses is lost.</p>
+        <table class="loadout-table">
+          <thead><tr><th>Ammunition</th><th>Fits</th><th>Damage</th><th>Wt each</th><th>Price each</th><th title="How many you already have (carried + in storage)">Owned</th><th>How many</th><th></th></tr></thead>
+          <tbody id="shop-ammo-list"></tbody>
         </table>
       </div>
 
@@ -4880,6 +4892,29 @@ function _buyWeapon(name, free) {
   buildShopPanel();
 }
 
+function _shopAmmoTotal(i) {
+  const it = EQUIPMENT[i], q = Math.max(1, parseInt(document.getElementById('shop-ammo-qty-' + i)?.value, 10) || 1);
+  const el = document.getElementById('shop-ammo-total-' + i);
+  if (it && el) el.textContent = formatMoney((it.price || 0) * q);
+}
+// Ammunition is bought by the number and kept as ONE stack in the pack, so a quiver never becomes a page of rows.
+function _buyAmmo(name, free) {
+  const item = _lookupEquipItem(name);
+  if (!item) return;
+  const i = EQUIPMENT.indexOf(item);
+  const qty = Math.max(1, parseInt(document.getElementById('shop-ammo-qty-' + i)?.value, 10) || 0);
+  if (!qty) { alert('Enter how many.'); return; }
+  const price = (item.price || 0) * qty;
+  if (!free && characterPence < price) { alert(`Not enough money — ${formatMoney(price)} needed, you have ${formatMoney(characterPence)}.`); return; }
+  let have = 0;
+  document.querySelectorAll('#equip-list tr').forEach(tr => { if (tr.cells[0].textContent === name) { have += parseInt(tr.cells[1].textContent) || 1; tr.remove(); } });
+  _appendEquipRow({ name, qty: have + qty, unitWt: Number(item.wt) || 0 });
+  recalc();
+  if (free) _logAcquire(`${qty} × ${name}`, price); else characterPence -= price;
+  updatePurseDisplay();
+  buildShopPanel();
+}
+
 function _buyGear(name, free) {
   const item = _lookupEquipItem(name);
   if (!item) return;
@@ -5002,7 +5037,21 @@ function buildShopPanel() {
     w => [w.dmgType || '—', w.dmgMax || '—', w.minPower || '—']);
   fillShopTable('shop-ranged-list', weaponCat.filter(w => w.ranged),  '_buyWeapon',
     w => [w.dmgType || '—', w.dmgMax || '—', w.minPower || '—']);
-  fillShopTable('shop-equip-list',  EQUIPMENT,   '_buyGear');
+  fillShopTable('shop-equip-list',  EQUIPMENT.filter(e => !_ammoDef(e.name)), '_buyGear');
+  const ammoBody = document.getElementById('shop-ammo-list');
+  if (ammoBody) {
+    const ammoItems = EQUIPMENT.filter(e => _ammoDef(e.name));
+    ammoBody.innerHTML = ammoItems.length ? '' : '<tr><td colspan="8" style="color:var(--text-dim);font-style:italic;">No ammunition for sale yet. In Game Config, Equipment, give an item an "Ammunition for" list.</td></tr>';
+    ammoItems.forEach(it => {
+      const i = EQUIPMENT.indexOf(it), q = Math.max(1, parseInt(document.getElementById('shop-ammo-qty-' + i)?.value, 10) || 20);
+      const nm = it.name.replace(/'/g, "\\'");
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${_paEsc(it.name)}</td><td>${_paEsc(it.ammoFor)}</td><td>${_paEsc([it.ammoType, it.ammoDmg ? (it.ammoDmg > 0 ? '+' : '') + it.ammoDmg : ''].filter(Boolean).join(' ') || '—')}</td><td>${it.wt}</td><td>${formatMoney(it.price)}</td><td>${_shopOwnedCell(owned, it.name)}</td>
+        <td><input type="number" min="1" value="${q}" id="shop-ammo-qty-${i}" style="width:64px;" oninput="_shopAmmoTotal(${i})"> <span id="shop-ammo-total-${i}" style="color:var(--text-dim);font-size:0.72rem;">${formatMoney((it.price || 0) * q)}</span></td>
+        <td><button class="btn" style="padding:4px 10px;font-size:0.78rem;" onclick="_buyAmmo('${nm}')">Buy</button> <button class="btn" style="padding:4px 10px;font-size:0.78rem;" title="Take it without paying — recorded in the Journal for the GM" onclick="_buyAmmo('${nm}', true)">Acquire</button></td>`;
+      ammoBody.appendChild(tr);
+    });
+  }
   fillShopTable('shop-consum-list', CONSUMABLES, '_buyGear');
 
   const aTbody = document.getElementById('shop-armor-list');
@@ -7534,6 +7583,9 @@ function openEquipForm(index) {
   document.getElementById('ef-price').value = row ? (row.price || '') : '';
   document.getElementById('ef-wear').value  = row ? (row.wearSlot || '') : '';
   document.getElementById('ef-enchant').innerHTML = _enchantOptionsHTML(row ? row.enchant : '');
+  document.getElementById('ef-ammofor').value  = row ? (row.ammoFor || '') : '';
+  document.getElementById('ef-ammotype').value = row ? (row.ammoType || '') : '';
+  document.getElementById('ef-ammodmg').value  = row && row.ammoDmg ? row.ammoDmg : '';
   document.getElementById('equipmgr-form').style.display = 'block';
 }
 
@@ -7552,6 +7604,12 @@ function saveEquip() {
     wearSlot: document.getElementById('ef-wear').value || '',
     enchant: document.getElementById('ef-enchant').value || '',
   };
+  const ammoFor = document.getElementById('ef-ammofor').value.trim();
+  if (ammoFor) {
+    row.ammoFor = ammoFor;
+    const at = document.getElementById('ef-ammotype').value; if (at) row.ammoType = at;
+    const ad = parseFloat(document.getElementById('ef-ammodmg').value); if (ad) row.ammoDmg = ad;
+  }
   if (editingEquipIndex !== null) EQUIPMENT[editingEquipIndex] = row;
   else EQUIPMENT.push(row);
   writeConfigToDisk();
@@ -7576,7 +7634,7 @@ function buildEquipManagerTable() {
   tbody.innerHTML = '';
   _alphaSort(EQUIPMENT, 'name').forEach((row, i) => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${row.name}</td><td>${row.wt}</td><td>${formatMoney(row.price)}</td><td>${row.wearSlot || '—'}</td><td>${row.enchant ? '✨ ' + _paEsc(row.enchant) : '—'}</td>
+    tr.innerHTML = `<td>${row.name}</td><td>${row.wt}</td><td>${formatMoney(row.price)}</td><td>${row.wearSlot || '—'}</td><td>${row.enchant ? '✨ ' + _paEsc(row.enchant) : '—'}</td><td>${row.ammoFor ? '🏹 ' + _paEsc(row.ammoFor) + (row.ammoType ? ' · ' + _paEsc(row.ammoType) : '') + (row.ammoDmg ? ' · ' + (row.ammoDmg > 0 ? '+' : '') + row.ammoDmg + ' dmg' : '') : '—'}</td>
       <td><button class="btn" style="padding:4px 10px;font-size:0.78rem;" onclick="openEquipForm(${i})">Edit</button>
       <button class="remove-btn" onclick="deleteEquip(${i})">✕</button></td>`;
     tbody.appendChild(tr);
@@ -7839,7 +7897,7 @@ var _shopTabKey = 'melee';
 function shopTab(key) {
   if (!document.getElementById('body-shop-' + key)) key = 'melee';
   _shopTabKey = key;
-  ['melee', 'ranged', 'armor', 'equip', 'consum'].forEach(k => {
+  ['melee', 'ranged', 'ammo', 'armor', 'equip', 'consum'].forEach(k => {
     document.getElementById('body-shop-' + k)?.classList.toggle('active', k === key);
     document.getElementById('shop-tab-' + k)?.classList.toggle('active', k === key);
   });
@@ -8962,7 +9020,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261202a';
+const VERSION = 'v0.1.20261202b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12254,7 +12312,64 @@ function _ammoCountFromCounts(counts, t) {
   for (const nm of Object.keys(counts || {})) n += _ammoItemRounds(nm, counts[nm], t).rounds;
   return n;
 }
-function _ammoTypeFor(weaponName) { return weaponName ? (AMMO_TYPES.find(t => t.uses(String(weaponName))) || null) : null; }
+// Ammunition items (Equipment with an "Ammunition for" list): what a shot uses, what it fits, its damage type and adjustment.
+function _ammoDef(name) { const e = EQUIPMENT.find(x => x.name === name); return e && String(e.ammoFor || '').trim() ? e : null; }
+function _ammoFitsWeapon(def, weaponName) {
+  const list = String(def.ammoFor || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  if (!list.length || !weaponName) return false;
+  const wname = normalizeWeaponName(weaponName).toLowerCase(), wtype = String(getWeaponType(weaponName) || '').toLowerCase(), kind = _ammoKind(weaponName);
+  return list.some(e => e === wname || e === wtype || (kind === 'arrow' && /^arrows?$/.test(e)) || (kind === 'bolt' && /^(crossbow )?bolts?$/.test(e)));
+}
+function _ammoTypeFor(weaponName) {
+  if (!weaponName) return null;
+  const legacy = AMMO_TYPES.find(t => t.uses(String(weaponName))) || null;
+  const names = new Set(EQUIPMENT.filter(e => _ammoDef(e.name) && _ammoFitsWeapon(e, weaponName)).map(e => e.name));
+  if (!names.size) return legacy;
+  // A weapon with catalog ammunition counts every stack that fits (plus the plain Arrows / Bolts the game always had).
+  return { key: legacy ? legacy.key : 'Ammunition', bundle: legacy ? legacy.bundle : '', per: legacy ? legacy.per : 1, unit: legacy ? legacy.unit : 'rounds',
+    uses: () => true, item: { test: n => names.has(n) || (!!legacy && legacy.item.test(n)) }, catalog: names, legacy };
+}
+// Which ammunition stack the next shot from this weapon comes from: the one the player picked (the dialog's Ammo chip), else the
+// first catalog stack that fits and has rounds. null = the plain Arrows / Bolts path.
+const _ammoChoice = {};
+function _ammoCandidates(ref, weaponName) {
+  const row = String(ref || '').startsWith('char::') ? _entityCacheRow(ref) : null;
+  return row ? (row.equipment || []).filter(e => (Number(e.qty) || 0) > 0 && _ammoDef(e.name) && _ammoFitsWeapon(_ammoDef(e.name), weaponName)) : [];
+}
+function _ammoPick(ref, weaponName) {
+  const c = _ammoCandidates(ref, weaponName);
+  if (!c.length) return null;
+  const want = _ammoChoice[ref + '|' + weaponName];
+  const e = c.find(x => x.name === want) || c[0];
+  return { name: e.name, def: _ammoDef(e.name) };
+}
+function _ammoCycle(ref, weaponName) {
+  const c = _ammoCandidates(ref, weaponName);
+  if (c.length < 2) return;
+  const cur = _ammoPick(ref, weaponName).name, i = c.findIndex(x => x.name === cur);
+  _ammoChoice[ref + '|' + weaponName] = c[(i + 1) % c.length].name;
+}
+// The weapon's row as this ammunition fires it: its own damage type and adjustment on top of the weapon's power.
+function _ammoAdjustedRow(row, def) {
+  if (!row || !def) return row;
+  const out = Object.assign({}, row);
+  if (row.damageMax > 0 && def.ammoDmg) out.damageMax = Math.max(1, row.damageMax + Number(def.ammoDmg));
+  if (def.ammoType) out.damageType = def.ammoType;
+  return out;
+}
+// A shot that hits stays in the target (its carried gear, so it can be looted or dropped); one that misses is lost.
+async function _lodgeAmmo(dc) {
+  const a = dc && dc.ammoItem;
+  if (!a || !a.name) return;
+  const ref = _entityRef(dc.targetEntityType, dc.targetEntityId);
+  const row = _entityCacheRow(ref);
+  if (!row || !Array.isArray(row.equipment)) return; // a target that carries nothing track-able: it is simply lost
+  const eq = row.equipment.map(e => ({ ...e }));
+  const ex = eq.find(e => e.name === a.name);
+  if (ex) ex.qty = (Number(ex.qty) || 0) + 1; else eq.push({ name: a.name, qty: 1, unitWt: Number(a.wt) || 0 });
+  await updateEntity(ref, { equipment: eq });
+  _syncOwnBuilder(ref);
+}
 // Rounds carried, from a list of { name, qty } stacks.
 function _ammoCountIn(stacks, t) {
   let n = 0;
@@ -12270,7 +12385,19 @@ function _ammoInfoForRef(ref, weaponName) {
 }
 function _ammoLabel(info) { return info ? `${info.count} ${info.type.unit}` : ''; }
 // Spend one round; false when there is none.
-async function _spendAmmo(ref, weaponName) {
+async function _spendAmmo(ref, weaponName, stackName) {
+  if (stackName) { // a named catalog stack
+    const row0 = String(ref || '').startsWith('char::') ? _entityCacheRow(ref) : null;
+    if (!row0) return true;
+    const eq0 = (row0.equipment || []).map(e => ({ ...e }));
+    const i = eq0.findIndex(e => e.name === stackName && (Number(e.qty) || 0) > 0);
+    if (i < 0) return false;
+    eq0[i].qty = (Number(eq0[i].qty) || 0) - 1;
+    if (eq0[i].qty <= 0) eq0.splice(i, 1);
+    await updateEntity(ref, { equipment: eq0 });
+    _syncOwnBuilder(ref);
+    return true;
+  }
   const t = _ammoTypeFor(weaponName);
   const row = t && String(ref || '').startsWith('char::') ? _entityCacheRow(ref) : null;
   if (!row) return true; // nothing to track
@@ -17832,6 +17959,7 @@ function _rollerShowResult() {
       locEl.style.color = '#f0c060';
       if (_roller.damageContext) {
         _applyDamageAfterHit(_roller.damageContext, hitPart, partLabel, n);
+        if (_roller.damageContext.ammoItem) _lodgeAmmo(_roller.damageContext); // the shot that hit stays in the target
       }
     } else if (!success && _roller.locContext) {
       locEl.textContent = '';
@@ -19930,6 +20058,7 @@ function attackTokenClick(tokenId) {
   // Projectile weapons need ammunition: a character with none can't shoot (a thrown weapon is its own ammunition).
   const _isThrow = attackIsRanged && (/^Throw\b/i.test(attackActionLabel || '') || getWeaponRows(attackWeaponName).find(r => r.action === attackActionLabel)?.reload === 'N/A');
   const _ammo = attackIsRanged && !_isThrow ? _ammoInfoForRef(attackCombatantId, attackWeaponName) : null;
+  const _ammoUse = _ammo ? _ammoPick(attackCombatantId, attackWeaponName) : null; // which stack this shot comes from, if a catalog one
   if (_ammo && _ammo.count < 1) {
     showToast(`Out of ${_ammo.type.unit}: ${attackWeaponName} has nothing to fire.`, 'warn');
     return true; // targeting stays up so the player can back out
@@ -19991,7 +20120,10 @@ function attackTokenClick(tokenId) {
     targetEntityId:   target.entity_id,
     targetTokenId:    target.id,
     atkPower,
-    weaponRow:   attackWeaponRow,
+    weaponRow:   (_ammoUse && _ammoUse.def) ? _ammoAdjustedRow(attackWeaponRow, _ammoUse.def) : attackWeaponRow,
+    // The round that hit stays in the target (see _lodgeAmmo); thrown weapons have no ammoItem and land on the ground as before.
+    ammoItem:    _ammo ? (_ammoUse ? { name: _ammoUse.name, wt: Number(_ammoUse.def?.wt) || 0 }
+                                   : { name: _ammo.type.legacy ? _ammo.type.legacy.key : _ammo.type.key, wt: (Number(_lookupEquipItem(_ammo.type.bundle)?.wt) || 0) / (_ammo.type.per || 1) }) : null,
     actionLabel: attackActionLabel,
     attackerCombatantId: attackCombatantId,
     heavy: attackHeavy,
@@ -20084,7 +20216,7 @@ function attackTokenClick(tokenId) {
   if (atCombatants.find(x => x.id === attackCombatantId)) {
     const atkSlot = _handHoldingWeapon(attackCombatantId, attackWeaponName) || 'right';
     atSetSlot(attackCombatantId, atkSlot, actionLabel, 1, false);
-    if (_ammo) _spendAmmo(attackCombatantId, attackWeaponName); // the shot is fired: one round gone
+    if (_ammo) _spendAmmo(attackCombatantId, attackWeaponName, _ammoUse && _ammoUse.name); // the shot is fired: one round gone
     // Lunge: the attack on a Sentinel the lunger slipped past uses up that Sentinel's stance. The target can still
     // block / parry, and it attacks normally on its own turn.
     const targetCid = _tokenCid(target);
@@ -20124,7 +20256,7 @@ function attackTokenClick(tokenId) {
         // Carried through to _triggerStrayShot/_showStrayPrompt so a
         // successful stray-hit roll can actually apply damage — same
         // weapon/attacker, just a different (unlucky) victim.
-        weaponRow:   attackWeaponRow,
+        weaponRow:   (_ammoUse && _ammoUse.def) ? _ammoAdjustedRow(attackWeaponRow, _ammoUse.def) : attackWeaponRow,
         atkPower,
         actionLabel: attackActionLabel,
         attackerCombatantId: attackCombatantId,

@@ -807,6 +807,39 @@ test('Ammunition', 'bows use Arrows, crossbows use Bolts; a bundle opens into si
   T.ok(row.equipment.some(e => e.name === 'Backpack'), 'other gear untouched');
 });
 
+test('Ammunition', 'catalog ammunition fits by type, adjusts the damage, is bought by the number as one stack, and a hit round lodges in the target', async T => {
+  const saved = EQUIPMENT.slice();
+  EQUIPMENT.push({ name: 'Fire Arrow', wt: 0.1, price: 5, ammoFor: 'Bow, Arrows', ammoType: 'burn', ammoDmg: 2 });
+  EQUIPMENT.push({ name: 'Bodkin Bolt', wt: 0.1, price: 4, ammoFor: 'Crossbow', ammoDmg: -1 });
+  try {
+    T.ok(_ammoDef('Fire Arrow') && !_ammoDef('Backpack'), 'only items with an ammunition list are ammunition');
+    T.ok(_ammoFitsWeapon(_ammoDef('Fire Arrow'), 'Bow, War'), 'a bow takes arrows');
+    T.ok(!_ammoFitsWeapon(_ammoDef('Fire Arrow'), 'Crossbow, Light'), 'a crossbow does not');
+    T.ok(_ammoFitsWeapon(_ammoDef('Bodkin Bolt'), 'Crossbow, Light'), 'a crossbow takes bolts by its type');
+    const adj = _ammoAdjustedRow({ damageMax: 10, damageType: 'pierce' }, _ammoDef('Fire Arrow'));
+    T.eq(adj.damageMax, 12, 'the adjustment lands on the weapon maximum'); T.eq(adj.damageType, 'burn', 'its own damage type');
+    T.eq(_ammoAdjustedRow({ damageMax: 10 }, _ammoDef('Bodkin Bolt')).damageMax, 9, 'negative adjustments lower it');
+    const row = { equipment: [{ name: 'Fire Arrow', qty: 3, unitWt: 0.1 }, { name: 'Arrows', qty: 5, unitWt: 0.1 }], stats: {} };
+    const trow = { equipment: [{ name: 'Sack', qty: 1, unitWt: 1 }] };
+    T.stub('_entityCacheRow', ref => ref === 'char::a' ? row : ref === 'char::t' ? trow : null);
+    T.stub('_syncOwnBuilder', () => {});
+    T.stub('updateEntity', async (ref, patch) => { Object.assign(ref === 'char::a' ? row : trow, patch); return true; });
+    T.eq(_ammoInfoForRef('char::a', 'Bow, War').count, 8, 'catalog and plain arrows both count');
+    T.eq(_ammoPick('char::a', 'Bow, War').name, 'Fire Arrow', 'the catalog stack is used first');
+    T.eq(await _spendAmmo('char::a', 'Bow, War', 'Fire Arrow'), true);
+    T.eq(row.equipment.find(e => e.name === 'Fire Arrow').qty, 2, 'a round of the named stack is spent');
+    await _lodgeAmmo({ ammoItem: { name: 'Fire Arrow', wt: 0.1 }, targetEntityType: 'character', targetEntityId: 't' });
+    await _lodgeAmmo({ ammoItem: { name: 'Fire Arrow', wt: 0.1 }, targetEntityType: 'character', targetEntityId: 't' });
+    T.eq(trow.equipment.find(e => e.name === 'Fire Arrow').qty, 2, 'rounds that hit pile up as ONE stack in the target');
+    T.ok(trow.equipment.some(e => e.name === 'Sack'), 'their other gear is untouched');
+    await _lodgeAmmo({ ammoItem: null, targetEntityType: 'character', targetEntityId: 't' });
+    T.eq(trow.equipment.length, 2, 'a thrown weapon lodges nothing');
+    _ammoChoice['char::a|Bow, War'] = 'Arrows';
+    row.equipment.push({ name: 'Fire Arrow', qty: 0, unitWt: 0.1 });
+    T.eq(_ammoPick('char::a', 'Bow, War').name, 'Fire Arrow', 'a stack the player did not choose is still available when only it has rounds');
+  } finally { EQUIPMENT.length = 0; saved.forEach(e => EQUIPMENT.push(e)); }
+});
+
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {
   T.eq(_webStrength({ attrs: { Power: 80 } }, 'natural'), 80, 'a natural web is as strong as the spider\'s Power');
   T.eq(_webStrength({ attrs: { Power: 5 } }, 'natural'), WEB.minStrength, 'a weak spinner still holds');
