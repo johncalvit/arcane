@@ -8531,6 +8531,19 @@ function setCharSaveStatus(text, ok) {
 // storage, purse, XP - and the original stays exactly as last saved. A copy is a new character, so it does
 // NOT get a fresh starting purse (that is only for brand-new characters).
 var _savingCopy = false;
+// Saving an existing character never changes whose it is (a GM saving a player's character must not take it over; only
+// "Pass to..." does that), and keeps that player's name on the sheet.
+function _charUpdateRow(row, stored, me) {
+  const out = { ...row };
+  delete out.user_id;
+  const owner = stored ? stored.user_id : _charOwnerId;
+  if (owner && owner !== me && out.stats) {
+    const theirs = stored?.stats?.PlayerName;
+    out.stats = { ...out.stats };
+    if (theirs) out.stats.PlayerName = theirs; else delete out.stats.PlayerName;
+  }
+  return out;
+}
 async function copyCharacter() {
   if (!currentUser) { showToast('Sign in first.', 'error'); return; }
   const nameEl = document.getElementById('char-name');
@@ -8574,10 +8587,12 @@ async function saveCharacter() {
   // XP is only ever changed by the GM (Finish Combat / Grant XP), which writes straight to the database.
   // The builder holds whatever XP it loaded, so saving it back would erase XP awarded since — always
   // keep the stored value for an existing character.
-  if (currentCharacterId && !_savingCopy && !_xpGmEdited) {
+  let _stored = null; // the record as the database has it (XP awards, owner)
+  if (currentCharacterId && !_savingCopy) {
     try {
-      const { data: cur } = await sb.from('characters').select('stats').eq('id', currentCharacterId).maybeSingle();
-      if (cur && cur.stats && cur.stats.XP != null) {
+      const { data: cur } = await sb.from('characters').select('stats, user_id').eq('id', currentCharacterId).maybeSingle();
+      _stored = cur;
+      if (!_xpGmEdited && cur && cur.stats && cur.stats.XP != null) {
         _syncBuilderXp(cur.stats.XP);
         data.xp = characterXP;
       }
@@ -8633,7 +8648,7 @@ async function saveCharacter() {
   let error;
   if (currentCharacterId) {
     ({ error } = await sb.from('characters')
-      .update(row)
+      .update(_charUpdateRow(row, _stored, currentUser.id))
       .eq('id', currentCharacterId));
   } else {
     const { data: inserted, error: err } = await sb.from('characters')
@@ -8641,7 +8656,7 @@ async function saveCharacter() {
       .select('id')
       .single();
     error = err;
-    if (inserted) currentCharacterId = inserted.id;
+    if (inserted) { currentCharacterId = inserted.id; _charOwnerId = currentUser.id; }
   }
 
   if (error) {
@@ -9049,7 +9064,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261203a';
+const VERSION = 'v0.1.20261203b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not

@@ -893,6 +893,16 @@ test('Leveling', 'the GM can set XP for a monster template or an NPC; players an
   }
 });
 
+test('Characters', 'saving a character never changes its owner, even when the GM saves it', async T => {
+  const row = { user_id: 'gm', name: 'Grimey', stats: { PlayerName: 'The GM', XP: 5 } };
+  const out = _charUpdateRow(row, { user_id: 'matt', stats: { PlayerName: 'Matt' } }, 'gm');
+  T.ok(!('user_id' in out), 'the owner is not written');
+  T.eq(out.stats.PlayerName, 'Matt', 'the player keeps their name on the sheet');
+  T.eq(out.stats.XP, 5); T.eq(out.name, 'Grimey');
+  T.eq(row.user_id, 'gm', 'the row used for a first save is untouched');
+  T.eq(_charUpdateRow(row, { user_id: 'gm', stats: {} }, 'gm').stats.PlayerName, 'The GM', 'your own character takes your current name');
+});
+
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {
   T.eq(_webStrength({ attrs: { Power: 80 } }, 'natural'), 80, 'a natural web is as strong as the spider\'s Power');
   T.eq(_webStrength({ attrs: { Power: 5 } }, 'natural'), WEB.minStrength, 'a weak spinner still holds');
