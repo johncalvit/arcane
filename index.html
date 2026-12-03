@@ -1283,6 +1283,7 @@
           <label>XP</label>
           <div style="display:flex;align-items:baseline;gap:6px;padding:4px 0;">
             <div id="char-xp-display" style="font-size:0.85rem;color:var(--text-bright);" title="Awarded by the GM after combat — see the Finish Combat button">0</div>
+            <input type="number" id="char-xp-input" min="0" step="1" style="width:90px;display:none;" oninput="gmSetXp(this.value)" title="GM: set the XP of a monster template or one of your NPCs. Level follows from it. Save the character to keep it.">
             <div id="char-xp-next" style="font-size:0.75rem;color:var(--text-dim);"></div>
           </div>
         </div>
@@ -1331,7 +1332,7 @@
         </div>
         <div class="field field-inline" id="is-template-row" style="display:none;" title="Mark this character as a reusable monster/NPC template (GM)">
           <label>Monster Template</label>
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text-dim);font-size:0.82rem;"><input type="checkbox" id="is-template-chk" onchange="buildCharSelects();recalc();"> Template</label>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text-dim);font-size:0.82rem;"><input type="checkbox" id="is-template-chk" onchange="_refreshXpEditor();buildCharSelects();recalc();"> Template</label>
         </div>
         </div><!-- end grid-2 -->
         </div><!-- end right column -->
@@ -2634,6 +2635,7 @@ function _refreshLevelFromXp() {
   if (levelDisplay) levelDisplay.textContent = characterLevel;
   const xpNextDisplay = document.getElementById('char-xp-next');
   if (xpNextDisplay) xpNextDisplay.textContent = `/ ${_xpForLevel(characterLevel + 1)} for Lv ${characterLevel + 1}`;
+  _refreshXpEditor();
   buildStatRows();
   recalc();
 }
@@ -2700,6 +2702,29 @@ function _levelPicksHTML() {
 // survive every ordinary Character Builder save, so gatherCharacterData/
 // saveCharacter carry it explicitly.
 let characterXP = 0;
+// The GM sets XP by hand for monster templates and their own NPCs; a player's character is only awarded XP in play.
+var _charOwnerId = null;   // user who owns the loaded character (null = a new, unsaved one)
+var _xpGmEdited = false;   // typed by the GM since the last load/save: the next save keeps it instead of re-reading the database
+function _canSetXp() {
+  if (typeof isGM !== 'function' || !isGM()) return false;
+  if (document.getElementById('is-template-chk')?.checked) return true;
+  return !_charOwnerId || _charOwnerId === currentUser?.id;
+}
+function _refreshXpEditor() {
+  const input = document.getElementById('char-xp-input'), shown = document.getElementById('char-xp-display');
+  if (!input || !shown) return;
+  const can = _canSetXp();
+  input.style.display = can ? '' : 'none';
+  shown.style.display = can ? 'none' : '';
+  if (document.activeElement !== input) input.value = characterXP;
+}
+function gmSetXp(value) {
+  if (!_canSetXp()) return;
+  characterXP = Math.max(0, Math.round(Number(value)) || 0);
+  _xpGmEdited = true;
+  const shown = document.getElementById('char-xp-display'); if (shown) shown.textContent = characterXP;
+  _refreshLevelFromXp();
+}
 // The builder's XP changed behind its back (a GM award, or a fresh read at save time): take the new number AND
 // recompute the level, the stat bonus and the "XP to next level" line from it.
 function _syncBuilderXp(xp) {
@@ -8549,7 +8574,7 @@ async function saveCharacter() {
   // XP is only ever changed by the GM (Finish Combat / Grant XP), which writes straight to the database.
   // The builder holds whatever XP it loaded, so saving it back would erase XP awarded since — always
   // keep the stored value for an existing character.
-  if (currentCharacterId && !_savingCopy) {
+  if (currentCharacterId && !_savingCopy && !_xpGmEdited) {
     try {
       const { data: cur } = await sb.from('characters').select('stats').eq('id', currentCharacterId).maybeSingle();
       if (cur && cur.stats && cur.stats.XP != null) {
@@ -8624,6 +8649,7 @@ async function saveCharacter() {
   } else {
     setCharSaveStatus('☁ Saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), true);
     _figureTouched = false;
+    _xpGmEdited = false;
     _charMarkClean();
     // Ensure a campaign_characters link exists (Phase 3: characters are
     // user-owned and join campaigns via the join table; campaign_id is kept
@@ -8814,6 +8840,8 @@ async function loadCharacter(id) {
   if (error) { alert('Failed to load character: ' + error.message); return; }
 
   currentCharacterId = data.id;
+  _charOwnerId = data.user_id || null;
+  _xpGmEdited = false;
   hideCharacterListModal();
 
   // Set template mode + rebuild the species dropdown FIRST, so a template's
@@ -8897,6 +8925,7 @@ function _doNewCharacter() {
   if (newNotesEl) newNotesEl.value = '';
   statValues = { Strength:10, Endurance:10, Agility:10, Memory:10, Intellect:10, Senses:10, Quintessence:0 };
   characterXP = 0;
+  _charOwnerId = null; _xpGmEdited = false;
   characterPence = 0; // real starting amount is derived at this character's first save — see saveCharacter
   updatePurseDisplay();
   characterKnownSpells = []; characterQuickSpells = []; characterWorn = {};
@@ -9020,7 +9049,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261202c';
+const VERSION = 'v0.1.20261203a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10260,6 +10289,7 @@ function applyCharacterData(data) {
   characterXP = Math.round(data.stats?.XP ?? data.xp ?? 0); // exported files carry xp top-level
   const xpDisplay = document.getElementById('char-xp-display');
   if (xpDisplay) xpDisplay.textContent = characterXP;
+  _refreshLevelFromXp(); // level (and the GM's XP box) follow the loaded XP
   // Purse — same stats piggyback as XP (see characterPence's own comment for
   // when this actually gets its real starting value).
   characterPence = Math.round(data.stats?.Pence ?? data.pence ?? 0); // exported files carry pence top-level
@@ -10527,6 +10557,7 @@ function enterPlayMode() {
   const playerNotesBtn = document.getElementById('player-notes-btn');
   const playCfgBtn = document.getElementById('play-config-btn'); // players never get the GM's configuration button
   if (playCfgBtn) playCfgBtn.style.display = isGM() ? '' : 'none';
+  if (typeof _refreshXpEditor === 'function') _refreshXpEditor();
   if (isGM()) {
     gmPanel.style.display = 'flex';
     resizeRight.style.display = '';

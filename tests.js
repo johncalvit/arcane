@@ -872,6 +872,27 @@ test('Ammunition', 'the GM can add gear to a spawned monster and remove it again
   T.ok(_paGearEditHtml(ent).includes('Gear it carries'), 'the editor renders');
 });
 
+test('Leveling', 'the GM can set XP for a monster template or an NPC; players and characters of other people stay read-only', async T => {
+  const w = window;
+  const d = w.document, chk = d.getElementById('is-template-chk'), input = d.getElementById('char-xp-input');
+  const was = chk.checked;
+  try {
+    T.stub('isGM', () => true);
+    chk.checked = true;
+    gmSetXp('192');
+    T.eq(d.getElementById('char-level').textContent, '3', 'the level follows the XP');
+    T.eq(d.getElementById('char-xp-display').textContent, '192');
+    T.eq(input.style.display, '', 'the GM gets a box to type in');
+    chk.checked = false; w.eval("_charOwnerId = 'someone-else'");
+    T.eq(_canSetXp(), false, 'not for the character of another person');
+    T.stub('isGM', () => false); chk.checked = true;
+    T.eq(_canSetXp(), false, 'never for a player');
+  } finally {
+    chk.checked = was;
+    w.eval('_charOwnerId = null; _xpGmEdited = false; characterXP = 0; _refreshLevelFromXp();');
+  }
+});
+
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {
   T.eq(_webStrength({ attrs: { Power: 80 } }, 'natural'), 80, 'a natural web is as strong as the spider\'s Power');
   T.eq(_webStrength({ attrs: { Power: 5 } }, 'natural'), WEB.minStrength, 'a weak spinner still holds');

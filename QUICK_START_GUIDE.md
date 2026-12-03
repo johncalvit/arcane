@@ -22,6 +22,8 @@ These are computed automatically from your Raw Stats plus your Species, Age, Bui
 
 Education is bought with a separate pool of Education Points (shown on the Education page), spent on the subjects you want to study. Your success chance in a subject depends on the points invested and the Final Attributes it's tied to — with diminishing returns: the first point is worth the most, the second half as much, the third a quarter, and so on.
 
+**GM:** to set the level of a monster template or one of your own NPCs, type its **XP** on the Traits & Attributes page (Level follows from it) and save. Monsters spawned from the template afterward use it. Players' characters earn XP in play only.
+
 ## 5. Shop & Loadout — Weapons & Equipment
 
 You start with a **Purse** of money. Use the **Shop** to buy weapons, armor, and other gear (or **Acquire** something you find, which is noted in the Journal for the GM). The **Loadout** page then shows where your things are: what you are **carrying** (it counts toward your weight, and a weapon you carry can be held in your right or left hand during play), what is **in storage** (kept safe, weighs nothing, can't be held), and what you have **given away**. Use **Store**/**Take** to move things between carrying and storage, and **Give…** to hand an item to another character, a mount, or a monster that is on the active map. Some weapons can also be thrown (they leave your hand and land near the target).
