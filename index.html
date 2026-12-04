@@ -9064,7 +9064,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261203b';
+const VERSION = 'v0.1.20261204a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -18499,7 +18499,7 @@ function subscribeMapRealtime() {
     })
     .on('broadcast', { event: 'trap-response' }, ({ payload }) => { if (isGM() && payload) { _trapResponseReceived(payload); } })
     // A called roll's outcome comes back to the GM (see _trapRollResult).
-    .on('broadcast', { event: 'roll-result' }, ({ payload }) => { if (isGM() && payload) _trapRollResult(payload); })
+    .on('broadcast', { event: 'roll-result' }, ({ payload }) => { if (isGM() && payload) { _trapRollResult(payload); _checkRollResult(payload); } })
     .on('broadcast', { event: 'explore-difficulty' }, ({ payload }) => {
       if (payload && EXPLORE_DIFFICULTY[payload.level]) _exploreDifficulty = payload.level;
       const body = document.getElementById('at-dialog-body');
@@ -27525,6 +27525,7 @@ async function _deleteMapPin(pinId) {
           <div class="at-clock-label" style="margin-bottom:4px;">Combat Round</div>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;">
             <div class="at-clock-time" id="at-clock-display" style="margin-right:4px;">Round 1</div>
+            <button class="at-next-btn" id="gm-check-btn" onclick="gmOpenCheck()" title="Call for a check, or roll one silently">🎲 Check</button>
             <button class="at-next-btn" id="at-next-btn" onclick="atNext()" title="Advance to next combatant">⏭ Next</button>
             <button class="at-btn" onclick="atReset()" title="Reset to Round 1, keep initiative">↺ Round</button>
             <button class="at-btn danger" onclick="atResetFull()" title="Reset everything including initiative">↺ All</button>

@@ -1704,6 +1704,168 @@ async function _exploreRest(id, days, quiet) {
     : `${ent.name} catches their breath (Stamina restored).`, 'good');
 }
 
+// === GM CHECK DIALOG ===
+// One place to call for any check: pick who, how hard, an optional +/- to the threshold, and the education or final
+// attribute. Every choice is on screen (no drop-down hunting) and the target numbers preview live.
+// Call: the players are asked to roll. Silent: rolled here at once and shown only to the GM.
+var _chk = { diff: 'Normal', mod: 0, spec: '', filter: '', who: null, callId: null, results: {}, silent: false, label: '' };
+
+// The threshold for one character: { pct, note } - pct null when they cannot attempt it. spec is 's:<skill>' or 'a:<attribute>'.
+function _checkPct(ent, spec, diff, mod) {
+  const mult = EXPLORE_DIFFICULTY[diff] || 1, attrs = ent.attrs || {}, key = spec.slice(2);
+  const clamp = n => Math.max(1, Math.min(100, Math.round(n) + (Math.round(mod) || 0)));
+  if (spec.startsWith('a:')) return { pct: clamp((attrs[key] || 0) * 5 * mult), note: `${Math.round((attrs[key] || 0) * 10) / 10} x 5` };
+  const s = SKILLS.find(x => x.name === key);
+  if (!s) return { pct: null, note: 'unknown' };
+  const p = (ent.skills || {})[s.name] || 0;
+  if (p > 0) return { pct: clamp(calcSkillSuccess(s, attrs, p) * mult), note: 'trained' };
+  const ok = s.untrained != null ? !!s.untrained : UNTRAINED_OK.includes(s.name);
+  if (!ok) return { pct: null, note: 'needs training' };
+  const perPoint = (s.successAttrs || []).reduce((t, k) => t + (attrs[k] || 0), 0);
+  return { pct: clamp(Math.round(perPoint * 0.5) * mult), note: 'untrained' };
+}
+function _checkPassed(n, pct) { return n <= 5 || (n < 96 && n <= pct); }
+function _checkLabel(spec) { return spec.startsWith('a:') ? (ATTRIBUTES.find(a => a.key === spec.slice(2)) || {}).label || spec.slice(2) : spec.slice(2); }
+function _checkToks() {
+  const seen = new Set();
+  return Object.values(mapTokens || {}).filter(t => (t.entity_type === 'character' || t.entity_type === 'creature') && !getConditions(t.id).has('dead'))
+    .map(t => ({ t, ref: _refForToken(t), key: t.entity_type === 'character' ? t.entity_id : t.id, pc: t.entity_type === 'character' }))
+    .filter(x => !seen.has(x.key) && seen.add(x.key))
+    .sort((a, b) => (b.pc - a.pc) || String(a.t.label).localeCompare(String(b.t.label)));
+}
+
+async function gmOpenCheck() {
+  if (!isGM()) return;
+  const toks = _checkToks();
+  for (const x of toks) if (x.pc && typeof ensureEntityLoaded === 'function') { try { await ensureEntityLoaded(x.ref); } catch (e) {} }
+  if (!_chk.who) _chk.who = new Set(toks.filter(x => x.pc).map(x => x.key));
+  document.getElementById('gm-check-modal')?.remove();
+  const o = document.createElement('div');
+  o.id = 'gm-check-modal';
+  o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:3350;display:flex;align-items:center;justify-content:center;';
+  o.onclick = e => { if (e.target === o) o.remove(); };
+  const inp = 'background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:4px 8px;font-family:var(--ui-font);';
+  o.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:14px 18px;width:900px;max-width:96vw;max-height:92vh;display:flex;flex-direction:column;gap:8px;font-family:var(--ui-font);color:var(--text);">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <div style="font-size:1.05rem;font-weight:bold;color:var(--gold);flex:1;">🎲 Check</div>
+      <span id="gmc-diff" style="display:inline-flex;gap:4px;"></span>
+      <label style="font-size:0.8rem;" title="Added to every threshold: + makes it easier, - harder">Modifier <input type="number" id="gmc-mod" step="5" value="${_chk.mod}" style="${inp}width:70px;"></label>
+      <button class="at-btn" id="gmc-close">Close</button>
+    </div>
+    <div style="display:flex;gap:12px;min-height:0;flex:1;flex-wrap:wrap;overflow:auto;">
+      <div style="flex:3;min-width:320px;display:flex;flex-direction:column;gap:6px;min-height:260px;">
+        <input type="text" id="gmc-filter" placeholder="Filter educations and attributes…" value="${_paEsc(_chk.filter)}" style="${inp}">
+        <div id="gmc-picks" style="overflow-y:auto;max-height:58vh;padding-right:4px;"></div>
+      </div>
+      <div style="flex:2;min-width:260px;overflow-y:auto;max-height:64vh;"><div id="gmc-who"></div></div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap;">
+      <span id="gmc-chosen" style="flex:1;font-size:0.85rem;color:var(--gold2);"></span>
+      <button class="at-btn" id="gmc-silent" title="Rolled now; only you see the result. Nothing goes to the players or the Journal.">🤫 Silent roll</button>
+      <button class="at-btn primary" id="gmc-call" title="The players are asked to roll; the results show here and in the Journal">📣 Call for roll</button>
+    </div>
+  </div>`;
+  document.body.appendChild(o);
+  o.querySelector('#gmc-close').onclick = () => o.remove();
+  o.querySelector('#gmc-mod').oninput = e => { _chk.mod = parseInt(e.target.value, 10) || 0; _checkRenderWho(); };
+  o.querySelector('#gmc-filter').oninput = e => { _chk.filter = e.target.value; _checkRenderPicks(); };
+  o.querySelector('#gmc-silent').onclick = () => _checkRun(true);
+  o.querySelector('#gmc-call').onclick = () => _checkRun(false);
+  o.firstElementChild.addEventListener('click', e => {
+    const b = e.target.closest('[data-gmc]');
+    if (!b) return;
+    if (b.dataset.gmc === 'diff') { _chk.diff = b.dataset.v; _checkRenderDiff(); _checkRenderWho(); }
+    else if (b.dataset.gmc === 'pick') { _chk.spec = b.dataset.v; _chk.results = {}; _chk.callId = null; _checkRenderPicks(); _checkRenderWho(); }
+    else if (b.dataset.gmc === 'force') _checkRollNow(b.dataset.v);
+  });
+  o.firstElementChild.addEventListener('change', e => {
+    const c = e.target.closest('input.gmc-char');
+    if (!c) return;
+    if (c.checked) _chk.who.add(c.value); else _chk.who.delete(c.value);
+    _checkRenderWho();
+  });
+  _checkRenderDiff(); _checkRenderPicks(); _checkRenderWho();
+}
+function _checkRenderDiff() {
+  const el = document.getElementById('gmc-diff');
+  if (el) el.innerHTML = Object.keys(EXPLORE_DIFFICULTY).map(d => `<button class="at-btn${d === _chk.diff ? ' primary' : ''}" data-gmc="diff" data-v="${d}">${d}</button>`).join('');
+}
+function _checkRenderPicks() {
+  const el = document.getElementById('gmc-picks');
+  if (!el) return;
+  const f = _chk.filter.trim().toLowerCase();
+  const group = (title, items) => {
+    const shown = items.filter(([, label]) => !f || label.toLowerCase().includes(f) || title.toLowerCase().includes(f));
+    if (!shown.length) return '';
+    return `<div style="font-size:0.66rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);margin:6px 0 3px;">${_paEsc(title)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;">${shown.map(([v, label]) => `<button class="at-btn${v === _chk.spec ? ' primary' : ''}" style="padding:2px 8px;font-size:0.76rem;" data-gmc="pick" data-v="${_paEsc(v)}">${_paEsc(label)}</button>`).join('')}</div>`;
+  };
+  const attrs = group('Final attributes', ATTRIBUTES.map(a => ['a:' + a.key, a.label]));
+  const types = [...new Set(SKILLS.map(s => s.type))].sort();
+  const skills = types.map(t => group(t + ' education', SKILLS.filter(s => s.type === t).map(s => ['s:' + s.name, s.name]).sort((a, b) => a[1].localeCompare(b[1])))).join('');
+  el.innerHTML = attrs + skills || '<div style="color:var(--text-dim);font-style:italic;">Nothing matches.</div>';
+}
+function _checkRenderWho() {
+  const el = document.getElementById('gmc-who');
+  if (!el) return;
+  const chosen = document.getElementById('gmc-chosen');
+  if (chosen) chosen.textContent = _chk.spec ? `${_checkLabel(_chk.spec)} · ${_chk.diff}${_chk.mod ? ' · ' + (_chk.mod > 0 ? '+' : '') + _chk.mod : ''}` : 'Pick an education or attribute.';
+  const row = x => {
+    const ent = getEntity(x.ref), on = _chk.who.has(x.key);
+    const p = ent && _chk.spec ? _checkPct(ent, _chk.spec, _chk.diff, _chk.mod) : null;
+    const num = !p ? '' : p.pct == null ? `<span style="color:#e05555;">${p.note}</span>` : `<b style="color:var(--gold2);">${p.pct}%</b> <span style="color:var(--text-dim);font-size:0.7rem;">${_paEsc(p.note)}</span>`;
+    const r = _chk.results[x.key];
+    const res = !r ? '' : r.waiting ? `<div style="font-size:0.78rem;color:var(--text-dim);margin-left:24px;">waiting for the roll… <button class="at-btn" style="padding:0 8px;font-size:0.72rem;" data-gmc="force" data-v="${_paEsc(x.key)}">Roll it for them</button></div>`
+      : `<div style="font-size:0.8rem;margin-left:24px;color:${r.ok ? '#5adf7a' : '#ff6a5a'};">${r.roll == null ? 'cannot attempt it' : `rolled ${r.roll} against ${r.pct}%`}: <b>${r.ok ? 'passed' : 'failed'}</b>${r.silent ? ' 🤫' : ''}</div>`;
+    return `<label style="display:flex;align-items:center;gap:8px;padding:2px 0;font-size:0.85rem;cursor:pointer;"><input type="checkbox" class="gmc-char" value="${_paEsc(x.key)}"${on ? ' checked' : ''}><span style="flex:1;">${_paEsc(x.t.label || '?')}</span><span>${num}</span></label>${res}`;
+  };
+  const toks = _checkToks(), pcs = toks.filter(x => x.pc), mons = toks.filter(x => !x.pc);
+  const head = t => `<div style="font-size:0.66rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);margin:4px 0;">${t}</div>`;
+  el.innerHTML = head('Characters') + (pcs.map(row).join('') || '<div style="color:var(--text-dim);font-style:italic;">No characters on the map.</div>')
+    + (mons.length ? head('Monsters') + mons.map(row).join('') : '');
+}
+// Roll one right here (silent checks, monsters, and a player who is away).
+function _checkRollNow(key) {
+  const x = _checkToks().find(y => y.key === key), ent = x && getEntity(x.ref);
+  if (!ent || !_chk.spec) return;
+  const prev = _chk.results[key];
+  const pct = prev && prev.pct != null ? prev.pct : _checkPct(ent, _chk.spec, _chk.diff, _chk.mod).pct;
+  const roll = pct == null ? null : 1 + Math.floor(Math.random() * 100);
+  const ok = roll != null && _checkPassed(roll, pct);
+  _chk.results[key] = { roll, pct, ok, silent: _chk.silent };
+  if (!_chk.silent) logCombat(`${ent.name} ${ok ? 'succeeds at' : 'fails'} a ${_chk.label} check${pct == null ? ' (cannot attempt it)' : ` (${pct}%, rolled ${roll})`}.`, ok ? 'good' : 'bad');
+  _checkRenderWho();
+}
+function _checkRun(silent) {
+  if (!_chk.spec) { showToast('Pick an education or attribute first.', 'warn'); return; }
+  const picked = _checkToks().filter(x => _chk.who.has(x.key) && getEntity(x.ref));
+  if (!picked.length) { showToast('Tick at least one to roll.', 'warn'); return; }
+  _chk.silent = silent;
+  _chk.label = _checkLabel(_chk.spec);
+  _chk.results = {};
+  _chk.callId = silent ? null : 'k' + Date.now();
+  if (silent) { picked.forEach(x => _checkRollNow(x.key)); return; }
+  const targets = {};
+  logCombat(`The GM calls for a ${_chk.label} check (${_chk.diff}).`, 'info');
+  for (const x of picked) {
+    const p = _checkPct(getEntity(x.ref), _chk.spec, _chk.diff, _chk.mod);
+    if (x.pc && p.pct != null) { targets[x.key] = p.pct; _chk.results[x.key] = { waiting: true, pct: p.pct }; }
+    else _checkRollNow(x.key); // monsters, and anyone who cannot attempt it
+  }
+  const charIds = Object.keys(targets);
+  const stat = _chk.spec.startsWith('a:');
+  if (charIds.length) mapChannel?.send({ type: 'broadcast', event: 'call-for-roll', payload: {
+    skill: stat ? '' : _chk.spec.slice(2), stat: stat ? _chk.spec.slice(2) : '', level: _chk.diff, charIds, targets, callId: _chk.callId } });
+  _checkRenderWho();
+}
+// A player's called roll came back.
+function _checkRollResult(r) {
+  if (!r || !_chk.callId || r.callId !== _chk.callId || !_chk.results[r.charId]) return;
+  _chk.results[r.charId] = { roll: r.roll, pct: r.pct, ok: r.ok };
+  if (document.getElementById('gm-check-modal')) _checkRenderWho();
+  else showToast(`${r.name || 'A character'} ${r.ok ? 'passed' : 'failed'} the ${_chk.label} check.`, r.ok ? 'good' : 'warn');
+}
+
 // A player's side of the GM's call for a roll: a small prompt with a Roll button for their own character.
 // extra (optional): { stat: attribute key to roll instead of a skill, charIds: only these characters are asked,
 // callId: results are sent back to the GM under this id }.
@@ -1728,9 +1890,26 @@ function _showCallForRoll(skill, level, extra) {
   o.querySelector('#cfr-no').onclick = () => o.remove();
   o.querySelector('#cfr-roll').onclick = () => {
     o.remove();
+    const pct = extra && extra.targets ? extra.targets[currentCharacterId] : null;
+    if (pct != null) { _calledRoll(ref, skill, level, pct, report); return; } // the GM's number (modifier included)
     if (EXPLORE_DIFFICULTY[level]) _exploreDifficulty = level;
     if (statDef) _exploreRollStat(ref, statDef, report); else _exploreRollCheck(ref, skill, report);
   };
+}
+
+function _calledRoll(ref, label, level, pct, onResult) {
+  const ent = getEntity(ref);
+  if (!ent) return;
+  openRoller({
+    label: `${label} check - ${ent.name}`,
+    target: pct,
+    targetLabel: `${level}  or less`,
+    onComplete: async (n) => {
+      const ok = _checkPassed(n, pct);
+      logCombat(`${ent.name} ${ok ? 'succeeds at' : 'fails'} a ${label} check (${level}, ${pct}%).`, ok ? 'good' : 'bad');
+      if (onResult) onResult({ label, pct, roll: n, ok });
+    },
+  });
 }
 
 // Tell the GM how a called roll went.

@@ -903,6 +903,35 @@ test('Characters', 'saving a character never changes its owner, even when the GM
   T.eq(_charUpdateRow(row, { user_id: 'gm', stats: {} }, 'gm').stats.PlayerName, 'The GM', 'your own character takes your current name');
 });
 
+test('Checks', 'the GM check dialog numbers: difficulty, modifier, attributes, trained and untrained; silent rolls stay with the GM', async T => {
+  const ent = { name: 'Pip', attrs: { Intuition: 12, ManualDex: 14, Logic: 15, Knowledge: 15 }, skills: { Archery: 1 } };
+  T.eq(_checkPct(ent, 'a:Intuition', 'Normal', 0).pct, 60, 'attribute x 5');
+  T.eq(_checkPct(ent, 'a:Intuition', 'Difficult', 0).pct, 30);
+  T.eq(_checkPct(ent, 'a:Intuition', 'Normal', -15).pct, 45, 'the modifier moves the threshold');
+  T.eq(_checkPct(ent, 'a:Intuition', 'Easy', 50).pct, 100, 'never above 100');
+  T.eq(_checkPct(ent, 's:Archery', 'Normal', 0).note, 'trained');
+  T.eq(_checkPct(ent, 's:Alchemy', 'Normal', 0).pct, null, 'some education cannot be tried untrained');
+  T.eq(_checkPct(ent, 's:Dodge', 'Normal', 0).note, 'untrained');
+  const sent = [], logged = [];
+  T.stub('_checkToks', () => [{ t: { label: 'Pip' }, ref: 'char::p', key: 'p', pc: true }]);
+  T.stub('getEntity', () => ent);
+  T.stub('logCombat', x => logged.push(x));
+  const savedCh = mapChannel; mapChannel = { send: m => sent.push(m) };
+  try {
+  _chk.who = new Set(['p']); _chk.spec = 'a:Intuition'; _chk.diff = 'Normal'; _chk.mod = 0;
+  _checkRun(true);
+  T.eq(sent.length, 0, 'silent sends nothing'); T.eq(logged.length, 0, 'and logs nothing');
+  T.ok(_chk.results.p && _chk.results.p.roll >= 1, 'but the GM has the roll');
+  _chk.mod = 5; _checkRun(false);
+  const call = sent.find(m => m.event === 'call-for-roll');
+  T.eq(call.payload.targets.p, 65, 'the call carries the number with the modifier');
+  T.ok(_chk.results.p.waiting, 'waiting on the player');
+  _checkRollResult({ callId: _chk.callId, charId: 'p', roll: 10, pct: 65, ok: true, name: 'Pip' });
+  T.eq(_chk.results.p.ok, true, 'the result comes back');
+  _chk.who = null; _chk.results = {}; _chk.callId = null; _chk.spec = ''; _chk.mod = 0;
+  } finally { mapChannel = savedCh; }
+});
+
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {
   T.eq(_webStrength({ attrs: { Power: 80 } }, 'natural'), 80, 'a natural web is as strong as the spider\'s Power');
   T.eq(_webStrength({ attrs: { Power: 5 } }, 'natural'), WEB.minStrength, 'a weak spinner still holds');
