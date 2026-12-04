@@ -932,6 +932,15 @@ test('Checks', 'the GM check dialog numbers: difficulty, modifier, attributes, t
   } finally { mapChannel = savedCh; }
 });
 
+test('Checks', 'the final attributes are listed under their own group headings, none left out', async T => {
+  const d = document.createElement('div'); d.id = 'gmc-picks'; document.body.appendChild(d);
+  try {
+    _chk.filter = ''; _checkRenderPicks();
+    for (const h of ['Physical attributes', 'Movement attributes', 'Cognitive attributes', 'Senses attributes']) T.ok(d.textContent.includes(h), h);
+    T.eq(d.querySelectorAll('[data-v^="a:"]').length, ATTRIBUTES.length, 'every attribute has a button');
+  } finally { d.remove(); }
+});
+
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {
   T.eq(_webStrength({ attrs: { Power: 80 } }, 'natural'), 80, 'a natural web is as strong as the spider\'s Power');
   T.eq(_webStrength({ attrs: { Power: 5 } }, 'natural'), WEB.minStrength, 'a weak spinner still holds');

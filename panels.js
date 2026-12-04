@@ -1798,10 +1798,11 @@ function _checkRenderPicks() {
   const group = (title, items) => {
     const shown = items.filter(([, label]) => !f || label.toLowerCase().includes(f) || title.toLowerCase().includes(f));
     if (!shown.length) return '';
-    return `<div style="font-size:0.66rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);margin:6px 0 3px;">${_paEsc(title)}</div>
+    return `<div style="font-size:0.74rem;font-weight:bold;text-transform:uppercase;letter-spacing:0.1em;color:var(--gold2);margin:9px 0 4px;">${_paEsc(title)}</div>
       <div style="display:flex;flex-wrap:wrap;gap:4px;">${shown.map(([v, label]) => `<button class="at-btn${v === _chk.spec ? ' primary' : ''}" style="padding:2px 8px;font-size:0.76rem;" data-gmc="pick" data-v="${_paEsc(v)}">${_paEsc(label)}</button>`).join('')}</div>`;
   };
-  const attrs = group('Final attributes', ATTRIBUTES.map(a => ['a:' + a.key, a.label]));
+  const attrs = [['physical', 'Physical'], ['movement', 'Movement'], ['cognitive', 'Cognitive'], ['senses', 'Senses']]
+    .map(([g, title]) => group(title + ' attributes', ATTRIBUTES.filter(a => a.group === g).map(a => ['a:' + a.key, a.label]))).join('');
   const types = [...new Set(SKILLS.map(s => s.type))].sort();
   const skills = types.map(t => group(t + ' education', SKILLS.filter(s => s.type === t).map(s => ['s:' + s.name, s.name]).sort((a, b) => a[1].localeCompare(b[1])))).join('');
   el.innerHTML = attrs + skills || '<div style="color:var(--text-dim);font-style:italic;">Nothing matches.</div>';
@@ -1821,7 +1822,7 @@ function _checkRenderWho() {
     return `<label style="display:flex;align-items:center;gap:8px;padding:2px 0;font-size:0.85rem;cursor:pointer;"><input type="checkbox" class="gmc-char" value="${_paEsc(x.key)}"${on ? ' checked' : ''}><span style="flex:1;">${_paEsc(x.t.label || '?')}</span><span>${num}</span></label>${res}`;
   };
   const toks = _checkToks(), pcs = toks.filter(x => x.pc), mons = toks.filter(x => !x.pc);
-  const head = t => `<div style="font-size:0.66rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);margin:4px 0;">${t}</div>`;
+  const head = t => `<div style="font-size:0.74rem;font-weight:bold;text-transform:uppercase;letter-spacing:0.1em;color:var(--gold2);margin:4px 0;">${t}</div>`;
   el.innerHTML = head('Characters') + (pcs.map(row).join('') || '<div style="color:var(--text-dim);font-style:italic;">No characters on the map.</div>')
     + (mons.length ? head('Monsters') + mons.map(row).join('') : '');
 }
