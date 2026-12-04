@@ -910,7 +910,7 @@ test('Checks', 'the GM check dialog numbers: difficulty, modifier, attributes, t
   T.eq(_checkPct(ent, 'a:Intuition', 'Normal', -15).pct, 45, 'the modifier moves the threshold');
   T.eq(_checkPct(ent, 'a:Intuition', 'Easy', 50).pct, 100, 'never above 100');
   T.eq(_checkPct(ent, 's:Archery', 'Normal', 0).note, 'trained');
-  T.eq(_checkPct(ent, 's:Alchemy', 'Normal', 0).pct, null, 'some education cannot be tried untrained');
+  T.eq(_checkPct(ent, 's:Alchemy', 'Normal', 0).pct, 0, 'education that needs training is rolled from 0'); T.eq(_checkPct(ent, 's:Alchemy', 'Normal', 20).pct, 20, 'plus a GM bonus');
   T.eq(_checkPct(ent, 's:Dodge', 'Normal', 0).note, 'untrained');
   const sent = [], logged = [];
   T.stub('_checkToks', () => [{ t: { label: 'Pip' }, ref: 'char::p', key: 'p', pc: true }]);

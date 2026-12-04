@@ -1720,7 +1720,8 @@ function _checkPct(ent, spec, diff, mod) {
   const p = (ent.skills || {})[s.name] || 0;
   if (p > 0) return { pct: clamp(calcSkillSuccess(s, attrs, p) * mult), note: 'trained' };
   const ok = s.untrained != null ? !!s.untrained : UNTRAINED_OK.includes(s.name);
-  if (!ok) return { pct: null, note: 'needs training' };
+  // Education that cannot normally be tried untrained is still rolled, from 0 (a GM modifier or magic can lift it).
+  if (!ok) return { pct: Math.max(0, Math.min(100, Math.round(mod) || 0)), note: 'no training' };
   const perPoint = (s.successAttrs || []).reduce((t, k) => t + (attrs[k] || 0), 0);
   return { pct: clamp(Math.round(perPoint * 0.5) * mult), note: 'untrained' };
 }
@@ -2030,7 +2031,13 @@ function _exploreRender(body) {
   const has = n => checks.some(c => c.name === n);
   const quick = (label, skill, title) => has(skill)
     ? _dlgChip({ label, sub: checks.find(c => c.name === skill).pct + '%', title, data: { dact: 'xroll', skill } }) : '';
-  const checkHtml = `<div style="margin-top:12px;">
+  // The GM calls and rolls checks from the Check dialog; here only the difficulty of the players' own rolls remains.
+  const gmCheckHtml = `<div style="margin-top:12px;">
+      <div style="font-size:0.66rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);margin-bottom:5px;">🎲 Checks</div>
+      <button class="at-btn primary" data-dact="xgmcheck" title="Call for a check, or roll one silently">🎲 Check…</button>
+      <div style="font-size:0.72rem;color:var(--text-dim);margin:8px 0 4px;">Difficulty of the players' own rolls:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;">${diffChips}</div></div>`;
+  const checkHtml = isGM() ? gmCheckHtml : `<div style="margin-top:12px;">
       <div style="font-size:0.66rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);margin-bottom:5px;">🎲 Checks</div>
       <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;align-items:center;">${diffChips}</div>
       <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;">
@@ -2043,7 +2050,6 @@ function _exploreRender(body) {
           ${untrainedOpts ? `<optgroup label="Untrained (half odds)">${untrainedOpts}</optgroup>` : ''}
         </select>
         <button class="at-btn primary" data-dact="xrollsel">Roll</button>
-        ${isGM() ? '<button class="at-btn" data-dact="xcall" title="Ask every player to roll this check at the difficulty above">📣 Call</button>' : ''}
       </div></div>`;
 
   // Gear: swap what's in each hand - free, no stow/drop choice out of combat
@@ -2238,13 +2244,11 @@ async function _exploreClick(e) {
         showToast(`The party recuperates for ${_recupDays} day${_recupDays === 1 ? '' : 's'}.`);
         _exploreRender(body);
         break;
-      case 'xcall': {
+      case 'xgmcheck': {
         if (!isGM()) break;
-        const v = document.getElementById('xchk-skill')?.value;
-        if (!v) { showToast('Choose a skill first.'); break; }
-        if (typeof mapChannel !== 'undefined' && mapChannel) mapChannel.send({ type: 'broadcast', event: 'call-for-roll', payload: { skill: v, level: _exploreDifficulty } });
-        logCombat(`The GM calls for a ${v} check (${_exploreDifficulty}).`, 'info');
-        showToast(`Called for a ${v} check.`);
+        atCloseModal();
+        _chk.who = new Set([String(id).split('::')[1]]); _chk.results = {}; _chk.callId = null; // start with the one being looked at
+        gmOpenCheck();
         break;
       }
       case 'xrollsel': {
