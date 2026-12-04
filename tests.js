@@ -910,7 +910,7 @@ test('Checks', 'the GM check dialog numbers: difficulty, modifier, attributes, t
   T.eq(_checkPct(ent, 'a:Intuition', 'Normal', -15).pct, 45, 'the modifier moves the threshold');
   T.eq(_checkPct(ent, 'a:Intuition', 'Easy', 50).pct, 100, 'never above 100');
   T.eq(_checkPct(ent, 's:Archery', 'Normal', 0).note, 'trained');
-  T.eq(_checkPct(ent, 's:Alchemy', 'Normal', 0).pct, 0, 'education that needs training is rolled from 0'); T.eq(_checkPct(ent, 's:Alchemy', 'Normal', 20).pct, 20, 'plus a GM bonus');
+  T.eq(_checkPct(ent, 's:Alchemy', 'Normal', 0).pct, 1, 'education that needs training still has the 1% floor'); T.eq(_checkPct(ent, 's:Alchemy', 'Normal', 20).pct, 20, 'plus a GM bonus');
   T.eq(_checkPct(ent, 's:Dodge', 'Normal', 0).note, 'untrained');
   const sent = [], logged = [];
   T.stub('_checkToks', () => [{ t: { label: 'Pip' }, ref: 'char::p', key: 'p', pc: true }]);
@@ -939,6 +939,17 @@ test('Checks', 'the final attributes are listed under their own group headings, 
     for (const h of ['Physical attributes', 'Movement attributes', 'Cognitive attributes', 'Senses attributes']) T.ok(d.textContent.includes(h), h);
     T.eq(d.querySelectorAll('[data-v^="a:"]').length, ATTRIBUTES.length, 'every attribute has a button');
   } finally { d.remove(); }
+});
+
+test('Checks', 'out of combat only a 01 always succeeds; combat rolls keep 01-05, on the roller too', async T => {
+  T.eq(_checkPassed(1, 1), true); T.eq(_checkPassed(3, 1), false, 'a 3 is no free success on a check');
+  T.eq(_checkPassed(3, 1, 5), true, 'but is in combat or on a save');
+  T.eq(_checkPassed(96, 100), false, '96 and up always fails');
+  let opts = null;
+  T.stub('getEntity', () => ({ name: 'Pip', attrs: {} }));
+  T.stub('openRoller', o => { opts = o; });
+  _calledRoll('char::p', 'Alchemy', 'Normal', 1, null);
+  T.eq(opts.critMax, 1, 'the roller is told it is a check');
 });
 
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {

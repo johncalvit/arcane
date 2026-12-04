@@ -9064,7 +9064,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261204c';
+const VERSION = 'v0.1.20261204d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -17711,13 +17711,14 @@ function _closeDefensePicker(reqId) {
 //   target: number — rolling <= target is success; null = no pass/fail (damage etc.)
 let _roller = null;
 
-function openRoller({ label, min = 1, max = 100, target = null, targetLabel = '', defenseOptions = [], strayContext = null, locContext = null, damageContext = null, onComplete = null, mirror = false, by = '', waive = false }) {
-  _roller = { label, min, max, baseTarget: target, target, targetLabel, defenseReduction: 0,
+function openRoller({ label, min = 1, max = 100, target = null, targetLabel = '', defenseOptions = [], strayContext = null, locContext = null, damageContext = null, onComplete = null, mirror = false, by = '', waive = false, critMax = 5 }) {
+  _roller = { critMax, // highest number that always succeeds: 5 in combat, 1 for out-of-combat checks
+              label, min, max, baseTarget: target, target, targetLabel, defenseReduction: 0,
               phase: 'idle', finalNum: null, timeoutId: null, strayContext, locContext, damageContext, onComplete,
               mirror, by, mirrorResult: null, waive: !!waive && !mirror };
 
   // Broadcast the roll to the rest of the campaign (unless this IS the mirror)
-  if (!mirror) _rollerBroadcast('roller-open', { by: _rollerWho(), label, min, max, target, targetLabel });
+  if (!mirror) _rollerBroadcast('roller-open', { by: _rollerWho(), label, min, max, target, targetLabel, critMax });
 
   const dmgElReset = document.getElementById('roller-damage-display');
   if (dmgElReset) { dmgElReset.style.display = 'none'; dmgElReset.innerHTML = ''; }
@@ -17781,7 +17782,7 @@ function _rollerBroadcast(event, payload) {
   if (mapChannel) mapChannel.send({ type: 'broadcast', event, payload: payload || {} });
 }
 function _openRollerMirror(p) {
-  openRoller({ label: p.label, min: p.min, max: p.max, target: p.target, targetLabel: p.targetLabel, mirror: true, by: p.by });
+  openRoller({ label: p.label, min: p.min, max: p.max, target: p.target, targetLabel: p.targetLabel, mirror: true, by: p.by, critMax: p.critMax ?? 5 });
 }
 function _rollerMirrorLand(p) {
   if (!_roller || !_roller.mirror) return;
@@ -17976,7 +17977,7 @@ function _rollerShowResult() {
 
   let bcLabel = '', bcClass = '', bcHitLoc = '';
   if (_roller.target != null) {
-    const critSuccess = n <= 5;
+    const critSuccess = n <= (_roller.critMax ?? 5);
     const critFail    = n >= 96;
     const success = critSuccess || (!critFail && n <= _roller.target);
     // For attacks (shared to every screen), name the attacker for context;

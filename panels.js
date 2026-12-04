@@ -1721,11 +1721,13 @@ function _checkPct(ent, spec, diff, mod) {
   if (p > 0) return { pct: clamp(calcSkillSuccess(s, attrs, p) * mult), note: 'trained' };
   const ok = s.untrained != null ? !!s.untrained : UNTRAINED_OK.includes(s.name);
   // Education that cannot normally be tried untrained is still rolled, from 0 (a GM modifier or magic can lift it).
-  if (!ok) return { pct: Math.max(0, Math.min(100, Math.round(mod) || 0)), note: 'no training' };
+  if (!ok) return { pct: clamp(0), note: 'no training' };
   const perPoint = (s.successAttrs || []).reduce((t, k) => t + (attrs[k] || 0), 0);
   return { pct: clamp(Math.round(perPoint * 0.5) * mult), note: 'untrained' };
 }
-function _checkPassed(n, pct) { return n <= 5 || (n < 96 && n <= pct); }
+// Out-of-combat checks: only a 01 always succeeds (every target is at least 1%); combat and saves keep 01-05.
+const CHECK_CRIT_MAX = 1;
+function _checkPassed(n, pct, critMax = CHECK_CRIT_MAX) { return n <= critMax || (n < 96 && n <= pct); }
 function _checkLabel(spec) { return spec.startsWith('a:') ? (ATTRIBUTES.find(a => a.key === spec.slice(2)) || {}).label || spec.slice(2) : spec.slice(2); }
 function _checkToks() {
   const seen = new Set();
@@ -1895,7 +1897,8 @@ function _showCallForRoll(skill, level, extra) {
     const pct = extra && extra.targets ? extra.targets[currentCharacterId] : null;
     if (pct != null) { _calledRoll(ref, skill, level, pct, report); return; } // the GM's number (modifier included)
     if (EXPLORE_DIFFICULTY[level]) _exploreDifficulty = level;
-    if (statDef) _exploreRollStat(ref, statDef, report); else _exploreRollCheck(ref, skill, report);
+    const crit = extra && extra.callId ? 5 : CHECK_CRIT_MAX; // a call without the GM's numbers is a trap save
+    if (statDef) _exploreRollStat(ref, statDef, report, crit); else _exploreRollCheck(ref, skill, report, crit);
   };
 }
 
@@ -1905,6 +1908,7 @@ function _calledRoll(ref, label, level, pct, onResult) {
   openRoller({
     label: `${label} check - ${ent.name}`,
     target: pct,
+    critMax: CHECK_CRIT_MAX,
     targetLabel: `${level}  or less`,
     onComplete: async (n) => {
       const ok = _checkPassed(n, pct);
@@ -1922,7 +1926,7 @@ function _reportCallRoll(callId, ref, r) {
 }
 
 // A check against a final stat: stat x 5 as a percentage (a 12 is 60%), scaled by the difficulty.
-function _exploreRollStat(id, statDef, onResult) {
+function _exploreRollStat(id, statDef, onResult, critMax = CHECK_CRIT_MAX) {
   const ent = getEntity(id);
   if (!ent) return;
   const mult = EXPLORE_DIFFICULTY[_exploreDifficulty] || 1;
@@ -1931,16 +1935,17 @@ function _exploreRollStat(id, statDef, onResult) {
   openRoller({
     label: `${statDef.label} check - ${ent.name}`,
     target: pct,
+    critMax,
     targetLabel: `${_exploreDifficulty}, ${statDef.label} x 5  or less`,
     onComplete: async (n) => {
-      const ok = n <= 5 || (n < 96 && n <= pct);
+      const ok = _checkPassed(n, pct, critMax);
       logCombat(`${ent.name} ${ok ? 'succeeds at' : 'fails'} a ${statDef.label} check (${_exploreDifficulty}, ${pct}%).`, ok ? 'good' : 'bad');
       if (onResult) onResult({ label: statDef.label, pct, roll: n, ok });
     },
   });
 }
 
-function _exploreRollCheck(id, skillName, onResult) {
+function _exploreRollCheck(id, skillName, onResult, critMax = CHECK_CRIT_MAX) {
   const ent = getEntity(id);
   if (!ent) return;
   const chk = _exploreChecks(ent).find(c => c.name === skillName);
@@ -1953,9 +1958,10 @@ function _exploreRollCheck(id, skillName, onResult) {
   openRoller({
     label: `${chk.name} check - ${ent.name}`,
     target: chk.pct,
+    critMax,
     targetLabel: `${_exploreDifficulty}${chk.trained ? '' : ', untrained (half)'}  or less`,
     onComplete: async (n) => {
-      const ok = n <= 5 || (n < 96 && n <= chk.pct);
+      const ok = _checkPassed(n, chk.pct, critMax);
       logCombat(`${ent.name} ${ok ? 'succeeds at' : 'fails'} a ${chk.name} check (${_exploreDifficulty}, ${chk.pct}%).`, ok ? 'good' : 'bad');
       if (onResult) onResult({ label: chk.name, pct: chk.pct, roll: n, ok });
     },
