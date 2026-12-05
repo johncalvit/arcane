@@ -6313,7 +6313,7 @@ function _techniquesForTypes(types, existing, tiers) {
 // Marksmen: an optional AIMED shot (aimSec extra seconds to aim - rounds up to whole rounds, since
 // action slots are per round) that takes rangeMult x the usual range penalty. The dialog offers the
 // aimed variant only to a character who has chosen the technique for the weapon's type.
-const TECHNIQUE_EXTRAS_VERSION = 8; // 8 = + Stealth Kill, 2 = + Shield Block I-III, 3 = + Gap Target, 4 = + Heavy Blow, 5 = + Whirlwind, 6 = + Numb, Lunge, 7 = + Monk set
+const TECHNIQUE_EXTRAS_VERSION = 9; // 9 = + Catch, Return to Sender, 8 = + Stealth Kill, 2 = + Shield Block I-III, 3 = + Gap Target, 4 = + Heavy Blow, 5 = + Whirlwind, 6 = + Numb, Lunge, 7 = + Monk set
 const MARKSMEN_TECHNIQUES = [
   { id: 'crossbow-marksmen', name: 'Crossbow Marksmen', weaponType: 'Crossbow', minLevel: 1, hit: 0, damage: 0, parry: 0, aimSec: 1, rangeMult: 0.5 },
   { id: 'bow-marksmen',      name: 'Bow Marksmen',      weaponType: 'Bow',      minLevel: 1, hit: 0, damage: 0, parry: 0, aimSec: 1, rangeMult: 0.5 },
@@ -6358,6 +6358,8 @@ const MONK_TECHNIQUES = [1, 2, 3].map(n => ({ id: 'monk-block-' + n, name: 'Monk
   .concat([
     { id: 'monk-iron-fist',   name: 'Iron Fist',   weaponType: 'Unarmed', minLevel: 2, hit: 0, damage: 0, parry: 0, classes: ['Monk'], ironFist: true },
     { id: 'monk-soul-armor',  name: 'Soul Armor',  weaponType: 'Unarmed', minLevel: 3, hit: 0, damage: 0, parry: 0, classes: ['Monk'], soulArmor: true },
+    { id: 'monk-catch',       name: 'Catch',            weaponType: 'Unarmed', minLevel: 2, hit: 0, damage: 0, parry: 0, classes: ['Monk'], catch: true },
+    { id: 'monk-return',      name: 'Return to Sender', weaponType: 'Unarmed', minLevel: 3, hit: 0, damage: 0, parry: 0, classes: ['Monk'], returnToSender: true },
     { id: 'monk-tornado',     name: 'Tornado',     weaponType: 'Unarmed', minLevel: 4, hit: 0, damage: 0, parry: 0, classes: ['Monk'], whirlwind: true, whirlReach: 5 },
   ]);
 // Stealth Kill (level 4): unlocks the Stealth Kill action on a Knife / Short Sword weapon - its own weapon row (so its
@@ -9064,7 +9066,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261204d';
+const VERSION = 'v0.1.20261204e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -17480,10 +17482,11 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
         return;
       }
       const red = chosen && chosen.reduction ? chosen.reduction : 0;
+      if (damageContext?.catchState) damageContext.catchState.mode = chosen ? _catchModeFromLabel(chosen.label) : null;
       const chosenOpt = chosen && defOpts.find(o => o.label === chosen.label);
       if (chosenOpt && chosenOpt.locBias) locCtx.locBias = chosenOpt.locBias; // 90% cover: hits land high
       const finalTarget = locThreshold != null ? Math.max(0, Math.round(locThreshold - red)) : null;
-      const sub = chosen && chosen.reduction ? `${locSubtitle} · def: ${chosen.label}` : `${locSubtitle} · no defense`;
+      const sub = chosen ? `${locSubtitle} · def: ${chosen.label}` : `${locSubtitle} · no defense`;
       openRoller({ label: actionLabel, min: 1, max: 100, target: finalTarget,
         targetLabel: sub, strayContext, locContext: locCtx, damageContext, onComplete }); // defense already chosen → no buttons
     };
@@ -17580,6 +17583,10 @@ function _requestRemoteDefense(target, options, threshold, cb) {
       prone: /Go Prone/i.test(o.label), stamina: o.stamina || 0, preSelected: !!o.preSelected })),
   });
 }
+// A defense picked by someone else's screen: nothing for "No Defense". Catch / Return to Sender take nothing off the
+// roll but are still a choice.
+function _catchModeFromLabel(label) { return /^Return to Sender/.test(label || '') ? 'return' : /^Catch /.test(label || '') ? 'catch' : null; }
+function _chosenDefense(label, reduction) { return reduction || _catchModeFromLabel(label) ? { label, reduction: reduction || 0 } : null; }
 function _resolveDefenseLocal(reqId, chosen) {
   if (!_pendingDefense || _pendingDefense.reqId !== reqId || _pendingDefense.done) return;
   _pendingDefense.done = true;
@@ -17627,7 +17634,7 @@ async function _answerDefense(target, reqId, o) {
   _applyDefenseSlotCost(target, o.label);
   _rollerBroadcast('defense-response', { reqId, label: o.label, reduction: o.reduction });
   if (_pendingDefense && _pendingDefense.reqId === reqId) {
-    _resolveDefenseLocal(reqId, o.reduction ? { label: o.label, reduction: o.reduction } : null);
+    _resolveDefenseLocal(reqId, _chosenDefense(o.label, o.reduction));
   }
 }
 // Attacker's screen while waiting on the defender. If I'm the GM, I'm also a
@@ -17808,6 +17815,7 @@ function _makeDefBtn(label, reduction, active, onSelect, locBias) {
     btn.style.borderColor = 'var(--gold)';
     btn.style.background  = 'rgba(201,168,76,0.15)';
     btn.style.color       = 'var(--gold2)';
+    if (_roller.damageContext?.catchState) _roller.damageContext.catchState.mode = null; // another choice: not catching
     _roller.defenseReduction = reduction;
     _roller.target = _roller.baseTarget != null
       ? Math.max(0, Math.round(_roller.baseTarget - reduction))
@@ -18004,7 +18012,12 @@ function _rollerShowResult() {
       bcHitLoc = `HIT: ${partLabel}`;
       locEl.textContent = bcHitLoc;
       locEl.style.color = '#f0c060';
-      if (_roller.damageContext) {
+      if (_roller.damageContext?.catchState?.mode) {
+        // The Monk gets to catch it first (see _resolveCatch); damage follows only if they miss.
+        const dc = _roller.damageContext;
+        dc.catchState.pending = true;
+        _rollerCloseCbs.push(() => _resolveCatch(dc, hitPart, partLabel, n));
+      } else if (_roller.damageContext) {
         _applyDamageAfterHit(_roller.damageContext, hitPart, partLabel, n);
         if (_roller.damageContext.ammoItem) _lodgeAmmo(_roller.damageContext); // the shot that hit stays in the target
       }
@@ -18035,6 +18048,100 @@ function _rollerShowResult() {
   // Let spectators' mirror land on the same number and show the same result
   _rollerBroadcast('roller-result', { finalNum: n, resultLabel: bcLabel, resultClass: bcClass, hitLocation: bcHitLoc });
   if (_roller.onComplete) _roller.onComplete(_roller.finalNum);
+}
+
+// ── Catch / Return to Sender (Monk) ─────────────────────────────────────────────
+// A defense against a weapon missile. It takes nothing off the attack roll: if the missile would hit, the Monk rolls
+// Manual Dexterity + Physical Coordination to snatch it. Caught, it is in their hand (no damage). With Return to
+// Sender a thrown weapon goes straight back as a normal throw; arrows and bolts are only caught.
+function _catchFreeHand(cid) {
+  const ent = getEntity(cid), c = atCombatants.find(x => x.id === cid);
+  if (!ent) return null;
+  return ['right', 'left'].find(s => !ent.held?.[s] && !c?.slots?.[s]) || null;
+}
+function _catchChance(attrs) { return Math.max(1, Math.min(100, Math.round((attrs?.ManualDex || 0) + (attrs?.PhysCoord || 0)))); }
+// What ends up in the catcher's hand: the thrown weapon, or the arrow / bolt. null = nothing that can be caught.
+function _catchableMissile(weaponName, thrown, ammoItem) {
+  if (thrown) return _isNaturalWeaponName(weaponName) ? null : weaponName;
+  if (ammoItem?.name) return ammoItem.name;
+  const kind = _ammoKind(weaponName); // a monster's shots are not tracked as items
+  return kind === 'arrow' ? 'Arrows' : kind === 'bolt' ? 'Crossbow Bolts' : null;
+}
+function _addCatchOptions(defenseOptions, target, dc) {
+  if (!target || target.entity_type !== 'character' || !dc.catchState || !dc.missile) return;
+  const cid = _tokenCid(target), ids = _combatantTechIds(cid);
+  const canCatch = _techHasFlag(ids, 'catch'), canReturn = _techHasFlag(ids, 'returnToSender') && !!dc.thrown;
+  if (!canCatch && !canReturn && !_techHasFlag(ids, 'returnToSender')) return;
+  const conds = getConditions(target.id);
+  if (['dead', 'unconscious', 'paralyzed', 'stunned'].some(k => conds.has(k)) || !_catchFreeHand(cid)) return;
+  const pct = _catchChance(getEntity(cid)?.attrs);
+  const opt = (mode, label) => ({ label: `${label} (${pct}% to catch)`, reduction: 0, onSelect: () => { dc.catchState.mode = mode; } });
+  if (canCatch || (!dc.thrown && _techHasFlag(ids, 'returnToSender'))) defenseOptions.push(opt('catch', 'Catch'));
+  if (canReturn) defenseOptions.push(opt('return', 'Return to Sender'));
+}
+// Put a missile into the catcher's free hand (and their pack). A thrown weapon also leaves the thrower.
+async function _takeCaughtMissile(dc, cid, side) {
+  const name = dc.missile;
+  let record = null, kind = dc.thrown ? _lookupItemKind(name) : 'equipment';
+  if (dc.thrown) {
+    const from = dc.attackerCombatantId, fromSide = _handHoldingWeapon(from, name), fromEnt = getEntity(from), fromRow = _entityCacheRow(from);
+    if (fromSide && fromEnt) {
+      const patch = { held_items: Object.assign({}, fromEnt.held, { [fromSide]: null }) };
+      if (fromRow && (Array.isArray(fromRow.weapons) || Array.isArray(fromRow.equipment))) {
+        const ext = _extractItemFromInventory(fromRow, name);
+        record = ext.record; kind = ext.kind; patch.weapons = ext.weapons; patch.equipment = ext.equipment;
+      }
+      await updateEntity(from, patch);
+      _syncOwnBuilder(from);
+    }
+    if (!record || Object.keys(record).length < 2) record = _catalogItemRecord(name);
+  } else record = { name, qty: 1, unitWt: Number(dc.ammoItem?.wt) || 0 };
+  const ent = getEntity(cid), row = _entityCacheRow(cid);
+  if (!ent || !row) return;
+  const patch = { held_items: Object.assign({}, ent.held, { [side]: name }) };
+  if (kind === 'weapon') patch.weapons = [...(row.weapons || []), record];
+  else {
+    const eq = (row.equipment || []).map(e => ({ ...e }));
+    const ex = eq.find(e => e.name === name);
+    if (ex) ex.qty = (Number(ex.qty) || 0) + 1; else eq.push({ ...record, name, qty: 1 });
+    patch.equipment = eq;
+  }
+  await updateEntity(cid, patch);
+  _syncOwnBuilder(cid);
+}
+// Throw it straight back: the ordinary throw attack (the weapon's own throw value, range, defenses and damage).
+function _returnToSender(cid, weaponName, throwerCid) {
+  const row = getWeaponRows(weaponName).find(r => /^Throw\b/i.test(r.action || '') || r.reload === 'N/A');
+  const tok = _pathFindToken(throwerCid);
+  if (!tok) return;
+  const action = row ? row.action : 'Throw';
+  enterAttackMode(cid, weaponName, action, true, (row && row.rangeIncrement) || 5);
+  attackTokenClick(tok.id);
+}
+async function _resolveCatch(dc, hitPart, partLabel, hitRoll) {
+  const cid = _entityRef(dc.targetEntityType, dc.targetEntityId);
+  const ent = getEntity(cid), side = _catchFreeHand(cid);
+  const mode = dc.catchState.mode;
+  const miss = async () => {
+    await _applyDamageAfterHit(dc, hitPart, partLabel, hitRoll);
+    if (dc.ammoItem) _lodgeAmmo(dc);
+    if (dc.thrown) await _throwWeaponLands(dc.attackerCombatantId, dc.thrown, dc.targetTokenId);
+  };
+  if (!ent || !side) { await miss(); return; }
+  if (atCombatants.find(c => c.id === cid)) atSetSlot(cid, side, `Catch — ${dc.missile}`, 1, false);
+  const pct = _catchChance(ent.attrs);
+  openRoller({
+    label: `Catch the ${dc.missile} - ${ent.name}`,
+    target: pct,
+    targetLabel: 'Manual Dexterity + Physical Coordination  or less',
+    onComplete: async n => {
+      const ok = n <= 5 || (n < 96 && n <= pct);
+      if (!ok) { logCombat(`${ent.name} fails to catch the ${dc.missile} (rolled ${n}).`, 'bad'); await miss(); return; }
+      logCombat(`${ent.name} snatches the ${dc.missile} out of the air!`, 'good');
+      await _takeCaughtMissile(dc, cid, side);
+      if (mode === 'return' && dc.thrown) _rollerCloseCbs.push(() => _returnToSender(cid, dc.thrown, dc.attackerCombatantId));
+    },
+  });
 }
 
 // ── Melee critical miss ─────────────────────────────────────────────────────────
@@ -18627,7 +18734,7 @@ function subscribeMapRealtime() {
       if (!payload) return;
       _closeDefensePicker(payload.reqId); // if the OTHER controller had it open, dismiss it
       if (_pendingDefense && _pendingDefense.reqId === payload.reqId) {
-        _resolveDefenseLocal(payload.reqId, payload.reduction ? { label: payload.label, reduction: payload.reduction } : null);
+        _resolveDefenseLocal(payload.reqId, _chosenDefense(payload.label, payload.reduction));
       }
     })
     .on('broadcast', { event: 'combat-log' }, ({ payload }) => { _logReceive(payload); })
@@ -20176,6 +20283,8 @@ function attackTokenClick(tokenId) {
     heavy: attackHeavy,
     whirl: whirl ? whirl.n : 0,
     stealth: stealthAttack, // double damage, see applyDamage
+    thrown: _isThrow ? attackWeaponName : null,
+    catchState: { mode: null, pending: false }, // Monk Catch / Return to Sender, chosen as a defense
     melee: !attackIsRanged, // a swing (not a shot or a throw): a critical miss has consequences, see _meleeCritMiss
   };
 
@@ -20318,7 +20427,9 @@ function attackTokenClick(tokenId) {
   // roll actually happens (cancelling keeps the weapon), hit or miss.
   const thrownWeapon = (wasRanged && attackWeaponName && (/^Throw\b/i.test(attackActionLabel || '') || attackWeaponRow?.reload === 'N/A')) ? attackWeaponName : null;
   const throwerCid = attackCombatantId, throwTargetId = target.id;
-  const onThrowRolled = thrownWeapon ? () => { _throwWeaponLands(throwerCid, thrownWeapon, throwTargetId); }
+  damageContext.missile = wasRanged ? _catchableMissile(attackWeaponName, !!thrownWeapon, damageContext.ammoItem) : null;
+  const _catchState = damageContext.catchState; // a catch decides where the weapon ends up instead
+  const onThrowRolled = thrownWeapon ? () => { if (!_catchState.pending) _throwWeaponLands(throwerCid, thrownWeapon, throwTargetId); }
     // Whirlwind: once this swing's roll lands, the next target follows as soon as the roller is dismissed; after
     // the last one the action dialog comes back. (A cancelled swing never registers, so the sweep just stops.)
     : whirl ? (rolled) => {
@@ -20340,6 +20451,8 @@ function attackTokenClick(tokenId) {
     // The stance ends with the attack (the tracker does it when this combatant is in it; otherwise do it here).
     if (_atkTokS && !atCombatants.find(x => x.id === throwerCid)) { setCondition(_atkTokS.id, 'hiding', false); setCondition(_atkTokS.id, 'infiltrating', false); }
   }
+
+  if (wasRanged && !stealthAttack) _addCatchOptions(defenseOptions, target, damageContext);
 
   // ── Open called-shot picker, then hit roller ─────────────────────────────
   const proneNote     = proneMeleeMult > 1 ? ' × 2 (prone target)' : '';

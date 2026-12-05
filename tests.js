@@ -952,6 +952,29 @@ test('Checks', 'out of combat only a 01 always succeeds; combat rolls keep 01-05
   T.eq(opts.critMax, 1, 'the roller is told it is a check');
 });
 
+test('Monk', 'Catch and Return to Sender: offered against missiles to a Monk with a free hand; a caught weapon changes hands', async T => {
+  T.eq(_catchChance({ ManualDex: 14, PhysCoord: 15 }), 29, 'Dex plus Coordination');
+  T.eq(_chosenDefense('Catch (29% to catch)', 0).reduction, 0, 'a player who picks Catch is not treated as No Defense'); T.eq(_catchModeFromLabel('Return to Sender (29% to catch)'), 'return'); T.eq(_chosenDefense('No Defense', 0), null); T.eq(_catchableMissile('Bow, War', false, null), 'Arrows'); T.eq(_catchableMissile('Knife', true, null), 'Knife');
+  const rows = { 'char::m': { held_items: {}, weapons: [], equipment: [] }, 'char::a': { held_items: { right: 'Knife' }, weapons: [{ name: 'Knife', wt: 1 }], equipment: [] } };
+  const held = ref => ({ name: ref, held: { right: rows[ref].held_items.right || null, left: rows[ref].held_items.left || null }, attrs: { ManualDex: 14, PhysCoord: 15 } });
+  T.stub('getEntity', held); T.stub('_entityCacheRow', ref => rows[ref]); T.stub('_syncOwnBuilder', () => {});
+  T.stub('updateEntity', async (ref, p) => { Object.assign(rows[ref], p); return true; });
+  T.stub('_handHoldingWeapon', () => 'right');
+  T.stub('getConditions', () => new Set());
+  let ids = ['monk-catch', 'monk-return'];
+  T.stub('_combatantTechIds', () => ids);
+  const tok = { id: 't', entity_type: 'character', entity_id: 'm' };
+  const offer = thrown => { const o = []; _addCatchOptions(o, tok, { catchState: {}, missile: 'x', thrown }); return o.map(x => x.label.split(' (')[0]).join(','); };
+  T.eq(offer('Knife'), 'Catch,Return to Sender');
+  T.eq(offer(null), 'Catch', 'arrows and bolts do not go back');
+  ids = []; T.eq(offer('Knife'), '', 'not without the technique');
+  await _takeCaughtMissile({ missile: 'Knife', thrown: 'Knife', attackerCombatantId: 'char::a' }, 'char::m', 'left');
+  T.eq(rows['char::m'].held_items.left, 'Knife', 'in the hand'); T.eq(rows['char::m'].weapons.length, 1, 'and carried');
+  T.eq(rows['char::a'].weapons.length, 0, 'gone from the thrower'); T.eq(rows['char::a'].held_items.right, null);
+  await _takeCaughtMissile({ missile: 'Arrows', thrown: null, ammoItem: { wt: 0.1 } }, 'char::m', 'right');
+  T.eq(rows['char::m'].equipment[0].qty, 1, 'a caught arrow joins the pack');
+});
+
 test('Web', 'a web holds its target until it breaks free; strength scales with the spinner; a stronger web wins; fire burns it away', async T => {
   T.eq(_webStrength({ attrs: { Power: 80 } }, 'natural'), 80, 'a natural web is as strong as the spider\'s Power');
   T.eq(_webStrength({ attrs: { Power: 5 } }, 'natural'), WEB.minStrength, 'a weak spinner still holds');
