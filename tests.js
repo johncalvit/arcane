@@ -954,6 +954,8 @@ test('Checks', 'out of combat only a 01 always succeeds; combat rolls keep 01-05
 
 test('Monk', 'Catch and Return to Sender: offered against missiles to a Monk with a free hand; a caught weapon changes hands', async T => {
   T.eq(_catchChance({ ManualDex: 14, PhysCoord: 15 }), 29, 'Dex plus Coordination');
+  T.ok(_isEmptyHand(null) && _isEmptyHand('Bare Handed') && _isEmptyHand('Bare Handed (Innate)') && !_isEmptyHand('Knife'), 'a Bare Handed entry is still an empty hand');
+  T.ok(_techniqueSummary({ catch: true }) !== 'no effect' && _techniqueSummary({ returnToSender: true }) !== 'no effect', 'described on the Techniques list');
   T.eq(_chosenDefense('Catch (29% to catch)', 0).reduction, 0, 'a player who picks Catch is not treated as No Defense'); T.eq(_catchModeFromLabel('Return to Sender (29% to catch)'), 'return'); T.eq(_chosenDefense('No Defense', 0), null); T.eq(_catchableMissile('Bow, War', false, null), 'Arrows'); T.eq(_catchableMissile('Knife', true, null), 'Knife');
   const rows = { 'char::m': { held_items: {}, weapons: [], equipment: [] }, 'char::a': { held_items: { right: 'Knife' }, weapons: [{ name: 'Knife', wt: 1 }], equipment: [] } };
   const held = ref => ({ name: ref, held: { right: rows[ref].held_items.right || null, left: rows[ref].held_items.left || null }, attrs: { ManualDex: 14, PhysCoord: 15 } });

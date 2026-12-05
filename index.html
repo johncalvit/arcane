@@ -6497,6 +6497,8 @@ function _techniqueSummary(t) {
   if (t.ironFist) parts.push('unlocks the Iron Fist strike');
   if (t.stealthKill) parts.push('unlocks the Stealth Kill strike (only while hiding or sneaking; x3 armor gap)');
   if (t.soulArmor) parts.push('unarmored body areas gain Soul Armor protection');
+  if (t.catch) parts.push('Catch: with a free hand, snatch an arrow, bolt or thrown weapon (Manual Dex + Coordination)');
+  if (t.returnToSender) parts.push('Return to Sender: catch a thrown weapon and throw it straight back');
   if (t.lunge) parts.push('Lunge: slip past a longer-reach Sentinel without its reaction attack');
   if (t.aimSec) parts.push(`aimed shot: ${t.aimSec}s to aim, ${Math.round((t.rangeMult ?? 1) * 100)}% range penalty`);
   return parts.join(', ') || 'no effect';
@@ -9066,7 +9068,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261204e';
+const VERSION = 'v0.1.20261204f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -18054,10 +18056,12 @@ function _rollerShowResult() {
 // A defense against a weapon missile. It takes nothing off the attack roll: if the missile would hit, the Monk rolls
 // Manual Dexterity + Physical Coordination to snatch it. Caught, it is in their hand (no damage). With Return to
 // Sender a thrown weapon goes straight back as a normal throw; arrows and bolts are only caught.
+// A hand with nothing in it. Some sheets hold a "Bare Handed (...)" entry as if it were an item: that is still empty.
+function _isEmptyHand(name) { return !name || /^\s*bare[\s-]*hand/i.test(name); }
 function _catchFreeHand(cid) {
   const ent = getEntity(cid), c = atCombatants.find(x => x.id === cid);
   if (!ent) return null;
-  return ['right', 'left'].find(s => !ent.held?.[s] && !c?.slots?.[s]) || null;
+  return ['right', 'left'].find(s => _isEmptyHand(ent.held?.[s]) && !c?.slots?.[s]) || null;
 }
 function _catchChance(attrs) { return Math.max(1, Math.min(100, Math.round((attrs?.ManualDex || 0) + (attrs?.PhysCoord || 0)))); }
 // What ends up in the catcher's hand: the thrown weapon, or the arrow / bolt. null = nothing that can be caught.
@@ -20492,7 +20496,8 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
     const defCid  = _tokenCid(target);
     const defC    = atCombatants.find(c => c.id === defCid);
     for (const side of ['right', 'left']) {
-      const itemName = held[side] || BARE_HANDED; // an empty hand can still Block if the Monk Block technique unlocks it
+      // an empty hand can still Block if the Monk Block technique unlocks it
+      const itemName = _isEmptyHand(held[side]) && !getWeaponRows(held[side] || BARE_HANDED).some(r => r.action === 'Block' || r.action === 'Parry') ? BARE_HANDED : (held[side] || BARE_HANDED);
       // If this hand is already spent on something else this round (an
       // attack, a different declared action), a reactive Block/Parry with
       // it isn't available — same weapon can't both swing and parry. A hand
