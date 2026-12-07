@@ -1419,6 +1419,18 @@ test('Classes', 'a spell listed for a class costs normal for it, without the dou
   T.eq(_classImpedanceMult('Soulbound'), 0.5); T.eq(_classImpedanceMult('Caster'), 1); T.eq(_classImpedanceMult('Warrior'), 1);
 });
 
+test('Classes', 'worn armor hinders a Soulbound casting demonic magic only half as much', async T => {
+  // A made-up piece name, so no armor template overrides the impedance: 4 x size 5 = 20%.
+  const armor = { ArmorOwned: [{ id: 'zzp', name: 'Zz Test Plate', size: 5, impedance: 4 }], ArmorEquipped: { torso: 'zzp' } };
+  const mk = cls => getEntity(T.char('zz' + cls, { stats: Object.assign({ CharClass: cls }, armor) }));
+  const demon = { magicClass: 'Demonic' };
+  const warlock = mk('Soulbound'), caster = mk('Caster');
+  T.eq(caster.arcaneImpedance, 20, 'full interference for another class');
+  T.eq(warlock.arcaneImpedance, 10, 'half for a Soulbound');
+  T.eq(_spellSuccessCap(caster, demon), 75, 'Caster casting demonic magic');
+  T.eq(_spellSuccessCap(warlock, demon), 85, 'Soulbound casting demonic magic');
+});
+
 test('Builder', 'leaving the character builder only asks about saving when the sheet has changed', async T => {
   let sheet = { name: 'Droz', stats: { Strength: 10 } };
   T.stub('gatherCharacterData', () => sheet);
