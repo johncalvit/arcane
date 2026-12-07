@@ -372,12 +372,13 @@ function _paWeaponRowsHtml(ent, attrs) {
       ...MELEE_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm && r.damageMax > 0),
       ...RANGED_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm),
     ];
+    const ench = _weaponEnchantBonus(itemName);
     wRows.forEach(r => {
       const hit = calcHitValue(r.hitFormula, attrs);
-      const adj = hit != null ? Math.round(hit * sizeAdj) : null;
+      const adj = hit != null ? Math.round(hit * sizeAdj + ench.hit) : null;
       rows += `<div class="ps-stat-row">
         <span class="ps-stat-label">${_paEsc(r.action)} (${_paEsc(itemName)})</span>
-        <span class="ps-stat-val">${adj != null ? `HIT ${adj}` : '—'}${r.damageMax ? ` · DMG ${r.damageMax}` : ''}</span></div>`;
+        <span class="ps-stat-val">${adj != null ? `HIT ${adj}` : '—'}${r.damageMax ? ` · DMG ${r.damageMax}${ench.damage ? ' ' + _signed(ench.damage) : ''}` : ''}${ench.hit || ench.damage ? ' ✨' : ''}</span></div>`;
     });
   }
   return rows;

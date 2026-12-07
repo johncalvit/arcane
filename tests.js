@@ -1739,3 +1739,29 @@ test('Enchanted items', 'an enchanted weapon is a copy of every row, works while
     buildShopPanel();
   }
 });
+
+test('Enchanted items', "a weapon's Hit and Damage enchantment applies to that weapon only, after armor", async T => {
+  const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice(), ench = ENCHANTMENTS.slice();
+  try {
+    ENCHANTMENTS.push({ name: 'Zz True', kind: 'passive', effects: 'Hit +10, Damage +2' });
+    T.eq(_parseEnchantEffects('Hit +10, Damage +2').bad, [], 'both are understood');
+    T.eq(_parseEnchantEffects('Damage +10%').bad.length, 1, 'no percentages');
+    T.eq(makeEnchantedWeapon('Knife', 'Zz True', 'Zz Fang'), '');
+    T.eq([_weaponEnchantBonus('Zz Fang').hit, _weaponEnchantBonus('Zz Fang').damage], [10, 2]);
+    T.eq(_weaponEnchantBonus('Knife').damage, 0, 'the plain Knife gets nothing');
+
+    let got = null, role = 'torso', dr = 3;
+    T.random(0.99);
+    T.stub('applyDamage', async (ty, id, d) => { got = d; });
+    T.stub('getArmorDR', () => dr);
+    T.stub('getEntity', () => ({ bodyType: 'Humanoid' }));
+    T.stub('_combatantTechBonus', () => ({ damage: 0, dmgNames: [] }));
+    T.stub('_partRole', () => role);
+    const hit = async weapon => { got = null; await _applyDamageAfterHit({ targetEntityType: 'creature', targetEntityId: 'x', targetTokenId: null, atkPower: 8,
+      weaponRow: { weapon, action: 'Stab', damageMax: 5, maxPowerMod: 0.5 }, actionLabel: 'Stab', attackerCombatantId: 'a' }, 'Torso', 'Torso', 50); return got; };
+    T.eq(await hit('Knife'), 1, 'plain: roll ~4 - 3 armor');
+    T.eq(await hit('Zz Fang'), 3, 'enchanted: +2 once through the armor');
+    role = 'head'; T.eq(await hit('Zz Fang'), 9, 'doubled on a head hit');
+    role = 'torso'; dr = 20; T.eq(await hit('Zz Fang'), 0, 'nothing if the armor stops the blow');
+  } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); replaceArrayContents(ENCHANTMENTS, ench); }
+});

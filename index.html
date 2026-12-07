@@ -3313,6 +3313,8 @@ function renderHandHit(side, attrs) {
     `<span style="color:var(--text-dim);font-size:0.68rem;text-transform:uppercase;letter-spacing:0.05em;">${label} </span>` +
     `<span style="color:var(--gold2);font-weight:bold;">${val ?? '—'}</span></span>`;
 
+  const ench = _weaponEnchantBonus(itemName);
+  const plus = n => n ? ` ${_signed(n)}✨` : '';
   const actionRows = rows.map(r => {
     const hit = calcHitValue(r.hitFormula, attrs);
     const penalty = Math.max(0, (r.minStr || 0) - effectivePower);
@@ -3320,7 +3322,7 @@ function renderHandHit(side, attrs) {
     const pw = r.maxPowerMod > 0 ? Math.round(r.maxPowerMod * effectivePower) : null;
     return `<div style="display:flex;align-items:baseline;gap:2px;padding:2px 0;border-bottom:1px solid var(--border);">
       <span style="color:var(--text);font-size:0.82rem;min-width:120px;flex-shrink:0;">${r.action}</span>
-      ${col('Hit', hit)}${col('Max Dmg', dmg)}${col('Max Power', pw)}
+      ${col('Hit', hit == null ? null : hit + plus(ench.hit))}${col('Max Dmg', dmg == null ? null : dmg + plus(ench.damage))}${col('Max Power', pw)}
     </div>`;
   }).join('');
 
@@ -7300,6 +7302,14 @@ function _itemEnchantName(name) {
   if (e) return e.enchant || '';
   return _weaponRowsNamed(name).find(r => r.enchant)?.enchant || '';
 }
+// Hit and Damage from a weapon's own passive enchantment: only attacks with that weapon get them.
+function _weaponEnchantBonus(weaponName) {
+  const e = _enchantByName(_weaponRowsNamed(weaponName).find(r => r.enchant)?.enchant);
+  if (!e || e.kind === 'active') return { hit: 0, damage: 0, name: '' };
+  const fx = _parseEnchantEffects(e.effects);
+  return { hit: fx.hit, damage: fx.damage, name: e.name };
+}
+function _signed(n) { return (n > 0 ? '+' : '−') + Math.abs(n); }
 // Weapons that can be copied: carried ones (not claws and fists) that aren't enchanted already.
 function _enchantableWeapons() {
   return [...new Set([...MELEE_WEAPONS, ...RANGED_WEAPONS].filter(r => !r.naturalSlot && r.weapon !== BARE_HANDED).map(r => normalizeWeaponName(r.weapon)))]
@@ -7365,13 +7375,14 @@ const _enchFxCache = {};
 function _parseEnchantEffects(str) {
   str = String(str || '');
   if (_enchFxCache[str]) return _enchFxCache[str];
-  const out = { attrs: [], noisePct: 0, stealth: 0, bad: [] };
+  const out = { attrs: [], noisePct: 0, stealth: 0, hit: 0, damage: 0, bad: [] };
   for (const part of str.split(',').map(p => p.trim()).filter(Boolean)) {
     const m = part.match(/^(.+?)\s*([+-]\s*\d+(?:\.\d+)?)\s*(%?)$/);
     if (!m) { out.bad.push(part); continue; }
     const label = m[1].trim().toLowerCase(), amt = parseFloat(m[2].replace(/\s/g, '')), pct = !!m[3];
     if (label === 'noise') { if (pct) out.noisePct += amt; else out.bad.push(part); continue; }
     if (label === 'stealth') { if (pct) out.bad.push(part); else out.stealth += amt; continue; }
+    if (label === 'hit' || label === 'damage') { if (pct) out.bad.push(part); else out[label] += amt; continue; } // weapons only
     const a = ATTRIBUTES.find(x => x.label.toLowerCase() === label || x.key.toLowerCase() === label.replace(/\s/g, ''));
     if (!a) { out.bad.push(part); continue; }
     out.attrs.push({ key: a.key, amt, pct });
@@ -7633,7 +7644,7 @@ function openEnchantForm(index) {
   document.getElementById('enf-name').value = row ? row.name : '';
   document.getElementById('enf-kind').value = row && row.kind === 'active' ? 'active' : 'passive';
   document.getElementById('enf-effects').value = row ? (row.effects || '') : '';
-  document.getElementById('enf-effects-help').textContent = 'Attributes: ' + ATTRIBUTES.map(a => a.label).join(', ') + '. Noise takes a % only.';
+  document.getElementById('enf-effects-help').textContent = 'Attributes: ' + ATTRIBUTES.map(a => a.label).join(', ') + '. Noise takes a % only. On a weapon, Hit +10 and Damage +2 add to attacks with that weapon.';
   document.getElementById('enf-spell').innerHTML = SPELLS.map(sp => `<option value="${_paEsc(sp.name)}"${row && row.spell === sp.name ? ' selected' : ''}>${_paEsc(sp.name)}</option>`).join('');
   document.getElementById('enf-pct').value = row ? (row.successPct || '') : 80;
   document.getElementById('enf-cost').value = row ? (row.cost ?? '') : 1;
@@ -7658,7 +7669,7 @@ function saveEnchant() {
   } else {
     row.effects = document.getElementById('enf-effects').value.trim();
     const bad = _parseEnchantEffects(row.effects).bad;
-    if (bad.length) { alert('Could not understand: ' + bad.join(', ') + '. Use an attribute name (or Noise) followed by + or - and a number, e.g. "Night Vision +5" or "Noise -50%".'); return; }
+    if (bad.length) { alert('Could not understand: ' + bad.join(', ') + '. Use an attribute name (or Noise, Stealth, Hit, Damage) followed by + or - and a number, e.g. "Night Vision +5" or "Noise -50%".'); return; }
   }
   // Renaming keeps the items that carry it attached.
   const oldName = editingEnchantIndex !== null ? ENCHANTMENTS[editingEnchantIndex].name : null;
@@ -9176,7 +9187,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261206d';
+const VERSION = 'v0.1.20261206e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -16115,6 +16126,9 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
   const heavyDmg    = baseCap > 0 && ctx.heavy ? ctx.heavy.dmg : 0;
   const techDmg     = (techDmgB ? techDmgB.damage : 0) + heavyDmg;
   const dmgCap      = baseCap + techDmg;
+  // An enchanted weapon's Damage rides on top the same way. Kept out of dmgCap so a cursed (negative) one still strikes.
+  const enchDmgB    = baseCap > 0 ? _weaponEnchantBonus(weaponRow.weapon) : null;
+  const enchDmg     = enchDmgB ? enchDmgB.damage : 0;
   const powerMod    = weaponRow.maxPowerMod ?? 0.5;
   // The weapon's own roll (and its max-damage cap) is separate from technique damage: techniques are added flat,
   // never capped by the weapon, so a skilled knife fighter out-damages a novice with a sword.
@@ -16136,7 +16150,9 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
   // The weapon part is capped at its max damage (doubled too); technique damage rides on top once armor is penetrated.
   const weaponDmg   = isPreciseHit ? afterArmor : Math.min(afterArmor, baseCap * mult);
   const techAdd     = weaponDmg > 0 ? techDmg * mult : 0;
-  const finalDamage = dmgCap <= 0 ? 0 : Math.round(weaponDmg + techAdd);
+  const enchAdd     = weaponDmg > 0 ? enchDmg * mult : 0;
+  const finalDamage = dmgCap <= 0 ? 0 : Math.max(0, Math.round(weaponDmg + techAdd + enchAdd));
+  const addNote     = (techAdd ? ` + ${techAdd} technique` : '') + (enchAdd ? ` ${_signed(enchAdd)} enchantment` : '');
 
   // Show result in roller
   const dmgEl = document.getElementById('roller-damage-display');
@@ -16153,14 +16169,14 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
         <div style="font-size:1.1rem;font-weight:bold;color:var(--text);">Connects — no damage</div>`;
     } else {
       const rollLine  = isPreciseHit
-        ? `Precise hit! Max ${baseCap} + roll ${Math.round(bonusRoll)} = ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''}${dr > 0 ? ` − ${dr} armor = ${Math.round(afterArmor)}` : ''}${techAdd ? ` + ${techAdd} technique` : ''}`
+        ? `Precise hit! Max ${baseCap} + roll ${Math.round(bonusRoll)} = ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''}${dr > 0 ? ` − ${dr} armor = ${Math.round(afterArmor)}` : ''}${addNote}`
         : gapHit
-          ? `Roll ${rawDisplay}${mult > 1 ? ` ×${mult}` : ''} — found a gap in the armor!${capNote}${techAdd ? ` + ${techAdd} technique` : ''}`
+          ? `Roll ${rawDisplay}${mult > 1 ? ` ×${mult}` : ''} — found a gap in the armor!${capNote}${addNote}`
           : dr > 0
-            ? `Roll ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''} − ${dr} armor = ${Math.round(afterArmor)}${capNote}${techAdd ? ` + ${techAdd} technique` : ''}`
-            : `Roll ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''}${capNote}${techAdd ? ` + ${techAdd} technique` : ''}`;
+            ? `Roll ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''} − ${dr} armor = ${Math.round(afterArmor)}${capNote}${addNote}`
+            : `Roll ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''}${capNote}${addNote}`;
       dmgEl.innerHTML = `
-        <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:2px;">${partLabel} · ${armorType} · ${category}${isHeadHit ? ' · 🎯 headshot ×2' : ''}${isStealthHit ? ' · 🗡 stealth ×2' : ''}${gapHit ? ' · 🗡 gap!' : ''}${gapMult > 1 ? ` · 🎯 ${gapTech.gapNames.join(', ')} (gap ${baseGap}→${armorGap})` : ''}${isPreciseHit ? ' · ⚡ precise!' : ''}${whirlCut ? ` · 🌀 Whirlwind (max dmg -${whirlCut})` : ''}${techDmg ? ` · 🥋 +${techDmg} ${[...(techDmgB ? techDmgB.dmgNames : []), ...(heavyDmg ? [ctx.heavy.name] : [])].join(', ')}` : ''}</div>
+        <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:2px;">${partLabel} · ${armorType} · ${category}${isHeadHit ? ' · 🎯 headshot ×2' : ''}${isStealthHit ? ' · 🗡 stealth ×2' : ''}${gapHit ? ' · 🗡 gap!' : ''}${gapMult > 1 ? ` · 🎯 ${gapTech.gapNames.join(', ')} (gap ${baseGap}→${armorGap})` : ''}${isPreciseHit ? ' · ⚡ precise!' : ''}${whirlCut ? ` · 🌀 Whirlwind (max dmg -${whirlCut})` : ''}${techDmg ? ` · 🥋 +${techDmg} ${[...(techDmgB ? techDmgB.dmgNames : []), ...(heavyDmg ? [ctx.heavy.name] : [])].join(', ')}` : ''}${enchDmg ? ` · ✨ ${_signed(enchDmg)} ${enchDmgB.name}` : ''}</div>
         <div style="font-size:0.68rem;color:var(--text-dim);margin-bottom:6px;">${rollLine}</div>
         <div style="font-size:1.7rem;font-weight:bold;color:${finalDamage > 0 ? '#e05555' : 'var(--text-dim)'};">${finalDamage > 0 ? '−' + finalDamage : 'Absorbed'}</div>
         <div style="font-size:0.7rem;color:var(--text-dim);margin-top:2px;">damage to Toughness</div>`;
@@ -20450,7 +20466,8 @@ function attackTokenClick(tokenId) {
   // Techniques chosen for this weapon type add flat hit points on top of the size-adjusted chance.
   const techB   = _combatantTechBonus(attackCombatantId, attackWeaponName);
   const techHit = techB.hit;
-  const rawThreshold = hitValue != null ? hitValue * targetAdj * proneMeleeMult + techHit + stealthHit : null;
+  const enchB = _weaponEnchantBonus(attackWeaponName);
+  const rawThreshold = hitValue != null ? hitValue * targetAdj * proneMeleeMult + techHit + enchB.hit + stealthHit : null;
   const threshold    = rawThreshold != null ? Math.round(rawThreshold) : null; // before range — the modal subtracts it
 
   // Heavy Blow: the Stamina is committed now, before the roll, and is gone whether the swing hits or misses.
@@ -20568,7 +20585,7 @@ function attackTokenClick(tokenId) {
 
   // ── Open called-shot picker, then hit roller ─────────────────────────────
   const proneNote     = proneMeleeMult > 1 ? ' × 2 (prone target)' : '';
-  const techNote = (techHit ? ` + ${techHit} (${techB.hitNames.join(', ')})` : '') + (stealthHit ? ` + ${stealthHit} (stealth attack)` : '');
+  const techNote = (techHit ? ` + ${techHit} (${techB.hitNames.join(', ')})` : '') + (enchB.hit ? ` ${_signed(enchB.hit)} (✨ ${enchB.name})` : '') + (stealthHit ? ` + ${stealthHit} (stealth attack)` : '');
   const subtitle = hitValue != null ? `HIT ${hitValue} × Size ${targetAdj}${proneNote}${techNote}` : '';
   const rangeNote = (attackIsRanged && rangeIncrements > 0)
     ? `${rangeIncrements} inc × ${attackRangeFt}ft, ${Math.round(distanceFt)}ft away${targetObscured ? ', ×2 obscured' : ''}${aimTech ? ', ×' + aimTech.rangeMult + ' aimed (' + aimTech.name + ')' : ''}` : '';
