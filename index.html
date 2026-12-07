@@ -9068,7 +9068,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261204f';
+const VERSION = 'v0.1.20261206a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -9454,7 +9454,7 @@ async function generateInviteCode() {
   const body = encodeURIComponent(
     `You've been invited to join the campaign "${campName}" in Grim Toll.\n\n` +
     `Your invite code is: ${code}\n\n` +
-    `This code expires in 5 days. Log in at https://johncalvit.github.io/arcane and enter the code on the landing page to join.`
+    `This code expires in 5 days. Log in at https://grimtoll.quest and enter the code on the landing page to join.`
   );
   document.getElementById('invite-modal')?.remove();
   const overlay = document.createElement('div');
