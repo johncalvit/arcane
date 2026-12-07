@@ -1704,3 +1704,38 @@ test('Builder', 'the side menu collapses, and picking a page closes it only on a
     showPanel('overview'); T.ok(shut(), 'a phone closes it after picking a page');
   } finally { T.stub('_narrowScreen', () => false); showPanel(active); setSidebarCollapsed(was); }
 });
+
+test('Enchanted items', 'an enchanted weapon is a copy of every row, works while held and is hidden from players in the Shop', async T => {
+  const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice(), ench = ENCHANTMENTS.slice();
+  try {
+    ENCHANTMENTS.push({ name: 'Zz Keen', kind: 'passive', effects: 'Night Vision +5' });
+    const knife = r => normalizeWeaponName(r.weapon) === 'Knife';
+    const nMelee = MELEE_WEAPONS.filter(knife).length, nRanged = RANGED_WEAPONS.filter(knife).length;
+    T.eq(makeEnchantedWeapon('Knife', 'Zz Keen', 'Zz Fang'), '', 'copy made');
+    const copy = r => normalizeWeaponName(r.weapon) === 'Zz Fang';
+    T.eq(MELEE_WEAPONS.filter(copy).length, nMelee, 'every melee action'); T.eq(RANGED_WEAPONS.filter(copy).length, nRanged, 'and the throw');
+    T.eq(getWeaponType('Zz Fang'), getWeaponType('Knife'), 'techniques still apply');
+    T.ok(!MELEE_WEAPONS.filter(knife).some(r => r.enchant), 'the plain Knife stays plain');
+    T.ok(makeEnchantedWeapon('Knife', 'Zz Keen', 'zz fang'), 'a taken name is refused');
+    T.ok(!_enchantableWeapons().includes('Zz Fang') && !_enchantableWeapons().includes('Bare Handed'), 'no copies of copies or fists');
+
+    const plain = getEntity(T.char('zzplain'));
+    const armed = getEntity(T.char('zzarmed', { held_items: { right: 'Zz Fang' } }));
+    T.near(armed.attrs.NightVision - plain.attrs.NightVision, 5); // the enchantment works in the hand
+
+    const edited = { weapon: 'Zz Fang', action: 'Stab' };
+    _keepWeaponEnchant(edited, undefined);
+    T.eq(edited.enchant, 'Zz Keen', 'editing a row keeps the enchantment');
+
+    T.eq(makeEnchantedWeapon('Bow, War', 'Zz Keen', 'Zz Stormcaller'), '');
+    T.eq(_ammoKind('Zz Stormcaller'), 'arrow', 'a renamed bow still shoots arrows');
+
+    T.stub('isGM', () => false); buildShopPanel();
+    T.ok(!document.getElementById('shop-melee-list').textContent.includes('Zz Fang'), 'players do not see it');
+    T.stub('isGM', () => true); buildShopPanel();
+    T.ok(document.getElementById('shop-melee-list').textContent.includes('Zz Fang'), 'the GM does');
+  } finally {
+    replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); replaceArrayContents(ENCHANTMENTS, ench);
+    buildShopPanel();
+  }
+});

@@ -92,7 +92,7 @@ This lists the armor you are wearing. To change it, go to Character Mode: buy pi
 
 ### Enchanted Items
 
-Some items carry an enchantment. A **passive** one is always on while you wear the item (armor in a body slot; a ring on each hand, a necklace and a belt under **Jewelry & Accessories** on the Character Mode Loadout tab) or, for anything else, hold it in a hand. An **activated** one (a wand, say) casts a spell on demand: with the item worn or in hand, the Actions and Explore dialogs show an **Enchanted Items** section. It works at a fixed chance no matter who uses it, and a failure can miscast. It costs Quintessence; if you're short, each missing point costs 4 Stamina instead (some items insist on Quintessence). In combat, activating an item ends your round.
+Some items carry an enchantment. A **passive** one is always on while you wear the item (armor in a body slot; a ring on each hand, a necklace and a belt under **Jewelry & Accessories** on the Character Mode Loadout tab) or, for anything else, hold it in a hand. An **activated** one (a wand, say) casts a spell on demand: with the item worn or in hand, the Actions and Explore dialogs show an **Enchanted Items** section. It works at a fixed chance no matter who uses it, and a failure can miscast. It costs Quintessence; if you're short, each missing point costs 4 Stamina instead (some items insist on Quintessence). In combat, activating an item ends your round. A **weapon** can be enchanted too; its enchantment works while you hold it.
 
 ### Full-body image
 

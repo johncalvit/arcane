@@ -2009,7 +2009,7 @@
     <div id="panel-enchantmgr" class="panel">
       <h2>Enchantments</h2>
       <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:16px;font-style:italic;">
-        An enchantment is defined once here and then attached to items (Equipment and Armor Pieces each have an Enchantment field), so the same one can be reused.
+        An enchantment is defined once here and then attached to items (Equipment and Armor Pieces each have an Enchantment field; weapons use Enchant a Weapon below), so the same one can be reused.
         <b>Passive</b> enchantments are always on while the item is worn (armor, ring, necklace, belt) or held (anything else). <b>Activated</b> ones cast a spell on demand at a fixed success chance; a failed roll can miscast.
         Activation costs Quintessence; a wielder without enough pays 4 Stamina per missing point unless the enchantment requires Quintessence. Two copies of the same enchantment don't stack.
       </p>
@@ -2044,6 +2044,17 @@
         <thead><tr><th>Name</th><th>Kind</th><th>Effect</th><th>On items</th><th></th></tr></thead>
         <tbody id="enchantmgr-list"></tbody>
       </table>
+      <h3 style="margin-top:22px;">Enchant a Weapon</h3>
+      <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:10px;font-style:italic;">
+        Makes a named copy of a weapon, with all its actions, carrying the enchantment while it is held. Players don't see it in the Shop: drop it on a map, give it to a monster, or Acquire it yourself.
+        Later changes to the plain weapon don't carry over; edit or delete the copy's rows under Melee and Ranged Weapons.
+      </p>
+      <div class="grid-3">
+        <div class="field"><label>Weapon</label><select id="enw-base" style="width:100%;"></select></div>
+        <div class="field"><label>Enchantment</label><select id="enw-enchant" style="width:100%;"></select></div>
+        <div class="field"><label>New name</label><input type="text" id="enw-name" maxlength="60" placeholder="e.g. Whisperblade"></div>
+      </div>
+      <button class="btn" onclick="createEnchantedWeapon()">✨ Create Enchanted Weapon</button>
     </div>
 
     <!-- ECONOMY SETTINGS -->
@@ -5079,7 +5090,7 @@ function buildShopPanel() {
       tbody.appendChild(tr);
     });
   };
-  const weaponCat = _weaponLoadoutCatalog();
+  const weaponCat = _weaponLoadoutCatalog().filter(w => isGM() || !_itemEnchantName(w.name));
   fillShopTable('shop-melee-list',  weaponCat.filter(w => !w.ranged), '_buyWeapon',
     w => [w.dmgType || '—', w.dmgMax || '—', w.minPower || '—']);
   fillShopTable('shop-ranged-list', weaponCat.filter(w => w.ranged),  '_buyWeapon',
@@ -6028,6 +6039,7 @@ function saveMeleeWeapon() {
   const dmgType = document.getElementById('mf-damagetype').value; if (dmgType) row.damageType = dmgType;
   const gapMultV = parseFloat(document.getElementById('mf-gapmult').value) || 0; if (gapMultV > 1) row.gapMult = gapMultV;
   if (document.getElementById('mf-stealthonly').value === '1') row.stealthOnly = true;
+  _keepWeaponEnchant(row, MELEE_WEAPONS[editingMeleeIndex]);
   if (editingMeleeIndex !== null) {
     MELEE_WEAPONS[editingMeleeIndex] = row;
   } else {
@@ -7124,6 +7136,7 @@ function saveRangedWeapon() {
     price: parseInt(document.getElementById('rf-price').value, 10) || 0,
     weaponType: document.getElementById('rf-weapontype').value.trim(),
   };
+  _keepWeaponEnchant(row, RANGED_WEAPONS[editingRangedIndex]);
   if (editingRangedIndex !== null) {
     RANGED_WEAPONS[editingRangedIndex] = row;
   } else {
@@ -7275,6 +7288,63 @@ var characterWorn = {}; // builder: { ringR, ringL, necklace, belt } -> carried 
 
 function _enchantByName(n) { return n ? (ENCHANTMENTS.find(e => e.name === n) || null) : null; }
 function _equipRow(name) { return name ? (EQUIPMENT.find(e => e.name === name) || null) : null; }
+// ── Enchanted weapons ──
+// An enchanted weapon is a named copy of a plain one: every action row (melee and thrown/ranged) under the new name,
+// each carrying `enchant`. Characters, monsters, loot and techniques then treat it like any other weapon.
+function _weaponRowsNamed(name) {
+  const n = normalizeWeaponName(name);
+  return n ? [...MELEE_WEAPONS, ...RANGED_WEAPONS].filter(r => normalizeWeaponName(r.weapon) === n) : [];
+}
+function _itemEnchantName(name) {
+  const e = _equipRow(name);
+  if (e) return e.enchant || '';
+  return _weaponRowsNamed(name).find(r => r.enchant)?.enchant || '';
+}
+// Weapons that can be copied: carried ones (not claws and fists) that aren't enchanted already.
+function _enchantableWeapons() {
+  return [...new Set([...MELEE_WEAPONS, ...RANGED_WEAPONS].filter(r => !r.naturalSlot && r.weapon !== BARE_HANDED).map(r => normalizeWeaponName(r.weapon)))]
+    .filter(n => !_itemEnchantName(n)).sort((a, b) => a.localeCompare(b));
+}
+// Returns '' when the copy was made, otherwise why it wasn't.
+function makeEnchantedWeapon(baseName, enchName, newName) {
+  const name = String(newName || '').trim();
+  if (!_enchantByName(enchName)) return 'Pick an enchantment.';
+  if (!_enchantableWeapons().includes(baseName)) return 'Pick a weapon to copy.';
+  if (!name) return 'Give the new weapon a name.';
+  if (/[<>"]|\(thrown\)\s*$/i.test(name)) return 'The name can\'t contain < > " or end in (Thrown).';
+  const taken = name.toLowerCase();
+  if (_weaponRowsNamed(name).length || [...MELEE_WEAPONS, ...RANGED_WEAPONS].some(r => normalizeWeaponName(r.weapon).toLowerCase() === taken)
+      || EQUIPMENT.some(e => e.name.toLowerCase() === taken)) return 'There is already an item with that name.';
+  for (const list of [MELEE_WEAPONS, RANGED_WEAPONS]) {
+    for (const src of list.filter(r => !r.naturalSlot && normalizeWeaponName(r.weapon) === baseName)) {
+      const row = { ...src,
+        weapon: name + (/\(Thrown\)\s*$/i.test(src.weapon) ? ' (Thrown)' : ''),
+        // Rules that read the weapon's name (techniques, arrows for bows) go by the type on a copy.
+        weaponType: src.weaponType || baseName, enchant: enchName, quintessence: src.quintessence || 1 };
+      if (list === MELEE_WEAPONS) row.knockback = _knockbackFor(src); // the default is looked up by name
+      list.push(row);
+    }
+  }
+  return '';
+}
+function createEnchantedWeapon() {
+  const val = id => document.getElementById(id).value;
+  const err = makeEnchantedWeapon(val('enw-base'), val('enw-enchant'), val('enw-name'));
+  if (err) { alert(err); return; }
+  writeConfigToDisk();
+  showToast(val('enw-name').trim() + ' created.', 'info');
+  document.getElementById('enw-name').value = '';
+  buildEnchantManagerTable();
+  if (document.getElementById('weapon-select')) buildLoadoutSelects();
+  recalc();
+}
+// The weapon forms rebuild a row from their fields: keep what they don't show.
+function _keepWeaponEnchant(row, prev) {
+  const from = _weaponRowsNamed(row.weapon).find(r => r.enchant) || prev;
+  if (!from?.enchant) return;
+  row.enchant = from.enchant;
+  if (row.quintessence === undefined) row.quintessence = from.quintessence || 1;
+}
 function _armorPieceEnchantName(inst) {
   const tpl = ARMOR_PIECES.find(p => p.name === inst.name);
   return (tpl ? tpl.enchant : inst.enchant) || '';
@@ -7346,8 +7416,7 @@ function _entityEnchantItems(row, isChar) {
   // Anything else enchanted works while it is in a hand.
   const held = row.held_items || {};
   for (const n of new Set([held.right, held.left].filter(Boolean))) {
-    const r = _equipRow(n);
-    if (r && !r.wearSlot) add(n, r.enchant, 'held');
+    if (!_equipRow(n)?.wearSlot) add(n, _itemEnchantName(n), 'held');
   }
   return out;
 }
@@ -7504,14 +7573,14 @@ function buildHandFields() {
   const twoHanded = typeof isTwoHandedGrip === 'function' && isTwoHandedGrip();
   box.innerHTML = [['right', 'Right Hand'], ['left', 'Left Hand']].map(([side, label]) => {
     const cur = items.includes(held[side]) ? held[side] : '';
-    const e = _enchantByName(_equipRow(cur)?.enchant);
+    const e = _enchantByName(_itemEnchantName(cur));
     const ammoHere = cur ? _loadoutAmmoText(cur) : '';
     const note = (cur && twoHanded ? 'Held in both hands (two-handed)' : e ? '✨ ' + _paEsc(e.name) + ': ' + _paEsc(_enchantSummary(e)) : (items.length ? '' : 'Nothing to hold yet - see Possessions'))
       + (ammoHere ? (cur && twoHanded || e ? ' · ' : '') + ammoHere : '');
     return `<div class="field"><label>${label}</label>
       <select data-hand="${side}" onchange="setLoadoutHand(this.dataset.hand, this.value)" style="width:100%;">
         <option value="">Bare Handed</option>
-        ${items.map(n => `<option value="${_paEsc(n)}"${n === cur ? ' selected' : ''}>${_paEsc(n)}</option>`).join('')}
+        ${items.map(n => `<option value="${_paEsc(n)}"${n === cur ? ' selected' : ''}>${_paEsc(n)}${_itemEnchantName(n) ? ' ✨' : ''}</option>`).join('')}
       </select>
       <div style="color:var(--text-dim);font-size:0.72rem;margin-top:3px;">${note}</div></div>`;
   }).join('');
@@ -7544,7 +7613,7 @@ function buildWornFields() {
   }
   for (const sl of WEAR_SLOTS) { const n = characterWorn[sl.key]; const e = carried.includes(n) ? _enchantByName(_equipRow(n)?.enchant) : null; if (e) rows.push([n, e, 'worn']); }
   const held = typeof getHeldItems === 'function' ? (getHeldItems() || {}) : {};
-  for (const n of new Set([held.right, held.left].filter(Boolean))) { const r = _equipRow(n); const e = r && !r.wearSlot ? _enchantByName(r.enchant) : null; if (e) rows.push([n, e, 'held']); }
+  for (const n of new Set([held.right, held.left].filter(Boolean))) { const e = _equipRow(n)?.wearSlot ? null : _enchantByName(_itemEnchantName(n)); if (e) rows.push([n, e, 'held']); }
   sum.innerHTML = rows.length ? `<h3 style="margin-bottom:6px;">Active Enchantments</h3>` + rows.map(([n, e, w]) =>
     `<div class="ps-row"><span class="ps-label">✨ ${_paEsc(n)} <span style="color:var(--text-dim);">(${w})</span></span><span class="ps-val" title="${_paEsc(e.description || '')}">${_paEsc(e.name)} — ${_paEsc(_enchantSummary(e))}</span></div>`).join('')
     + `<div style="color:var(--text-dim);font-size:0.72rem;margin-top:4px;">Passive effects apply in Play Mode; activated items appear in the Actions and Explore dialogs.</div>` : '';
@@ -7593,7 +7662,7 @@ function saveEnchant() {
   }
   // Renaming keeps the items that carry it attached.
   const oldName = editingEnchantIndex !== null ? ENCHANTMENTS[editingEnchantIndex].name : null;
-  if (oldName && oldName !== name) [...EQUIPMENT, ...ARMOR_PIECES].forEach(it => { if (it.enchant === oldName) it.enchant = name; });
+  if (oldName && oldName !== name) [...EQUIPMENT, ...ARMOR_PIECES, ...MELEE_WEAPONS, ...RANGED_WEAPONS].forEach(it => { if (it.enchant === oldName) it.enchant = name; });
   if (editingEnchantIndex !== null) ENCHANTMENTS[editingEnchantIndex] = row; else ENCHANTMENTS.push(row);
   writeConfigToDisk();
   closeEnchantForm();
@@ -7604,16 +7673,19 @@ function deleteEnchant(index) {
   if (!row || !confirm(`Delete the enchantment "${row.name}"? Items carrying it become ordinary.`)) return;
   closeEnchantForm();
   ENCHANTMENTS.splice(index, 1);
-  [...EQUIPMENT, ...ARMOR_PIECES].forEach(it => { if (it.enchant === row.name) it.enchant = ''; });
+  [...EQUIPMENT, ...ARMOR_PIECES, ...MELEE_WEAPONS, ...RANGED_WEAPONS].forEach(it => { if (it.enchant === row.name) it.enchant = ''; });
   writeConfigToDisk();
   buildEnchantManagerTable();
 }
 function buildEnchantManagerTable() {
   const tbody = document.getElementById('enchantmgr-list');
   if (!tbody) return;
+  const base = document.getElementById('enw-base'), pick = document.getElementById('enw-enchant');
+  base.innerHTML = _enchantableWeapons().map(n => `<option value="${_paEsc(n)}">${_paEsc(n)}</option>`).join('');
+  pick.innerHTML = ENCHANTMENTS.map(e => `<option value="${_paEsc(e.name)}">${_paEsc(e.name)}</option>`).join('');
   tbody.innerHTML = ENCHANTMENTS.length ? '' : '<tr><td colspan="5" style="color:var(--text-dim);font-style:italic;">No enchantments yet.</td></tr>';
   _alphaSort(ENCHANTMENTS, 'name').forEach((e, i) => {
-    const items = [...EQUIPMENT, ...ARMOR_PIECES].filter(it => it.enchant === e.name).map(it => it.name);
+    const items = [...new Set([...EQUIPMENT, ...ARMOR_PIECES, ...MELEE_WEAPONS, ...RANGED_WEAPONS].filter(it => it.enchant === e.name).map(it => it.name || normalizeWeaponName(it.weapon)))];
     const tr = document.createElement('tr');
     tr.innerHTML = `<td title="${_paEsc(e.description || '')}">${_paEsc(e.name)}</td><td>${e.kind === 'active' ? 'Activated' : 'Passive'}</td><td>${_paEsc(_enchantSummary(e))}</td>
       <td>${items.length ? _paEsc(items.join(', ')) : '<span style="color:var(--text-dim);">none yet</span>'}</td>
@@ -9104,7 +9176,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261206c';
+const VERSION = 'v0.1.20261206d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12709,7 +12781,7 @@ function _lootRender() {
   const combat = _atIsCombatActive();
   const fmt = v => Math.round((v || 0) * 10) / 10;
   const rows = st.items.map((it, i) => `<tr>
-      <td>${_paEsc(it.name)}${it.qty > 1 ? ' ×' + it.qty : ''}${it.held ? ' <span style="color:var(--text-dim);font-size:0.72rem;">(in hand)</span>' : ''}${it.worn ? ' <span style="color:var(--text-dim);font-size:0.72rem;">(worn)</span>' : ''}${_enchantByName(_equipRow(it.name)?.enchant) ? ' ✨' : ''}</td>
+      <td>${_paEsc(it.name)}${it.qty > 1 ? ' ×' + it.qty : ''}${it.held ? ' <span style="color:var(--text-dim);font-size:0.72rem;">(in hand)</span>' : ''}${it.worn ? ' <span style="color:var(--text-dim);font-size:0.72rem;">(worn)</span>' : ''}${_enchantByName(_itemEnchantName(it.name)) ? ' ✨' : ''}</td>
       <td style="text-align:right;">${fmt(it.wt)} lbs</td>
       <td style="text-align:right;"><button class="btn" style="padding:4px 12px;font-size:0.78rem;" onclick="lootTake(${i})">Take${it.qty > 1 ? ' 1' : ''}</button></td></tr>`).join('');
   ov.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:18px 20px;min-width:340px;max-width:92vw;max-height:84vh;overflow:auto;font-family:var(--ui-font);color:var(--text);box-shadow:0 6px 24px rgba(0,0,0,0.6);">
