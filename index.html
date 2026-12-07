@@ -9068,7 +9068,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261206a';
+const VERSION = 'v0.1.20261206b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -22389,8 +22389,26 @@ async function loadCampaignCharactersForTokens() {
   chars.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
   _tokensCharsCache = chars;
+  await _loadMemberNames();
   buildTokensCharFilters();
   renderTokensCharList();
+}
+
+// Players' profile names, which only the campaign's GM may look up (supabase-member-names.sql).
+let _memberNames = {};
+async function _loadMemberNames() {
+  const names = {};
+  if (isGM() && currentCampaignId) {
+    try {
+      const { data } = await sb.rpc('campaign_member_names', { cid: currentCampaignId });
+      (data || []).forEach(r => { const n = (r.display_name || '').trim(); if (n) names[r.user_id] = n; });
+    } catch (e) { console.warn('member names', e); }
+  }
+  _memberNames = names;
+}
+// The profile name wins; the name stamped on the sheet covers anyone the lookup doesn't return.
+function _ownerName(c) {
+  return _memberNames[c.user_id] || (c.stats && c.stats.PlayerName) || _tokenRequestPlayers[c.id] || '';
 }
 
 function renderTokensCharList() {
@@ -22424,7 +22442,7 @@ function renderTokensCharList() {
   el.innerHTML = ordered.map(c => {
     const already = onMap.has(c.id);
     const req = _tokenRequestIds.has(c.id) && !already;
-    const owner = c.user_id === currentCampaignGmId ? 'GM' : ((c.stats && c.stats.PlayerName) || _tokenRequestPlayers[c.id] || '');
+    const owner = c.user_id === currentCampaignGmId ? 'GM' : (_ownerName(c) || ('Player ' + String(c.user_id).slice(0, 6)));
     const dup = nameCount[c.name] > 1 ? ` · #${String(c.id).slice(-4)}` : '';
     return `<div class="token-add-row"${req ? ' style="outline:1px solid var(--gold);background:rgba(201,168,76,0.12);"' : ''}>
       <div style="flex:1;min-width:0;">
@@ -22459,6 +22477,7 @@ async function transferCharacter(charId, newUserId, newOwnerName) {
   logCombat(`${(c && c.name) || 'A character'} now belongs to ${isGmRecipient ? 'the GM' : (newOwnerName || 'another player')}.`, 'roll');
   showToast(`${(c && c.name) || 'Character'} passed to ${isGmRecipient ? 'the GM' : (newOwnerName || 'the player')}.`, 'info');
   buildTokensCharFilters();
+  renderTokensCharList();
   return true;
 }
 
@@ -22468,13 +22487,15 @@ async function openTransferOwnerModal(charId) {
   if (!c) return;
   const { data: members } = await sb.from('campaign_members').select('user_id, role').eq('campaign_id', currentCampaignId);
   // Recipients: campaign members, plus anyone who already owns a character in this campaign (a player can be in
-  // play through a linked character without a membership row). Players' names are not readable for other users,
-  // so each is named by the "Player" name on their sheets, with the characters they own to tell them apart.
+  // play through a linked character without a membership row). Each is named by their profile
+  // name (else the "Player" name on their sheets), with the characters they own to tell them apart.
+  await _loadMemberNames();
   const owned = {}, names = {};
   _tokensCharsCache.forEach(ch => {
     (owned[ch.user_id] = owned[ch.user_id] || []).push(ch.name);
     if (ch.stats && ch.stats.PlayerName && !names[ch.user_id]) names[ch.user_id] = ch.stats.PlayerName;
   });
+  Object.assign(names, _memberNames);
   const ids = [...new Set([...(members || []).map(m => m.user_id), ...Object.keys(owned)])];
   const options = ids.filter(id => id !== c.user_id).map(id => {
     const isGm = id === currentCampaignGmId;
@@ -22487,7 +22508,7 @@ async function openTransferOwnerModal(charId) {
   o.id = 'transfer-owner-modal';
   o.style.cssText = 'position:fixed;inset:0;z-index:5200;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;';
   o.onclick = e => { if (e.target === o) o.remove(); };
-  const curOwner = c.user_id === currentCampaignGmId ? 'the GM' : ((c.stats && c.stats.PlayerName) || names[c.user_id] || ('player ' + String(c.user_id).slice(0, 6)));
+  const curOwner = c.user_id === currentCampaignGmId ? 'the GM' : (names[c.user_id] || (c.stats && c.stats.PlayerName) || ('player ' + String(c.user_id).slice(0, 6)));
   o.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:20px 24px;min-width:300px;max-width:92vw;font-family:var(--ui-font);">
     <div style="font-size:1rem;font-weight:bold;color:var(--gold2);margin-bottom:4px;">Pass ${_escWeaponType(c.name)} to…</div>
     <div style="font-size:0.75rem;color:var(--text-dim);margin-bottom:12px;">Currently belongs to ${_escWeaponType(curOwner)}. Everything stays with the character; the new owner sees it in their character list.</div>

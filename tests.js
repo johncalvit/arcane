@@ -1659,3 +1659,21 @@ test('Walls', 'only the GM can pass a character on; the change sets the owner an
     T.eq(sent[1].stats.PlayerName, '', 'passing back to the GM clears the Player name');
   } finally { _tokensCharsCache = savedCache; currentCampaignGmId = savedGm; }
 });
+
+test('Walls', 'the character list names the owner by profile name and refreshes after a pass', async T => {
+  let drawn = 0;
+  T.stubObj(sb, 'from', () => ({ update: p => ({ eq: () => ({ select: async () => ({ data: [{ id: 'zzc', user_id: p.user_id }], error: null }) }) }) }));
+  T.stubObj(sb, 'rpc', async () => ({ data: [{ user_id: 'new', display_name: ' Mayhem ' }], error: null }));
+  T.stub('showToast', () => {}); T.stub('logCombat', () => {}); T.stub('buildTokensCharFilters', () => {});
+  T.stub('renderTokensCharList', () => { drawn++; }); T.stub('isGM', () => true);
+  const savedCache = _tokensCharsCache, savedCamp = currentCampaignId, savedNames = _memberNames;
+  _tokensCharsCache = [{ id: 'zzc', name: 'Zz Char', user_id: 'old', stats: {} }];
+  currentCampaignId = 'zzcamp';
+  try {
+    await _loadMemberNames();
+    T.eq(_ownerName({ id: 'zzc', user_id: 'new', stats: { PlayerName: 'Stale' } }), 'Mayhem', 'profile name wins');
+    T.eq(_ownerName({ id: 'zzd', user_id: 'other', stats: { PlayerName: 'Sheet' } }), 'Sheet', 'sheet name is the fallback');
+    await transferCharacter('zzc', 'new', 'Mayhem');
+    T.eq(drawn, 1, 'list redrawn after the pass');
+  } finally { _tokensCharsCache = savedCache; currentCampaignId = savedCamp; _memberNames = savedNames; }
+});
