@@ -1689,3 +1689,18 @@ test('Walls', 'the character list names the owner by profile name and refreshes 
     T.eq(drawn, 1, 'list redrawn after the pass');
   } finally { _tokensCharsCache = savedCache; currentCampaignId = savedCamp; _memberNames = savedNames; }
 });
+
+test('Builder', 'the side menu collapses, and picking a page closes it only on a phone', async T => {
+  const layout = document.querySelector('.app-layout'), was = layout.classList.contains('nav-collapsed');
+  const active = (document.querySelector('.panel.active')?.id || 'panel-overview').slice(6);
+  const shut = () => layout.classList.contains('nav-collapsed');
+  try {
+    T.stub('_narrowScreen', () => false);
+    setSidebarCollapsed(false);
+    toggleSidebar(); T.ok(shut(), 'the toggle closes it');
+    toggleSidebar(); T.ok(!shut(), 'and opens it again');
+    showPanel('overview'); T.ok(!shut(), 'a wide screen keeps it open');
+    T.stub('_narrowScreen', () => true);
+    showPanel('overview'); T.ok(shut(), 'a phone closes it after picking a page');
+  } finally { T.stub('_narrowScreen', () => false); showPanel(active); setSidebarCollapsed(was); }
+});
