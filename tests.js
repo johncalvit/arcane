@@ -1765,3 +1765,39 @@ test('Enchanted items', "a weapon's Hit and Damage enchantment applies to that w
     role = 'torso'; dr = 20; T.eq(await hit('Zz Fang'), 0, 'nothing if the armor stops the blow');
   } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); replaceArrayContents(ENCHANTMENTS, ench); }
 });
+
+test('Diary', 'entries save with player and date, newest first, and only the owner or GM can change them', async T => {
+  const sent = [];
+  const savedCamp = currentCampaignId, savedUser = currentUser;
+  currentCampaignId = 'zzcamp'; currentUser = { id: 'me', user_metadata: { display_name: 'Mayhem' } };
+  T.stub('loadDocuments', async () => [{ id: 'old', created_by: 'other', author_name: 'Matt', entry_date: '2026-01-02', title: '', body: 'We met a spider.' }]);
+  T.stub('saveDocument', async d => { sent.push(d); return { ...d, id: 'new1', created_by: 'me' }; });
+  T.stub('showToast', () => {}); T.stub('isGM', () => false);
+  try {
+    await openCampaignDiary();
+    const modal = () => document.getElementById('diary-modal');
+    T.ok(/Matt/.test(modal().textContent) && !/Edit/.test(modal().textContent), "another player's entry is read-only");
+    _diaryEdit('new');
+    T.eq(document.getElementById('diary-author').value, 'Mayhem', 'player is filled in');
+    T.eq(document.getElementById('diary-date').value, _diaryToday(), 'date is today');
+    document.getElementById('diary-body').value = 'Found the crypt.';
+    await _diarySave();
+    T.eq([sent[0].scope, sent[0].campaign_id, sent[0].author_name, sent[0].entry_date], ['diary', 'zzcamp', 'Mayhem', _diaryToday()]);
+    T.eq(_diaryEntries.map(e => e.id), ['new1', 'old'], 'newest first');
+    T.ok(_diaryCanChange(_diaryEntries[0]) && !_diaryCanChange(_diaryEntries[1]), 'own entry only');
+    T.stub('isGM', () => true);
+    T.ok(_diaryCanChange(_diaryEntries[1]), 'the GM may change any');
+  } finally { document.getElementById('diary-modal')?.remove(); _diaryEditing = null; _diaryEntries = []; currentCampaignId = savedCamp; currentUser = savedUser; }
+});
+
+test('Diary', 'note formatting cannot smuggle script through a crafted link or image', async T => {
+  const nasty = ['![a]([x](https://e.com/ onerror=window.zz=1))', '![a]([[x]])', '[[![a](b" onerror="1)]]', '[x](https://e.com/![a](onerror=1))', '<img src=x onerror=1>', '**![a](*x*)**'];
+  for (const text of nasty) {
+    const box = document.createElement('template');
+    box.innerHTML = renderDocumentBody(text, []);
+    const bad = [...box.content.querySelectorAll('*')].flatMap(el => [...el.attributes].map(a => a.name)).filter(n => /^on/i.test(n));
+    T.eq(bad, [], 'no event handlers from ' + text);
+  }
+  const ok = renderDocumentBody('**bold** [site](https://e.com) ![pic](https://e.com/a.png)', []);
+  T.ok(/<strong>bold<\/strong>/.test(ok) && /href="https:\/\/e.com"/.test(ok) && /<img src="https:\/\/e.com\/a.png"/.test(ok), 'normal formatting still works: ' + ok);
+});

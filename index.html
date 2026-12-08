@@ -1171,6 +1171,7 @@
           <button onclick="appMenuDo(function(){document.getElementById('import-file').click()})"><span>Import from File</span></button>
         </div>
         <div class="app-menu-sep app-menu-charonly"></div>
+        <button onclick="appMenuDo(openCampaignDiary)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h5v17H6a2 2 0 0 0-2 2z M20 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2z"/></svg><span>Campaign Diary</span></button>
         <button onclick="appMenuDo(showCampaignModal)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2 20a7 7 0 0 1 14 0 M17 4.5a3.5 3.5 0 0 1 0 6.5 M18 14a7 7 0 0 1 4 6"/></svg><span>Select New Campaign/Character</span></button>
         <button onclick="toggleAppMenuSub('nav-join-campaign')"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2 20a7 7 0 0 1 14 0 M17 4.5a3.5 3.5 0 0 1 0 6.5 M18 14a7 7 0 0 1 4 6"/></svg><span>Join a Campaign</span><i class="app-menu-chev">▾</i></button>
         <div id="nav-join-campaign" class="app-menu-sub app-menu-join">
@@ -9187,7 +9188,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261206e';
+const VERSION = 'v0.1.20261208a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -25817,6 +25818,8 @@ async function saveDocument(doc) {
     body:               doc.body ?? '',
     visible_to_players: !!doc.visible_to_players,
   };
+  if (doc.author_name !== undefined) row.author_name = doc.author_name; // diary entries only
+  if (doc.entry_date !== undefined) row.entry_date = doc.entry_date;
   if (doc.id) {
     const { data, error } = await sb.from('documents').update(row).eq('id', doc.id).select().single();
     if (error) { _writeErrorToast(error, 'documents (save)'); return null; }
@@ -26045,21 +26048,27 @@ function _docParseHeadingTree(body) {
 // therefore already-escaped substrings too, so none of them get re-escaped
 // (that would double-escape "&" into "&amp;amp;" etc).
 function _docRenderInline(text, resolveLink) {
-  let html = _paEsc(text);
+  // Each finished tag is set aside behind a marker, so a later substitution can't rewrite inside it (players write
+  // diary entries that others read). Markers are removed from anything that goes into an attribute.
+  const kept = [];
+  const keep = tag => '\u0000' + (kept.push(tag) - 1) + '\u0000';
+  const attr = s => s.replace(/\u0000\d+\u0000/g, '');
+  let html = _paEsc(String(text).replace(/\u0000/g, ''));
   html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (m, alt, url) =>
-    `<img src="${url}" alt="${alt}" style="max-width:100%;border-radius:4px;margin:6px 0;display:block;">`);
+    keep(`<img src="${url}" alt="${alt}" style="max-width:100%;border-radius:4px;margin:6px 0;display:block;">`));
   html = html.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, title, display) => {
-    const key = title.trim();
+    const key = attr(title.trim());
     const target = resolveLink ? resolveLink(key) : null;
     const label = (display || title).trim();
-    return target
+    return keep(target
       ? `<a href="#" class="doc-link" data-doc-id="${target.id}" style="color:var(--gold2);text-decoration:underline;cursor:pointer;">${label}</a>`
-      : `<span class="doc-link-missing" title="No document titled &quot;${key}&quot;" style="color:#e05555;text-decoration:underline dotted;cursor:help;">${label}</span>`;
+      : `<span class="doc-link-missing" title="No document titled &quot;${key}&quot;" style="color:#e05555;text-decoration:underline dotted;cursor:help;">${label}</span>`);
   });
   html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, (m, label, url) =>
-    `<a href="${url}" target="_blank" rel="noopener" style="color:var(--gold2);">${label}</a>`);
+    keep(`<a href="${attr(url)}" target="_blank" rel="noopener" style="color:var(--gold2);">${label}</a>`));
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  while (/\u0000\d+\u0000/.test(html)) html = html.replace(/\u0000(\d+)\u0000/g, (m, i) => kept[i]);
   return html;
 }
 
@@ -26591,6 +26600,111 @@ function _renderCampaignNotesTab() {
       a.onclick = (e) => { e.preventDefault(); _campaignSelectDoc(a.dataset.docId); };
     });
   }
+}
+
+// ═══ CAMPAIGN DIARY ═════════════════════════════════════════════════════════
+// Notes the whole party writes: documents with scope 'diary' (see supabase-campaign-diary.sql), shown newest first.
+// Everyone in the campaign reads and adds; you can change your own entries, the GM any of them.
+let _diaryEntries = [];
+let _diaryEditing = null; // null, 'new' or the id of the entry being changed
+function _diaryToday() { return new Date().toLocaleDateString('en-CA'); } // YYYY-MM-DD, local time
+function _diaryDate(e) { return e.entry_date || String(e.created_at || '').slice(0, 10); }
+function _diaryDateText(d) { return d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
+function _diaryCanChange(e) { return isGM() || (!!currentUser && e.created_by === currentUser.id); }
+function _diarySort(list) {
+  return list.sort((a, b) => _diaryDate(b).localeCompare(_diaryDate(a)) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+}
+async function openCampaignDiary() {
+  if (!currentUser || !currentCampaignId) { showToast('Select a campaign first.', 'error'); return; }
+  _diaryEditing = null;
+  _diaryEntries = _diarySort(await loadDocuments({ scope: 'diary', campaign_id: currentCampaignId }));
+  _renderDiary();
+}
+function _diaryDirty() {
+  const box = document.getElementById('diary-body');
+  return !!box && box.value !== box.defaultValue;
+}
+function _diaryLeaveOk() { return !_diaryDirty() || confirm('Discard what you have typed?'); }
+function closeCampaignDiary() {
+  if (!_diaryLeaveOk()) return;
+  _diaryEditing = null;
+  document.getElementById('diary-modal')?.remove();
+}
+function _diaryEdit(id) { if (!_diaryLeaveOk()) return; _diaryEditing = id; _renderDiary(); }
+function _diaryFormHtml(e) {
+  const input = 'background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:6px 8px;font-family:var(--ui-font);font-size:0.85rem;min-width:0;';
+  return `<div style="border:1px solid var(--gold);border-radius:6px;padding:10px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px;">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <label style="flex:1;min-width:140px;font-size:0.7rem;color:var(--text-dim);display:flex;flex-direction:column;gap:2px;">Player
+        <input id="diary-author" type="text" maxlength="60" value="${_paEsc(e.author_name || '')}" style="${input}"></label>
+      <label style="font-size:0.7rem;color:var(--text-dim);display:flex;flex-direction:column;gap:2px;">Date
+        <input id="diary-date" type="date" value="${_paEsc(_diaryDate(e) || _diaryToday())}" style="${input}"></label>
+    </div>
+    <input id="diary-title" type="text" maxlength="120" placeholder="Title (optional)" value="${_paEsc(e.title || '')}" style="${input}">
+    <textarea id="diary-body" rows="7" placeholder="What happened?" style="${input}resize:vertical;">${_paEsc(e.body || '')}</textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn" id="diary-save" onclick="_diarySave()">Save</button>
+      <button class="btn danger" onclick="_diaryEdit(null)">Cancel</button>
+      <button class="btn" onclick="_triggerDocImageUpload('diary-body')">📎 Image</button>
+    </div>
+  </div>`;
+}
+function _diaryEntryHtml(e) {
+  if (_diaryEditing === e.id) return _diaryFormHtml(e);
+  const small = 'border:1px solid var(--border);background:var(--bg3);color:var(--text-dim);border-radius:4px;padding:2px 8px;cursor:pointer;font-family:var(--ui-font);font-size:0.72rem;';
+  return `<div class="diary-entry" style="border-bottom:1px solid var(--border);padding:10px 0;">
+    <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;">
+      <b style="color:var(--gold2);font-size:0.85rem;">${_paEsc(e.author_name || 'Someone')}</b>
+      <span style="color:var(--text-dim);font-size:0.74rem;flex:1;">${_paEsc(_diaryDateText(_diaryDate(e)))}</span>
+      ${_diaryCanChange(e) ? `<button style="${small}" onclick="_diaryEdit('${e.id}')">✎ Edit</button><button style="${small}color:#e05555;" onclick="_diaryDelete('${e.id}')">🗑</button>` : ''}
+    </div>
+    ${e.title ? `<div style="font-weight:bold;margin-top:4px;">${_paEsc(e.title)}</div>` : ''}
+    <div style="font-size:0.85rem;overflow-wrap:anywhere;">${renderDocumentBody(e.body || '', [])}</div>
+  </div>`;
+}
+function _renderDiary() {
+  let overlay = document.getElementById('diary-modal');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'diary-modal';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:3200;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;';
+    overlay.onclick = ev => { if (ev.target === overlay && _diaryEditing === null) closeCampaignDiary(); };
+    document.body.appendChild(overlay);
+  }
+  const fresh = { author_name: _myPlayerName(), entry_date: _diaryToday() };
+  overlay.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;width:min(720px,96vw);max-height:90vh;display:flex;flex-direction:column;font-family:var(--ui-font);">
+    <div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border);">
+      <div style="flex:1;font-size:1rem;font-weight:bold;color:var(--gold);">📖 Campaign Diary</div>
+      <button class="btn" style="padding:3px 10px;font-size:0.76rem;" onclick="_diaryEdit('new')">+ New entry</button>
+      <button class="btn" style="padding:3px 10px;font-size:0.76rem;" title="Show what others have added" onclick="if(_diaryLeaveOk())openCampaignDiary()">↻</button>
+      <button style="border:none;background:none;color:var(--text-dim);cursor:pointer;font-size:1.1rem;" onclick="closeCampaignDiary()" aria-label="Close">✕</button>
+    </div>
+    <div style="overflow-y:auto;padding:12px 16px;">
+      ${_diaryEditing === 'new' ? _diaryFormHtml(fresh) : ''}
+      ${_diaryEntries.map(_diaryEntryHtml).join('') || (_diaryEditing ? '' : '<p style="color:var(--text-dim);font-style:italic;">Nothing written yet. Use + New entry to start the diary.</p>')}
+    </div>
+  </div>`;
+}
+async function _diarySave() {
+  const val = id => document.getElementById(id).value;
+  const body = val('diary-body').trim(), title = val('diary-title').trim();
+  if (!body && !title) { showToast('Write something first.', 'error'); return; }
+  const old = _diaryEntries.find(e => e.id === _diaryEditing);
+  const button = document.getElementById('diary-save');
+  button.disabled = true;
+  const saved = await saveDocument({ id: old?.id, scope: 'diary', campaign_id: currentCampaignId, title, body,
+    author_name: val('diary-author').trim() || _myPlayerName() || 'Someone', entry_date: val('diary-date') || _diaryToday() });
+  if (!saved) { button.disabled = false; return; } // keep what was typed
+  _diaryEntries = _diarySort([saved, ..._diaryEntries.filter(e => e.id !== saved.id)]);
+  _diaryEditing = null;
+  _renderDiary();
+}
+async function _diaryDelete(id) {
+  if (!_diaryLeaveOk() || !confirm("Delete this diary entry? This can't be undone.")) return;
+  if (!(await deleteDocument(id))) return;
+  _diaryEntries = _diaryEntries.filter(e => e.id !== id);
+  _diaryEditing = null;
+  _renderDiary();
 }
 
 // ── Player-facing read-only viewer ─────────────────────────────────────────
@@ -27558,6 +27672,7 @@ async function _deleteMapPin(pinId) {
     <span id="play-active-map-name" style="font-size:0.76rem;color:var(--text-dim);margin-left:8px;font-style:italic;"></span>
     <span id="game-clock" onclick="openGameClockPanel()" style="display:none;align-items:center;margin-left:12px;padding:2px 10px;border:1px solid var(--border);border-radius:12px;font-size:0.76rem;color:var(--gold2);background:rgba(201,168,76,0.08);white-space:nowrap;"></span>
     <div id="play-actions" style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+      <button class="play-btn" style="margin-left:0;" onclick="openCampaignDiary()" title="Notes the whole party writes together">📖 Diary</button>
       <button id="player-notes-btn" class="play-btn" style="margin-left:0;display:none;" onclick="openCampaignNotesPanel()" title="Notes the GM has shared with the party">📓 Notes</button>
       <button class="play-btn" style="margin-left:0;padding:5px 12px;" onclick="openHelpPanel()" title="Help">?</button>
       <button class="play-btn" style="margin-left:0;" onclick="openCharacterMode()">✎ Character Mode</button>
