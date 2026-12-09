@@ -1773,6 +1773,8 @@ test('Enchanted items', "a weapon's elemental damage is cut by armor's resistanc
     T.eq(fx.elem, [{ cat: 'burn', amt: 4 }, { cat: 'freeze', amt: 2 }], 'fire and frost are burn and freeze');
     T.eq(fx.conds, [{ key: 'slowed', pct: 30 }]);
     T.eq(fx.bad, []);
+    T.eq(_weaponEnchantExtras(fx), '+4 burn, +2 freeze, 30% slowed', 'the sheet text');
+    T.eq(_weaponEnchantExtras({ hit: 1, damage: 1, elem: [], conds: [] }), '');
     T.eq(_parseEnchantEffects('Burn +25%').bad.length, 1, 'extra damage is a plain number');
     T.eq(_parseEnchantEffects('Slowed +3').bad.length, 1, 'a condition chance needs a %');
     T.eq(_parseEnchantEffects('Slowed +150%').bad.length, 1, 'chance is at most 100%');

@@ -378,7 +378,7 @@ function _paWeaponRowsHtml(ent, attrs) {
       const adj = hit != null ? Math.round(hit * sizeAdj + ench.hit) : null;
       rows += `<div class="ps-stat-row">
         <span class="ps-stat-label">${_paEsc(r.action)} (${_paEsc(itemName)})</span>
-        <span class="ps-stat-val">${adj != null ? `HIT ${adj}` : '—'}${r.damageMax ? ` · DMG ${r.damageMax}${ench.damage ? ' ' + _signed(ench.damage) : ''}` : ''}${ench.hit || ench.damage ? ' ✨' : ''}</span></div>`;
+        <span class="ps-stat-val">${adj != null ? `HIT ${adj}` : '—'}${r.damageMax ? ` · DMG ${r.damageMax}${ench.damage ? ' ' + _signed(ench.damage) : ''}` : ''}${ench.hit || ench.damage || _weaponEnchantExtras(ench) ? ' ✨' : ''}${r.damageMax && _weaponEnchantExtras(ench) ? ' · ' + _paEsc(_weaponEnchantExtras(ench)) : ''}</span></div>`;
     });
   }
   return rows;

@@ -3327,7 +3327,8 @@ function renderHandHit(side, attrs) {
     </div>`;
   }).join('');
 
-  container.innerHTML = actionRows || '';
+  const extras = _weaponEnchantExtras(ench);
+  container.innerHTML = (actionRows || '') + (actionRows && extras ? `<div style="font-size:0.74rem;color:var(--gold2);padding:3px 0;">✨ ${_paEsc(ench.name)}: ${_paEsc(extras)}</div>` : '');
 }
 
 // ─── AVATAR ──────────────────────────────────────────────────────────────────
@@ -7318,6 +7319,10 @@ function _enchantElementDamage(elem, armorType, mult, gapHit) {
     return { cat: x.cat, raw: x.amt * mult, net: Math.max(0, x.amt * mult - dr) };
   });
   return { parts, total: parts.reduce((s, p) => s + p.net, 0) };
+}
+// "+4 burn, 40% stunned" for the sheet; '' when the weapon has neither.
+function _weaponEnchantExtras(b) {
+  return [...(b.elem || []).map(x => `+${x.amt} ${x.cat}`), ...(b.conds || []).map(c => `${c.pct}% ${c.key}`)].join(', ');
 }
 function _signed(n) { return (n > 0 ? '+' : '−') + Math.abs(n); }
 // Weapons that can be copied: carried ones (not claws and fists) that aren't enchanted already.
