@@ -47,13 +47,7 @@ function detectionStage(distFt, reachFt) {
 // Stealth score: the skill from attributes plus whatever gear and magic add.
 function stealthScore(attrs, bonus) {
   const a = attrs || {};
-  let base = null;
-  try {
-    let expr = STEALTH_FORMULA;
-    for (const [label, key] of HIT_ATTR_MAP) expr = expr.replace(new RegExp(label, 'gi'), String(a[key] || 0));
-    const v = Function('"use strict"; return (' + expr + ')')();
-    if (isFinite(v)) base = v;
-  } catch (e) { base = null; }
+  let base = _evalFormula(STEALTH_FORMULA, a); // arithmetic only (index.html)
   if (base === null) base = STEALTH_SKILL.stats.reduce((n, k) => n + (a[k] || 0), 0) * STEALTH_SKILL.mult;
   return Math.max(0, base + (bonus || 0));
 }

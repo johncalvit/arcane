@@ -1089,6 +1089,26 @@
   .btn:hover { background: var(--gold); color: var(--bg); }
   .btn.danger { border-color: var(--red); color: #e05555; }
   .btn.danger:hover { background: var(--red); color: #fff; }
+  .wed { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .wed-side { display: flex; flex-direction: column; gap: 6px; }
+  .wed-list { max-height: 65vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .wed-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text); padding: 6px 10px; cursor: pointer; font-family: var(--ui-font); font-size: 0.84rem; }
+  .wed-item small { display: block; color: var(--text-dim); font-size: 0.7rem; }
+  .wed-item.on { background: var(--bg3); border-left: 3px solid var(--gold); }
+  .wed-main { min-width: 0; }
+  .wed-in { width: 100%; box-sizing: border-box; background: var(--bg2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 5px 7px; font-family: var(--ui-font); font-size: 0.82rem; }
+  .wed-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .wed-grid label { display: block; font-size: 0.7rem; color: var(--text-dim); }
+  .wed-act { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 6px; }
+  .wed-row { display: grid; grid-template-columns: minmax(110px, 2fr) repeat(4, minmax(56px, 1fr)) auto; gap: 6px; align-items: end; }
+  .wed-row label { display: block; font-size: 0.68rem; color: var(--text-dim); }
+  .wed-more { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+  .wed-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  @media (max-width: 700px) {
+    .wed { grid-template-columns: minmax(0, 1fr); }
+    .wed-list { max-height: 200px; }
+    .wed-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   .loadout-table { width: 100%; border-collapse: collapse; }
   .loadout-table th { text-align: left; color: var(--text-dim); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 10px; border-bottom: 1px solid var(--border); }
   .loadout-table td { padding: 4px 10px; border-bottom: 1px solid var(--border); font-size: 0.8rem; }
@@ -1726,125 +1746,22 @@
     <!-- MELEE WEAPONS MANAGER -->
     <div id="panel-meleemgr" class="panel">
       <h2>Melee Weapons</h2>
-      <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:16px;font-style:italic;">
-        Define new melee weapon actions or edit/delete existing ones. A single weapon (e.g. Battleaxe) typically has
-        multiple rows here — one per action it can perform (Slash, Smash, Parry, Hook, etc.) — since each action has
-        its own reach, hit formula, and damage.
+      <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:12px;font-style:italic;">
+        One entry per weapon. Price, weight and type are set once; each action (Slash, Parry...) is a row inside it.
+        The quickest way to add a weapon is to open a similar one and press Copy weapon.
       </p>
-      <button class="btn" onclick="openMeleeWeaponForm(null)" style="margin-bottom:16px;">+ Add Weapon Action</button>
-      <div id="melee-form-anchor"></div>
-
-      <div id="melee-form" style="display:none;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:18px 20px;margin-bottom:20px;">
-        <h3 id="melee-form-title" style="margin-top:0;">New Weapon Action</h3>
-        <div class="grid-3">
-          <div class="field">
-            <label>Weapon Name</label>
-            <input type="text" id="mf-weapon" placeholder="e.g. Battleaxe">
-          </div>
-          <div class="field">
-            <label>Action</label>
-            <input type="text" id="mf-action" placeholder="e.g. Slash, Smash, Parry...">
-          </div>
-          <div class="field">
-            <label>Req. Technique</label>
-            <select id="mf-reqtech" title="Optional. When set, this action is offered only to a character who has chosen that technique (monsters never get it). Use it for actions a class technique grants, like the Monk's Iron Fist."></select>
-          </div>
-          <div class="field">
-            <label>Damage Type</label>
-            <select id="mf-damagetype" title="Optional. The kind of damage this action deals, which decides which armor protection applies. Blank = guess from the action name (Slash/Swing/Chop = slash, Stab/Thrust = stab, anything else = smash).">
-              <option value="">— From the action name —</option>
-              <option value="slash">Slash</option><option value="pierce">Stab</option><option value="crush">Smash</option>
-              <option value="burn">Burn</option><option value="shock">Shock</option><option value="freeze">Freeze</option><option value="corrode">Corrode</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Armor Gap ×</label>
-            <input type="text" id="mf-gapmult" placeholder="1" title="Multiplies the armor's gap chance (the to-hit roll that skips its protection) for this action. Stealth Kill uses 3. Blank or 1 = none.">
-          </div>
-          <div class="field">
-            <label>Stealth only</label>
-            <select id="mf-stealthonly" title="Offered only while the attacker is hiding or sneaking (shown dimmed otherwise)."><option value="">No</option><option value="1">Yes</option></select>
-          </div>
-          <div class="field">
-            <label>Material</label>
-            <input type="text" id="mf-material" placeholder="e.g. Steel; Iron; Bronze">
-          </div>
-          <div class="field">
-            <label>Min Reach (ft)</label>
-            <input type="text" id="mf-minreach" placeholder="0">
-          </div>
-          <div class="field">
-            <label>Reach (ft)</label>
-            <input type="text" id="mf-reach" placeholder="0">
-          </div>
-          <div class="field">
-            <label>Hit Formula</label>
-            <input type="text" id="mf-hitformula" placeholder="e.g. Physical Coordination + Manual Dexterity">
-          </div>
-          <div class="field">
-            <label>Min Power</label>
-            <input type="text" id="mf-minstr" placeholder="0">
-          </div>
-          <div class="field">
-            <label>Damage Max</label>
-            <input type="text" id="mf-damagemax" placeholder="0">
-          </div>
-          <div class="field">
-            <label>Max Power Modifier</label>
-            <input type="text" id="mf-maxpowermod" placeholder="0">
-          </div>
-          <div class="field">
-            <label>Weight (lbs)</label>
-            <input type="text" id="mf-wt" placeholder="0" title="Carry weight — shown in the Possessions weapon list, not used in combat math">
-          </div>
-          <div class="field">
-            <label>Price (pence)</label>
-            <input type="text" id="mf-price" placeholder="0" title="100 pence = 1 Crown. Shared across every action row for this weapon name — the Shop uses whichever row it finds first, same as Weight already does.">
-          </div>
-          <div class="field">
-            <label>Weapon Type</label>
-            <input type="text" id="mf-weapontype" list="weapon-type-list" placeholder="e.g. Axe, Hammer, Longsword" title="The family this weapon belongs to — the basis for techniques learned when leveling up. Per weapon: saving it gives every action row of this weapon (and its thrown version) the same type. Type your own, or pick a suggestion.">
-            <datalist id="weapon-type-list"></datalist>
-          </div>
-          <div class="field">
-            <label>Quintessence</label>
-            <input type="text" id="mf-quintessence" placeholder="0" title="How magical this item is — the stronger the enchantment, the higher the number. A creature with Quintessence can perceive an enchanted item as if it were a light source. 0 = mundane. Per weapon, same as Weight/Price.">
-          </div>
-          <div class="field">
-            <label>Drains Blood (max)</label>
-            <input type="text" id="mf-drainsblood" placeholder="0" title="Natural weapons only. Above 0, a wielder who is Holding someone gets a Drain Blood action: takes up to this much Blood from the held target (no roll, ignores armor) and heals its own Toughness by the same amount. 0 = none.">
-          </div>
-          <div class="field">
-            <label>Knockback (ft)</label>
-            <input type="text" id="mf-knockback" placeholder="0" title="How far a hit at full damage throws a 150 lb target straight back. Lighter targets fly further, heavier or armored ones less, Prone targets half as far; hitting a wall or another body does slam damage. 0 = none. Smashing weapons have sensible defaults.">
-          </div>
-          <div class="field">
-            <label>Webs (strength x)</label>
-            <input type="text" id="mf-webs" placeholder="0" title="Natural weapons only. Above 0, a hit wraps the target in webbing that holds it in place until it breaks free. The web's strength is the wielder's Power times this number (1 = its Power); the trapped one escapes with a Power save that is easier each round. Reach is how far it can be spun. 0 = none.">
-          </div>
-          <div class="field">
-            <label>Natural Weapon Slot</label>
-            <select id="mf-naturalslot">
-              <option value="">— Held weapon (not natural) —</option>
-              <option value="head">Head</option>
-              <option value="forelegs">Forelegs</option>
-              <option value="hindlegs">Hindlegs</option>
-              <option value="tail">Tail</option>
-              <option value="hands">Hands (humanoid)</option>
-              <option value="feet">Feet (humanoid)</option>
-            </select>
-          </div>
+      <datalist id="weapon-type-list"></datalist>
+      <div class="wed">
+        <div class="wed-side">
+          <input type="text" id="wed-search" class="wed-in" placeholder="Search name or type" oninput="buildMeleeWeaponsManagerTable()">
+          <select id="wed-filter" class="wed-in" onchange="buildMeleeWeaponsManagerTable()">
+            <option value="">All</option><option value="held">Held weapons</option><option value="natural">Natural weapons</option>
+          </select>
+          <button class="btn" onclick="wedNew()">+ New weapon</button>
+          <div id="meleemgr-list" class="wed-list"></div>
         </div>
-        <div style="display:flex;gap:10px;margin-top:10px;">
-          <button class="btn" onclick="saveMeleeWeapon()">Save Action</button>
-          <button class="btn danger" onclick="closeMeleeWeaponForm()">Cancel</button>
-        </div>
+        <div id="wed-editor" class="wed-main"></div>
       </div>
-
-      <table class="loadout-table">
-        <thead><tr><th>Weapon</th><th>Type</th><th>Action</th><th>Min Reach</th><th>Reach</th><th>Hit Formula</th><th>Material</th><th>Min Power</th><th>Dmg Max</th><th>Max Pwr Mod</th><th>Wt</th><th>Price</th><th>Quint.</th><th>Natural Slot</th><th>Req. Technique</th><th>Dmg Type</th><th></th></tr></thead>
-        <tbody id="meleemgr-list"></tbody>
-      </table>
     </div>
 
     <!-- RANGED WEAPONS MANAGER -->
@@ -3266,15 +3183,21 @@ const HIT_ATTR_MAP = [
   ['Taste',                 'Taste'],
 ];
 
-function calcHitValue(formula, attrs) {
-  if (!formula) return null;
-  let expr = formula;
-  for (const [label, key] of HIT_ATTR_MAP) {
-    expr = expr.replace(new RegExp(label, 'gi'), String(attrs[key] || 0));
-  }
+// A GM-typed formula ("(Physical Coordination + Logic) * .5") worked out against attrs. Formulas travel in config
+// files, so only arithmetic is ever run: anything left after the attribute names that isn't a number or an operator
+// means no value. Returns null when it can't be worked out.
+function _evalFormula(formula, attrs) {
+  let expr = String(formula || '');
+  for (const [label, key] of HIT_ATTR_MAP) expr = expr.replace(new RegExp(label, 'gi'), ' ' + (Number(attrs[key]) || 0) + ' ');
+  if (!/^[\d\s.+\-*\/()]+$/.test(expr)) return null;
   try {
-    return Math.round(Function('"use strict"; return (' + expr + ')')());
-  } catch(e) { return null; }
+    const v = Function('"use strict"; return (' + expr + ')')();
+    return Number.isFinite(v) ? v : null;
+  } catch (e) { return null; }
+}
+function calcHitValue(formula, attrs) {
+  const v = formula ? _evalFormula(formula, attrs) : null;
+  return v === null ? null : Math.round(v);
 }
 
 // Returns unique hit values across all actions for the weapon, using current attrs.
@@ -5929,166 +5852,260 @@ const DEFAULT_MELEE_WEAPONS = [
   { weapon:"Spinnerets",  action:"Web",   naturalSlot:"tail",     minReach:0, reach:20,  hitFormula:"Physical Coordination",   material:"Silk", minStr:0, damageMax:0, maxPowerMod:0, webs:1 },
 ].map(r => ({ ...r, price: DEFAULT_MELEE_WEAPON_PRICES[r.weapon] || 0, weaponType: _defaultWeaponType(r.weapon, r.naturalSlot) }));
 let MELEE_WEAPONS = [...DEFAULT_MELEE_WEAPONS];
-let editingMeleeIndex = null;
+// ── Melee weapon editor: one entry per weapon ───────────────────────────────
+// The saved data is still one MELEE_WEAPONS row per action; the editor gathers a weapon's rows into a draft and
+// writes them back on Save. Fields that are the same for the whole weapon are edited once.
+const _WED_SHARED = ['weaponType', 'price', 'wt', 'quintessence', 'naturalSlot'];
+const _WED_NUM = ['minReach', 'reach', 'damageMax', 'maxPowerMod', 'minStr', 'gapMult', 'knockback', 'webs', 'drainsBlood'];
+let _wed = null; // { orig: saved name or null, copyOf, name, shared:{}, actions:[row], open: index, dirty }
 
-// Moves the #melee-form element inline next to the row being edited, or back
-// to its anchor above the table when adding new (or when closed).
-function positionMeleeWeaponForm(index) {
-  const form = document.getElementById('melee-form');
-  const oldRow = document.getElementById('melee-form-row');
-  if (oldRow) oldRow.remove();
-
-  if (index !== null) {
-    const tbody = document.getElementById('meleemgr-list');
-    const targetRow = tbody.rows[index];
-    const row = document.createElement('tr');
-    row.id = 'melee-form-row';
-    const cell = document.createElement('td');
-    cell.colSpan = 10;
-    row.appendChild(cell);
-    if (targetRow) targetRow.after(row); else tbody.appendChild(row);
-    cell.appendChild(form);
-  } else {
-    document.getElementById('melee-form-anchor').appendChild(form);
-  }
+function _wedGroups() {
+  const m = new Map();
+  for (const r of MELEE_WEAPONS) { if (!m.has(r.weapon)) m.set(r.weapon, []); m.get(r.weapon).push(r); }
+  return m;
 }
 
-// Shared by Add/Edit (openMeleeWeaponForm) and Copy (copyMeleeWeapon) — both
-// just fill the same fields from a row (or blanks); the only difference is
-// whether editingMeleeIndex ends up set, which decides if Save overwrites
-// that row or pushes a new one.
-function _fillMeleeForm(row) {
-  document.getElementById('mf-weapon').value      = row ? row.weapon : '';
-  document.getElementById('mf-action').value      = row ? row.action : '';
-  document.getElementById('mf-material').value    = row ? row.material : '';
-  document.getElementById('mf-minreach').value    = row ? row.minReach : 0;
-  document.getElementById('mf-reach').value       = row ? row.reach : 0;
-  document.getElementById('mf-hitformula').value  = row ? row.hitFormula : '';
-  document.getElementById('mf-minstr').value      = row ? row.minStr : 0;
-  document.getElementById('mf-damagemax').value   = row ? row.damageMax : 0;
-  document.getElementById('mf-maxpowermod').value = row ? row.maxPowerMod : 0;
-  document.getElementById('mf-wt').value          = row ? (row.wt || 0) : 0;
-  document.getElementById('mf-price').value       = row ? (row.price || 0) : 0;
-  document.getElementById('mf-quintessence').value = row ? (row.quintessence || 0) : 0;
-  document.getElementById('mf-drainsblood').value = row ? (row.drainsBlood || 0) : 0;
-  document.getElementById('mf-knockback').value = row ? _knockbackFor(row) : 0;
-  document.getElementById('mf-webs').value = row ? (row.webs || 0) : 0;
-  document.getElementById('mf-naturalslot').value = row ? (row.naturalSlot || '') : '';
-  document.getElementById('mf-weapontype').value  = row ? (row.weaponType || '') : '';
-  const rtSel = document.getElementById('mf-reqtech');
-  rtSel.innerHTML = '<option value="">— None —</option>' + TECHNIQUES.map(t => `<option value="${_escWeaponType(t.id)}">${_escWeaponType(t.name)}</option>`).join('');
-  if (row && row.reqTechnique && !TECHNIQUES.some(t => t.id === row.reqTechnique)) rtSel.insertAdjacentHTML('beforeend', `<option value="${_escWeaponType(row.reqTechnique)}">${_escWeaponType(row.reqTechnique)} (missing)</option>`);
-  rtSel.value = row ? (row.reqTechnique || '') : '';
-  document.getElementById('mf-damagetype').value = row ? (row.damageType || '') : '';
-  document.getElementById('mf-gapmult').value = row && row.gapMult > 1 ? row.gapMult : '';
-  document.getElementById('mf-stealthonly').value = row && row.stealthOnly ? '1' : '';
+// "(A + B) * k" <-> { a, b, k }. null when a formula is some other shape (it is then edited as text).
+function _wedParseFormula(f) {
+  const s = String(f || '').trim();
+  if (!s) return { a: '', b: '', k: 1 };
+  const attr = t => (HIT_ATTR_MAP.find(([l]) => l.toLowerCase() === String(t).trim().toLowerCase()) || [])[0];
+  let body = s, k = 1;
+  const m = s.match(/^(.*?)\s*\*\s*(\d*\.?\d+)$/);
+  if (m) { body = m[1].trim(); k = parseFloat(m[2]); }
+  const paren = body.match(/^\((.*)\)$/);
+  if (paren) body = paren[1];
+  const parts = body.split('+');
+  if (parts.length > 2 || (parts.length === 2 && m && !paren)) return null; // "A + B * 2" only doubles B
+  const a = attr(parts[0]), b = parts.length === 2 ? attr(parts[1]) : '';
+  if (!a || (parts.length === 2 && !b)) return null;
+  return { a, b, k };
+}
+function _wedComposeFormula({ a, b, k }) {
+  if (!a) return '';
+  const sum = b ? `${a} + ${b}` : a;
+  if (!(k > 0) || k === 1) return sum;
+  return (b ? `(${sum})` : sum) + ' * ' + k;
+}
+
+function _wedDraft(rows, orig) {
+  const first = rows[0] || {};
+  const shared = {};
+  for (const key of _WED_SHARED) shared[key] = rows.map(r => r[key]).find(v => v !== undefined && v !== '') ?? '';
+  return {
+    orig, copyOf: null, name: orig || first.weapon || '', shared, open: -1, dirty: false,
+    actions: rows.map(r => ({ ...r, knockback: _knockbackFor(r) })),
+  };
+}
+function _wedLeaveOk() { return !_wed || !_wed.dirty || confirm('Discard the changes to this weapon?'); }
+function wedOpen(name) {
+  if (!_wedLeaveOk()) return;
+  _wed = _wedDraft(_wedGroups().get(name) || [], name);
+  buildMeleeWeaponsManagerTable();
+}
+function wedNew() {
+  if (!_wedLeaveOk()) return;
+  _wed = _wedDraft([], null);
+  _wed.actions = [_wedBlankAction()];
+  _wed.open = 0;
+  buildMeleeWeaponsManagerTable();
+}
+function wedCopy() {
+  if (!_wed || !_wed.orig || !_wedLeaveOk()) return;
+  const from = _wed.orig;
+  _wed = _wedDraft((_wedGroups().get(from) || []).map(r => ({ ...r })), from);
+  Object.assign(_wed, { orig: null, copyOf: from, name: from + ' (copy)', dirty: true });
+  // _knockbackFor reads defaults off the saved rows, so take it from them.
+  (_wedGroups().get(from) || []).forEach((r, i) => { _wed.actions[i].knockback = _knockbackFor(r); });
+  buildMeleeWeaponsManagerTable();
+  document.getElementById('wed-name')?.select();
+}
+function wedCancel() { if (!_wedLeaveOk()) return; _wed = null; buildMeleeWeaponsManagerTable(); }
+
+function _wedBlankAction() {
+  const like = _wed?.actions[0] || {};
+  return { action: '', minReach: like.minReach ?? 0, reach: like.reach ?? 0, hitFormula: like.hitFormula || 'Physical Coordination + Manual Dexterity',
+    material: like.material || '', minStr: like.minStr ?? 0, damageMax: 0, maxPowerMod: 0, knockback: 0 };
+}
+function wedAddAction() { _wed.actions.push(_wedBlankAction()); _wed.open = _wed.actions.length - 1; _wed.dirty = true; _wedRender(); }
+function wedRemoveAction(i) {
+  if (_wed.actions.length === 1) { alert('A weapon needs at least one action. Use Delete weapon instead.'); return; }
+  _wed.actions.splice(i, 1); _wed.open = -1; _wed.dirty = true; _wedRender();
+}
+function wedToggle(i) { _wed.open = _wed.open === i ? -1 : i; _wedRender(); }
+
+function wedSet(key, v) { if (key === 'name') _wed.name = v; else _wed.shared[key] = v; _wed.dirty = true; }
+function wedSetAction(i, key, v) { _wed.actions[i][key] = v; _wed.dirty = true; }
+function wedSetFormula(i) {
+  const val = id => document.getElementById(id + i).value;
+  wedSetAction(i, 'hitFormula', _wedComposeFormula({ a: val('wed-fa-'), b: val('wed-fb-'), k: parseFloat(val('wed-fk-')) || 1 }));
+  document.getElementById('wed-ftext-' + i).textContent = _wed.actions[i].hitFormula || 'no hit roll';
+}
+
+function _wedRender() {
+  const box = document.getElementById('wed-editor');
+  if (!box) return;
+  if (!_wed) { box.innerHTML = '<p style="color:var(--text-dim);font-size:0.85rem;">Pick a weapon on the left, or add a new one.</p>'; return; }
+  const e = _escWeaponType;
+  const input = (label, value, onin, extra = '') => `<label>${label}<input type="text" class="wed-in" value="${e(value ?? '')}" oninput="${onin}" ${extra}></label>`;
+  const options = (list, sel) => list.map(([v, l]) => `<option value="${e(v)}"${v === sel ? ' selected' : ''}>${e(l)}</option>`).join('');
+  const sh = _wed.shared;
+  const actions = _wed.actions.map((a, i) => {
+    const field = (label, key, extra) => input(label, a[key], `wedSetAction(${i},'${key}',this.value)`, extra);
+    const row = `<div class="wed-row">
+      ${field('Action', 'action', 'placeholder="Slash, Stab, Parry..."')}${field('Min reach', 'minReach')}${field('Reach (ft)', 'reach')}${field('Max damage', 'damageMax')}${field('Power mod', 'maxPowerMod')}
+      <span style="white-space:nowrap;"><button class="btn" style="padding:4px 8px;font-size:0.75rem;" onclick="wedToggle(${i})">${_wed.open === i ? 'Less ▲' : 'More ▼'}</button>
+      <button class="remove-btn" title="Remove this action" onclick="wedRemoveAction(${i})">✕</button></span></div>`;
+    if (_wed.open !== i) return `<div class="wed-act">${row}</div>`;
+    const f = _wedParseFormula(a.hitFormula);
+    const attrs = [['', '— none —'], ...HIT_ATTR_MAP.map(([l]) => [l, l])];
+    const formula = f
+      ? `<div class="wed-grid">
+          <label>Hit uses<select class="wed-in" id="wed-fa-${i}" onchange="wedSetFormula(${i})">${options(attrs, f.a)}</select></label>
+          <label>plus<select class="wed-in" id="wed-fb-${i}" onchange="wedSetFormula(${i})">${options(attrs, f.b)}</select></label>
+          <label>× factor<input type="text" class="wed-in" id="wed-fk-${i}" value="${f.k}" oninput="wedSetFormula(${i})"></label>
+        </div>
+        <div style="font-size:0.7rem;color:var(--text-dim);margin:3px 0 8px;">Formula: <span id="wed-ftext-${i}">${e(a.hitFormula || 'no hit roll')}</span></div>`
+      : `<div class="wed-grid" style="margin-bottom:8px;">${field('Hit formula (attribute names, numbers, + - * / and brackets)', 'hitFormula')}</div>`;
+    const techs = [['', '— none —'], ...TECHNIQUES.map(t => [t.id, t.name])];
+    if (a.reqTechnique && !TECHNIQUES.some(t => t.id === a.reqTechnique)) techs.push([a.reqTechnique, a.reqTechnique + ' (missing)']);
+    const types = [['', 'From the action name'], ['slash', 'Slash'], ['pierce', 'Stab'], ['crush', 'Smash'], ['burn', 'Burn'], ['shock', 'Shock'], ['freeze', 'Freeze'], ['corrode', 'Corrode']];
+    const select = (label, key, list) => `<label>${label}<select class="wed-in" onchange="wedSetAction(${i},'${key}',this.value)">${options(list, String(a[key] || ''))}</select></label>`;
+    const advancedSet = a.reqTechnique || a.gapMult > 1 || a.stealthOnly || a.knockback > 0 || a.webs > 0 || a.drainsBlood > 0;
+    return `<div class="wed-act">${row}<div class="wed-more">${formula}
+      <div class="wed-grid">${select('Damage type', 'damageType', types)}${field('Material', 'material')}${field('Minimum Power', 'minStr')}</div>
+      <details style="margin-top:8px;"${advancedSet ? ' open' : ''}><summary style="cursor:pointer;font-size:0.76rem;color:var(--text-dim);">Advanced</summary>
+        <div class="wed-grid" style="margin-top:6px;">
+          ${field('Armor gap ×', 'gapMult', 'title="Multiplies the armor\'s gap chance for this action. Blank or 1 = none."')}
+          ${field('Knockback (ft)', 'knockback', 'title="How far a hit at full damage throws a 150 lb target."')}
+          ${field('Webs (strength ×)', 'webs', 'title="Natural weapons: a hit wraps the target in webbing."')}
+          ${field('Drains Blood (max)', 'drainsBlood', 'title="Natural weapons: gives a Drain Blood action against a held target."')}
+          ${select('Required technique', 'reqTechnique', techs)}
+          <label>Stealth only<select class="wed-in" onchange="wedSetAction(${i},'stealthOnly',this.value==='1')">${options([['', 'No'], ['1', 'Yes']], a.stealthOnly ? '1' : '')}</select></label>
+        </div></details></div></div>`;
+  }).join('');
+  const slots = [['', 'Held weapon (not natural)'], ['head', 'Head'], ['forelegs', 'Forelegs'], ['hindlegs', 'Hindlegs'], ['tail', 'Tail'], ['hands', 'Hands (humanoid)'], ['feet', 'Feet (humanoid)']];
+  const ench = _wed.actions.find(a => a.enchant)?.enchant;
+  const note = _wed.copyOf ? `A copy of ${e(_wed.copyOf)} — rename it and save.` : '';
+  box.innerHTML = `
+    <h3 style="margin:0 0 8px;">${e(_wed.orig || 'New weapon')}${ench ? ` <span style="font-size:0.75rem;color:var(--gold2);">✨ ${e(ench)}</span>` : ''}</h3>
+    ${note ? `<p style="font-size:0.76rem;color:var(--gold2);margin:0 0 8px;">${note}</p>` : ''}
+    <div class="wed-grid">
+      <label>Name<input type="text" class="wed-in" id="wed-name" value="${e(_wed.name)}" oninput="wedSet('name',this.value)" placeholder="e.g. Battleaxe"></label>
+      ${input('Weapon type', sh.weaponType, "wedSet('weaponType',this.value)", 'list="weapon-type-list" title="The family used by level-up techniques"')}
+      ${input('Price (pence)', sh.price, "wedSet('price',this.value)", 'title="100 pence = 1 Crown"')}
+      ${input('Weight (lbs)', sh.wt, "wedSet('wt',this.value)")}
+      ${input('Quintessence', sh.quintessence, "wedSet('quintessence',this.value)", 'title="How magical the item is. 0 = mundane."')}
+      <label>Natural weapon slot<select class="wed-in" onchange="wedSet('naturalSlot',this.value)">${options(slots, sh.naturalSlot || '')}</select></label>
+    </div>
+    <h4 style="margin:14px 0 6px;">Actions</h4>
+    ${actions}
+    <button class="btn" onclick="wedAddAction()">+ Add action</button>
+    <div class="wed-buttons">
+      <button class="btn" onclick="wedSave()">Save weapon</button>
+      <button class="btn" onclick="wedCancel()">Cancel</button>
+      ${_wed.orig ? '<button class="btn" onclick="wedCopy()">Copy weapon</button><button class="btn danger" style="margin-left:auto;" onclick="wedDelete()">Delete weapon</button>' : ''}
+    </div>`;
   _refreshWeaponTypeList();
 }
 
-function openMeleeWeaponForm(index) {
-  editingMeleeIndex = index;
-  positionMeleeWeaponForm(index);
-  const row = index !== null ? MELEE_WEAPONS[index] : null;
-  document.getElementById('melee-form-title').textContent = row ? 'Edit Weapon Action' : 'New Weapon Action';
-  _fillMeleeForm(row);
-  document.getElementById('melee-form').style.display = 'block';
-}
-
-// Duplicate a row into the form as a brand-new entry (editingMeleeIndex stays
-// null, so Save pushes rather than overwrites) — for the common case of a
-// weapon needing a near-identical second action (Slash + Smash on the same
-// axe) or a reskinned copy of an existing one, without retyping every field.
-function copyMeleeWeapon(index) {
-  const src = MELEE_WEAPONS[index];
-  if (!src) return;
-  editingMeleeIndex = null;
-  positionMeleeWeaponForm(index);
-  document.getElementById('melee-form-title').textContent = 'Copy Weapon Action';
-  _fillMeleeForm(src);
-  document.getElementById('melee-form').style.display = 'block';
-  document.getElementById('mf-weapon').focus();
-}
-
-function closeMeleeWeaponForm() {
-  editingMeleeIndex = null;
-  document.getElementById('melee-form').style.display = 'none';
-  positionMeleeWeaponForm(null);
-}
-
-function saveMeleeWeapon() {
-  const weapon = document.getElementById('mf-weapon').value.trim();
-  const action = document.getElementById('mf-action').value.trim();
-  if (!weapon || !action) { alert('Weapon name and action are required.'); return; }
-  const row = {
-    weapon, action,
-    minReach: parseFloat(document.getElementById('mf-minreach').value) || 0,
-    reach: parseFloat(document.getElementById('mf-reach').value) || 0,
-    hitFormula: document.getElementById('mf-hitformula').value.trim(),
-    material: document.getElementById('mf-material').value.trim(),
-    minStr: parseFloat(document.getElementById('mf-minstr').value) || 0,
-    damageMax: parseFloat(document.getElementById('mf-damagemax').value) || 0,
-    maxPowerMod: parseFloat(document.getElementById('mf-maxpowermod').value) || 0,
-    wt: parseFloat(document.getElementById('mf-wt').value) || 0,
-    price: parseInt(document.getElementById('mf-price').value, 10) || 0,
-    quintessence: parseFloat(document.getElementById('mf-quintessence').value) || 0,
-    naturalSlot: document.getElementById('mf-naturalslot').value || '',
-    weaponType: document.getElementById('mf-weapontype').value.trim(),
-  };
-  const drainsBlood = parseFloat(document.getElementById('mf-drainsblood').value) || 0;
-  if (drainsBlood > 0) row.drainsBlood = Math.round(drainsBlood);
-  row.knockback = Math.max(0, parseFloat(document.getElementById('mf-knockback').value) || 0); // explicit, so a GM can set 0 to turn the default off
-  const webs = parseFloat(document.getElementById('mf-webs').value) || 0;
-  if (webs > 0) row.webs = webs;
-  const reqTech = document.getElementById('mf-reqtech').value; if (reqTech) row.reqTechnique = reqTech;
-  const dmgType = document.getElementById('mf-damagetype').value; if (dmgType) row.damageType = dmgType;
-  const gapMultV = parseFloat(document.getElementById('mf-gapmult').value) || 0; if (gapMultV > 1) row.gapMult = gapMultV;
-  if (document.getElementById('mf-stealthonly').value === '1') row.stealthOnly = true;
-  _keepWeaponEnchant(row, MELEE_WEAPONS[editingMeleeIndex]);
-  if (editingMeleeIndex !== null) {
-    MELEE_WEAPONS[editingMeleeIndex] = row;
-  } else {
-    MELEE_WEAPONS.push(row);
+// Returns '' when saved, otherwise why not. Rows keep any field the editor doesn't show (an enchantment, say).
+function _wedCommit(draft) {
+  const name = String(draft.name || '').trim();
+  const renamed = draft.orig && name !== draft.orig;
+  if (!name) return 'Give the weapon a name.';
+  if (/[<>"]|\(thrown\)\s*$/i.test(name)) return 'The name can\'t contain < > " or end in (Thrown).';
+  if (!draft.orig || renamed) {
+    const taken = [...MELEE_WEAPONS, ...RANGED_WEAPONS].some(r => normalizeWeaponName(r.weapon).toLowerCase() === name.toLowerCase()
+      && normalizeWeaponName(r.weapon) !== draft.orig);
+    if (taken) return 'There is already a weapon with that name.';
   }
-  _propagateWeaponType(row.weapon, row.weaponType); // one type per weapon, all its rows
+  const seen = new Set();
+  const rows = [];
+  for (const a of draft.actions) {
+    const action = String(a.action || '').trim();
+    if (!action) return 'Every action needs a name.';
+    if (seen.has(action.toLowerCase())) return `There are two actions called ${action}.`;
+    seen.add(action.toLowerCase());
+    const row = { ...a, weapon: name, action };
+    for (const key of _WED_NUM) row[key] = parseFloat(row[key]) || 0;
+    row.hitFormula = String(row.hitFormula || '').trim();
+    if (row.hitFormula && calcHitValue(row.hitFormula, {}) === null) return `${action}: the hit formula "${row.hitFormula}" can't be worked out.`;
+    row.material = String(row.material || '').trim();
+    row.knockback = Math.max(0, row.knockback);
+    if (!(row.gapMult > 1)) delete row.gapMult;
+    if (!(row.webs > 0)) delete row.webs;
+    if (row.drainsBlood > 0) row.drainsBlood = Math.round(row.drainsBlood); else delete row.drainsBlood;
+    if (!row.reqTechnique) delete row.reqTechnique;
+    if (!row.damageType) delete row.damageType;
+    if (!row.stealthOnly) delete row.stealthOnly;
+    const sh = draft.shared;
+    row.price = parseInt(sh.price, 10) || 0;
+    row.wt = parseFloat(sh.wt) || 0;
+    row.quintessence = parseFloat(sh.quintessence) || 0;
+    row.naturalSlot = sh.naturalSlot || '';
+    row.weaponType = String(sh.weaponType || '').trim() || (row.naturalSlot ? 'Natural' : '');
+    rows.push(row);
+  }
+  // The weapon's thrown version lives on the ranged list: a rename takes it along, a copy copies it.
+  const thrown = n => RANGED_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === n);
+  const renamedRow = r => ({ ...r, weapon: name + (/\(Thrown\)\s*$/i.test(r.weapon) ? ' (Thrown)' : '') });
+  if (renamed) thrown(draft.orig).forEach(r => Object.assign(r, renamedRow(r)));
+  if (draft.copyOf) RANGED_WEAPONS.push(...thrown(draft.copyOf).map(renamedRow));
+  const at = draft.orig ? MELEE_WEAPONS.findIndex(r => r.weapon === draft.orig) : -1;
+  const rest = MELEE_WEAPONS.filter(r => r.weapon !== draft.orig);
+  rest.splice(at < 0 ? rest.length : at, 0, ...rows);
+  MELEE_WEAPONS.splice(0, MELEE_WEAPONS.length, ...rest);
+  _propagateWeaponType(name, rows[0].weaponType);
+  return '';
+}
+
+function _wedAfterChange() {
   writeConfigToDisk();
-  closeMeleeWeaponForm();
   buildMeleeWeaponsManagerTable();
-  // Loadout's weapon-select is a snapshot (_weaponLoadoutCatalog), not a live
-  // read of MELEE_WEAPONS — without this, a newly added/edited weapon stayed
-  // invisible there until the next full page load.
+  // Loadout's weapon list is a snapshot, not a live read of MELEE_WEAPONS.
   if (document.getElementById('weapon-select')) buildLoadoutSelects();
   recalc();
 }
-
-function deleteMeleeWeapon(index) {
-  const row = MELEE_WEAPONS[index];
-  if (!confirm(`Delete "${row.weapon} — ${row.action}"?`)) return;
-  closeMeleeWeaponForm();
-  MELEE_WEAPONS.splice(index, 1);
-  writeConfigToDisk();
-  buildMeleeWeaponsManagerTable();
-  if (document.getElementById('weapon-select')) buildLoadoutSelects();
-  recalc();
+function wedSave() {
+  const renamed = _wed.orig && _wed.name.trim() !== _wed.orig;
+  if (renamed && _wed.orig === BARE_HANDED) { alert(`${BARE_HANDED} is used by name for unarmed combat and can't be renamed.`); return; }
+  if (renamed && !confirm(`Rename "${_wed.orig}" to "${_wed.name.trim()}"?\n\nCharacters and creatures already carrying it keep the old name and will need to pick it up again.`)) return;
+  const err = _wedCommit(_wed);
+  if (err) { alert(err); return; }
+  const name = _wed.name.trim();
+  _wed = _wedDraft(_wedGroups().get(name) || [], name);
+  _wedAfterChange();
+  showToast(name + ' saved.', 'info');
+}
+function wedDelete() {
+  const name = _wed.orig;
+  if (!confirm(`Delete "${name}" and all its actions?${RANGED_WEAPONS.some(r => normalizeWeaponName(r.weapon) === name) ? '\n\nIts thrown version stays on the Ranged Weapons screen.' : ''}`)) return;
+  MELEE_WEAPONS.splice(0, MELEE_WEAPONS.length, ...MELEE_WEAPONS.filter(r => r.weapon !== name));
+  _wed = null;
+  _wedAfterChange();
 }
 
 function buildMeleeWeaponsManagerTable() {
-  const tbody = document.getElementById('meleemgr-list');
-  if (!tbody) return;
-  // Move the form out of the table before wiping it, so an open edit form
-  // (inserted inline next to its row) doesn't get destroyed by innerHTML reset.
-  if (document.getElementById('melee-form-row')) closeMeleeWeaponForm();
-  tbody.innerHTML = '';
-  _alphaSort(MELEE_WEAPONS, 'weapon').forEach((row, i) => {
-    const tr = document.createElement('tr');
-    const slotLabel = row.naturalSlot
-      ? `<span style="font-size:0.68rem;color:var(--gold2);border:1px solid var(--gold);border-radius:3px;padding:1px 5px;">${row.naturalSlot[0].toUpperCase()}${row.naturalSlot.slice(1)}</span>`
-      : '—';
-    tr.innerHTML = `<td>${row.weapon}</td><td>${row.weaponType ? _escWeaponType(row.weaponType) : '—'}</td><td>${row.action}</td><td>${row.minReach}</td><td>${row.reach}</td><td>${row.hitFormula}</td><td>${row.material}</td><td>${row.minStr}</td><td>${row.damageMax}</td><td>${row.maxPowerMod}</td><td>${row.wt || 0}</td><td>${formatMoney(row.price)}</td><td>${row.quintessence || 0}</td><td>${slotLabel}</td><td>${row.reqTechnique ? _escWeaponType((TECHNIQUES.find(t => t.id === row.reqTechnique) || {}).name || row.reqTechnique) : '—'}</td><td>${row.damageType ? ({ pierce: 'Stab', crush: 'Smash' }[row.damageType] || row.damageType[0].toUpperCase() + row.damageType.slice(1)) : '—'}</td>
-      <td><button class="btn" style="padding:4px 10px;font-size:0.78rem;" onclick="openMeleeWeaponForm(${i})">Edit</button>
-      <button class="btn" style="padding:4px 10px;font-size:0.78rem;" onclick="copyMeleeWeapon(${i})" title="Duplicate this row into a new entry">Copy</button>
-      <button class="remove-btn" onclick="deleteMeleeWeapon(${i})">✕</button></td>`;
-    tbody.appendChild(tr);
-  });
+  const list = document.getElementById('meleemgr-list');
+  if (!list) return;
+  _alphaSort(MELEE_WEAPONS, 'weapon'); // stable: a weapon's actions keep their order
+  const q = (document.getElementById('wed-search')?.value || '').trim().toLowerCase();
+  const filter = document.getElementById('wed-filter')?.value || '';
+  list.innerHTML = '';
+  for (const [name, rows] of _wedGroups()) {
+    const type = rows[0].weaponType || '';
+    if (q && !(name + ' ' + type).toLowerCase().includes(q)) continue;
+    if (filter && (filter === 'natural') !== rows.some(r => r.naturalSlot)) continue;
+    const btn = document.createElement('button');
+    btn.className = 'wed-item' + (_wed && _wed.orig === name ? ' on' : '');
+    btn.innerHTML = `${_escWeaponType(name)}<small>${_escWeaponType(type || 'No type')} · ${rows.length} action${rows.length === 1 ? '' : 's'} · ${formatMoney(rows[0].price)}</small>`;
+    btn.onclick = () => wedOpen(name);
+    list.appendChild(btn);
+  }
+  // A config reload can take away the weapon being edited.
+  if (_wed && _wed.orig && !_wedGroups().has(_wed.orig)) _wed = null;
+  _wedRender();
 }
 
 // ─── RANGED WEAPONS MANAGER ─────────────────────────────────────────────────
@@ -9207,7 +9224,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261209c';
+const VERSION = 'v0.1.20261209d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not

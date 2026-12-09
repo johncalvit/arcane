@@ -1855,6 +1855,57 @@ test('Map', "the 'map not calibrated' warning waits until the map's saved scale 
   }
 });
 
+test('Weapon editor', 'only arithmetic is run from a hit formula', async T => {
+  window.zzRan = 0;
+  T.eq(calcHitValue('(Physical Coordination + Manual Dexterity)*.5', { PhysCoord: 20, ManualDex: 10 }), 15);
+  T.eq(calcHitValue('zzRan=1', {}), null);
+  T.eq(calcHitValue('window.zzRan=1, 5', {}), null);
+  T.eq(window.zzRan, 0, 'nothing ran');
+  delete window.zzRan;
+});
+
+test('Weapon editor', 'every built-in weapon saves back unchanged, and formulas survive the pickers', async T => {
+  const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice();
+  try {
+    replaceArrayContents(MELEE_WEAPONS, DEFAULT_MELEE_WEAPONS.map(r => ({ ...r })));
+    const val = r => JSON.stringify([r.weapon, r.action, r.reach, r.minReach, r.hitFormula, r.material, r.minStr, r.damageMax, r.maxPowerMod, r.price, r.weaponType, r.naturalSlot || '', r.reqTechnique || '', r.damageType || '', r.gapMult || 0, !!r.stealthOnly, r.webs || 0, r.drainsBlood || 0, _knockbackFor(r)]);
+    const before = MELEE_WEAPONS.map(val).sort();
+    for (const [name, rows] of [..._wedGroups()]) T.eq(_wedCommit(_wedDraft(rows, name)), '', name);
+    T.eq(MELEE_WEAPONS.map(val).sort(), before);
+    const stats = { PhysCoord: 30, ManualDex: 17, Power: 13, DayVision: 11, Logic: 7 };
+    for (const r of MELEE_WEAPONS) {
+      if (!r.hitFormula) continue;
+      const f = _wedParseFormula(r.hitFormula);
+      T.ok(f, 'pickers read ' + r.hitFormula);
+      T.eq(calcHitValue(_wedComposeFormula(f), stats), calcHitValue(r.hitFormula, stats), r.hitFormula);
+    }
+    T.eq(_wedParseFormula('Power + Logic * 2'), null, 'an unusual shape stays as text');
+  } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); }
+});
+
+test('Weapon editor', 'copying and renaming take every action and the thrown version along', async T => {
+  const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice();
+  try {
+    replaceArrayContents(MELEE_WEAPONS, [{ weapon: 'Zz Pick', action: 'Stab', price: 100, enchant: 'Zz E' }, { weapon: 'Zz Pick', action: 'Parry', price: 100 }]);
+    replaceArrayContents(RANGED_WEAPONS, [{ weapon: 'Zz Pick (Thrown)', action: 'Throw (Stab)' }]);
+    const copy = _wedDraft(_wedGroups().get('Zz Pick').map(r => ({ ...r })), null);
+    Object.assign(copy, { copyOf: 'Zz Pick', name: 'Zz Spike' });
+    copy.shared.price = '250';
+    T.eq(_wedCommit(copy), '');
+    T.eq(_wedGroups().get('Zz Spike').map(r => [r.action, r.price]), [['Stab', 250], ['Parry', 250]]);
+    T.eq(RANGED_WEAPONS.map(r => r.weapon), ['Zz Pick (Thrown)', 'Zz Spike (Thrown)']);
+
+    const edit = _wedDraft(_wedGroups().get('Zz Pick'), 'Zz Pick');
+    edit.name = 'Zz Spike'; T.ok(_wedCommit(edit), 'a taken name is refused');
+    edit.name = 'Zz Adze'; T.eq(_wedCommit(edit), '');
+    T.ok(!_wedGroups().has('Zz Pick'), 'no row left under the old name');
+    T.eq(_wedGroups().get('Zz Adze')[0].enchant, 'Zz E', 'the enchantment is kept');
+    T.eq(RANGED_WEAPONS[0].weapon, 'Zz Adze (Thrown)');
+    edit.orig = 'Zz Adze'; edit.actions[1].action = 'stab';
+    T.ok(_wedCommit(edit), 'two actions with one name are refused');
+  } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); }
+});
+
 test('Diary', 'entries save with player and date, newest first, and only the owner or GM can change them', async T => {
   const sent = [];
   const savedCamp = currentCampaignId, savedUser = currentUser;
