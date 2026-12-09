@@ -1766,6 +1766,45 @@ test('Enchanted items', "a weapon's Hit and Damage enchantment applies to that w
   } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); replaceArrayContents(ENCHANTMENTS, ench); }
 });
 
+test('Enchanted items', "a weapon's elemental damage is cut by armor's resistance to that element, even if the blade is stopped, and conditions roll by chance", async T => {
+  const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice(), ench = ENCHANTMENTS.slice();
+  try {
+    const fx = _parseEnchantEffects('Fire +4, Slowed +30%, Frost +2');
+    T.eq(fx.elem, [{ cat: 'burn', amt: 4 }, { cat: 'freeze', amt: 2 }], 'fire and frost are burn and freeze');
+    T.eq(fx.conds, [{ key: 'slowed', pct: 30 }]);
+    T.eq(fx.bad, []);
+    T.eq(_parseEnchantEffects('Burn +25%').bad.length, 1, 'extra damage is a plain number');
+    T.eq(_parseEnchantEffects('Slowed +3').bad.length, 1, 'a condition chance needs a %');
+    T.eq(_parseEnchantEffects('Slowed +150%').bad.length, 1, 'chance is at most 100%');
+
+    T.stub('getArmorDR', (t, cat) => cat === 'burn' ? 1 : 20);
+    T.eq(_enchantElementDamage([{ cat: 'burn', amt: 4 }], 'Plate', 1, false).total, 3, 'armor takes off its resistance to that element');
+    T.eq(_enchantElementDamage([{ cat: 'burn', amt: 4 }], 'Plate', 2, false).total, 7, 'doubled on a head hit, then armor');
+    T.eq(_enchantElementDamage([{ cat: 'burn', amt: 4 }], 'Plate', 1, true).total, 4, 'a gap lets it through whole');
+    T.eq(_enchantElementDamage([{ cat: 'shock', amt: 4 }], 'Plate', 1, false).total, 0, 'resisted entirely');
+
+    ENCHANTMENTS.push({ name: 'Zz Ember', kind: 'passive', effects: 'Burn +4, Stunned +40%' });
+    T.eq(makeEnchantedWeapon('Knife', 'Zz Ember', 'Zz Cinder'), '');
+
+    let got = null; const set = [];
+    T.random(0.99);
+    T.stub('applyDamage', async (ty, id, d) => { got = d; });
+    T.stub('getEntity', () => ({ bodyType: 'Humanoid', baseAttrs: { Toughness: 10 }, name: 'T' }));
+    T.stub('_combatantTechBonus', () => ({ damage: 0, dmgNames: [] }));
+    T.stub('_partRole', () => 'torso');
+    T.stub('_runHitEffects', async () => {});
+    T.stub('_checkDownedState', async () => null);
+    T.stub('_applySpellCondition', async (tok, key) => { set.push(key); });
+    T.stub('getConditions', () => new Set());
+    const hit = async (rnd, token) => { got = null; set.length = 0; T.random(rnd); await _applyDamageAfterHit({ targetEntityType: 'creature', targetEntityId: 'x', targetTokenId: token, atkPower: 8,
+      weaponRow: { weapon: 'Zz Cinder', action: 'Stab', damageMax: 5, maxPowerMod: 0.5 }, actionLabel: 'Stab', attackerCombatantId: 'a' }, 'Torso', 'Torso', 50); return got; };
+    T.eq(await hit(0.99, null), 3, 'the blade is stopped by armor but the fire still burns for 4 - 1');
+    T.eq(await hit(0.0, 'tok'), 3, 'a low roll: same damage');
+    T.eq(set, ['stunned'], 'a low roll sets the condition');
+    await hit(0.99, 'tok'); T.eq(set, [], 'a high roll does not');
+  } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); replaceArrayContents(ENCHANTMENTS, ench); }
+});
+
 test('Diary', 'entries save with player and date, newest first, and only the owner or GM can change them', async T => {
   const sent = [];
   const savedCamp = currentCampaignId, savedUser = currentUser;
