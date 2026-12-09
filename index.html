@@ -1095,16 +1095,21 @@
   .wed-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text); padding: 6px 10px; cursor: pointer; font-family: var(--ui-font); font-size: 0.84rem; }
   .wed-item small { display: block; color: var(--text-dim); font-size: 0.7rem; }
   .wed-item.on { background: var(--bg3); border-left: 3px solid var(--gold); }
-  .wed-main { min-width: 0; }
+  .wed-main { min-width: 0; container-type: inline-size; }
   .wed-in { width: 100%; box-sizing: border-box; background: var(--bg2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 5px 7px; font-family: var(--ui-font); font-size: 0.82rem; }
   .wed-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
   .wed-grid label { display: block; font-size: 0.7rem; color: var(--text-dim); }
   .wed-act { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 6px; }
-  .wed-row { display: grid; grid-template-columns: minmax(110px, 2fr) repeat(4, minmax(56px, 1fr)) auto; gap: 6px; align-items: end; }
+  .wed-row { display: grid; grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr)) auto; gap: 6px; align-items: end; }
   .wed-row label { display: block; font-size: 0.68rem; color: var(--text-dim); }
+  /* a narrow editor gives the action name its own line */
+  @container (max-width: 560px) {
+    .wed-row { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+    .wed-row > label:first-child { grid-column: 1 / -1; }
+  }
   .wed-more { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
   .wed-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     .wed { grid-template-columns: minmax(0, 1fr); }
     .wed-list { max-height: 200px; }
     .wed-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -5934,8 +5939,80 @@ function wedRemoveAction(i) {
 }
 function wedToggle(i) { _wed.open = _wed.open === i ? -1 : i; _wedRender(); }
 
-function wedSet(key, v) { if (key === 'name') _wed.name = v; else _wed.shared[key] = v; _wed.dirty = true; }
-function wedSetAction(i, key, v) { _wed.actions[i][key] = v; _wed.dirty = true; }
+// Ready-made actions. Reach, hit formula, material and damage follow the weapon's other actions where it has any.
+const WED_PRESETS = ['Slash', 'Stab', 'Smash', 'Smash (Pommel)', 'Parry', 'Block'];
+function _wedPresetAction(kind) {
+  const have = _wed.actions.filter(a => String(a.action || '').trim());
+  const hit = have.find(a => parseFloat(a.damageMax) > 0);
+  const row = _wedBlankAction();
+  let name = kind, n = 2;
+  while (have.some(a => String(a.action).toLowerCase() === name.toLowerCase())) name = kind + ' ' + n++;
+  row.action = name;
+  if (!(parseFloat(row.reach) > 0)) { row.minReach = 0.5; row.reach = 1; }
+  if (kind === 'Parry' || kind === 'Block') return row; // no damage
+  const dmg = parseFloat(hit?.damageMax) || 5, mod = parseFloat(hit?.maxPowerMod) || 0.5;
+  if (kind === 'Smash (Pommel)') Object.assign(row, { minReach: 0, reach: 0, material: 'Wood', damageMax: Math.max(1, Math.round(dmg / 2)), maxPowerMod: 0.3, knockback: 1 });
+  else Object.assign(row, { damageMax: dmg, maxPowerMod: mod });
+  return row;
+}
+function wedAddPreset(kind) {
+  const row = _wedPresetAction(kind);
+  if (_wed.actions.length === 1 && !String(_wed.actions[0].action || '').trim()) _wed.actions = []; // replace the empty starter row
+  _wed.actions.push(row); _wed.open = -1; _wed.dirty = true; _wedRender();
+}
+
+// What a player gets from one action, in words.
+function _wedDescribe(a) {
+  const num = k => parseFloat(a[k]) || 0;
+  const parts = [];
+  const min = num('minReach'), reach = num('reach');
+  parts.push(reach > 0 ? (min > 0 && min < reach ? `reach ${min}–${reach} ft` : `reach ${reach} ft`) : 'touching distance');
+  parts.push(a.hitFormula ? `hits on ${a.hitFormula}` : 'no hit roll');
+  if (num('damageMax') > 0) {
+    const cat = _rowDamageCategory(a, String(a.action || ''));
+    const word = { pierce: 'stab', crush: 'smash' }[cat] || cat;
+    parts.push(`up to ${num('damageMax')} ${word} damage (rolls up to Power × ${num('maxPowerMod')})`);
+  } else parts.push('no damage');
+  if (num('minStr') > 0) parts.push(`needs Power ${num('minStr')}`);
+  if (num('gapMult') > 1) parts.push(`armor gap × ${num('gapMult')}`);
+  if (num('knockback') > 0) parts.push(`knocks back ${num('knockback')} ft`);
+  if (a.stealthOnly) parts.push('only from stealth');
+  const tech = a.reqTechnique && TECHNIQUES.find(t => t.id === a.reqTechnique);
+  if (a.reqTechnique) parts.push('needs ' + (tech ? tech.name : a.reqTechnique));
+  return `${String(a.action || '').trim() || 'Unnamed action'}: ${parts.join(', ')}.`;
+}
+
+// Things that save fine but are probably not what was meant.
+function _wedWarnings(draft) {
+  const out = [];
+  const sh = draft.shared, held = !sh.naturalSlot && draft.name !== BARE_HANDED;
+  if (held && !String(sh.weaponType || '').trim()) out.push('No weapon type: level-up techniques won\'t apply to it.');
+  if (held && !(parseFloat(sh.price) > 0)) out.push('No price: the Shop will give it away.');
+  if (held && !(parseFloat(sh.wt) > 0)) out.push('No weight: it adds nothing to what a character carries.');
+  for (const a of draft.actions) {
+    const name = String(a.action || '').trim() || 'Unnamed action';
+    const num = k => parseFloat(a[k]) || 0;
+    if (num('damageMax') > 0 && !(num('maxPowerMod') > 0)) out.push(`${name}: has max damage but no power mod, so it only ever does 1.`);
+    if (!(num('damageMax') > 0) && num('maxPowerMod') > 0) out.push(`${name}: has a power mod but max damage 0, so it does no damage.`);
+    if (num('minReach') > num('reach')) out.push(`${name}: min reach is longer than its reach.`);
+    if (!a.hitFormula) out.push(`${name}: no hit formula, so there is nothing to roll against.`);
+    else if (calcHitValue(a.hitFormula, {}) === null) out.push(`${name}: the hit formula can't be worked out.`);
+  }
+  return out;
+}
+function _wedPreviewHtml() {
+  const warn = _wedWarnings(_wed);
+  return `<div style="font-size:0.7rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;">Preview</div>`
+    + _wed.actions.map(a => `<div>${_escWeaponType(_wedDescribe(a))}</div>`).join('')
+    + warn.map(w => `<div style="color:#e0a040;">⚠ ${_escWeaponType(w)}</div>`).join('');
+}
+function _wedRefreshPreview() {
+  const el = document.getElementById('wed-preview');
+  if (el && _wed) el.innerHTML = _wedPreviewHtml();
+}
+
+function wedSet(key, v) { if (key === 'name') _wed.name = v; else _wed.shared[key] = v; _wed.dirty = true; _wedRefreshPreview(); }
+function wedSetAction(i, key, v) { _wed.actions[i][key] = v; _wed.dirty = true; _wedRefreshPreview(); }
 function wedSetFormula(i) {
   const val = id => document.getElementById(id + i).value;
   wedSetAction(i, 'hitFormula', _wedComposeFormula({ a: val('wed-fa-'), b: val('wed-fb-'), k: parseFloat(val('wed-fk-')) || 1 }));
@@ -6000,7 +6077,12 @@ function _wedRender() {
     </div>
     <h4 style="margin:14px 0 6px;">Actions</h4>
     ${actions}
-    <button class="btn" onclick="wedAddAction()">+ Add action</button>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+      <span style="font-size:0.74rem;color:var(--text-dim);">Add:</span>
+      ${WED_PRESETS.map(p => `<button class="btn" style="padding:4px 10px;font-size:0.76rem;" onclick="wedAddPreset('${p}')">${p}</button>`).join('')}
+      <button class="btn" style="padding:4px 10px;font-size:0.76rem;" onclick="wedAddAction()">Other...</button>
+    </div>
+    <div id="wed-preview" style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px;font-size:0.8rem;line-height:1.6;">${_wedPreviewHtml()}</div>
     <div class="wed-buttons">
       <button class="btn" onclick="wedSave()">Save weapon</button>
       <button class="btn" onclick="wedCancel()">Cancel</button>
@@ -9224,7 +9306,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261209d';
+const VERSION = 'v0.1.20261209e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not

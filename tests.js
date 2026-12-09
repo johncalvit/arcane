@@ -1906,6 +1906,29 @@ test('Weapon editor', 'copying and renaming take every action and the thrown ver
   } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); }
 });
 
+test('Weapon editor', 'preset actions follow the weapon, and the preview warns about likely mistakes', async T => {
+  const saved = _wed;
+  try {
+    _wed = _wedDraft([], null);
+    _wed.actions = [_wedBlankAction()];
+    _wed.actions.push(_wedPresetAction('Slash'));
+    _wed.actions.shift();
+    Object.assign(_wed.actions[0], { damageMax: 8, maxPowerMod: 0.7, reach: 2 });
+    const stab = _wedPresetAction('Stab');
+    T.eq([stab.damageMax, stab.maxPowerMod, stab.reach], [8, 0.7, 2], 'copies the damaging action');
+    T.eq(_wedPresetAction('Parry').damageMax, 0);
+    T.eq(_wedPresetAction('Slash').action, 'Slash 2', 'names stay unique');
+    T.eq(_wedPresetAction('Smash (Pommel)').damageMax, 4);
+
+    Object.assign(_wed.shared, { weaponType: 'Axe', price: 100, wt: 2 });
+    T.eq(_wedWarnings(_wed), []);
+    T.ok(_wedDescribe(_wed.actions[0]).includes('up to 8 slash damage'), _wedDescribe(_wed.actions[0]));
+    Object.assign(_wed.actions[0], { maxPowerMod: 0, minReach: 5 });
+    _wed.shared.price = 0;
+    T.eq(_wedWarnings(_wed).length, 3, 'no price, no power mod, reach backwards');
+  } finally { _wed = saved; }
+});
+
 test('Diary', 'entries save with player and date, newest first, and only the owner or GM can change them', async T => {
   const sent = [];
   const savedCamp = currentCampaignId, savedUser = currentUser;
