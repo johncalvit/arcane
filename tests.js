@@ -1807,6 +1807,29 @@ test('Enchanted items', "a weapon's elemental damage is cut by armor's resistanc
   } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); replaceArrayContents(ENCHANTMENTS, ench); }
 });
 
+test('Combat', 'dropping the combatant whose turn it is ends their turn; dropping anyone else does not', async T => {
+  const savedC = atCombatants, savedIdx = atActiveIdx, savedActive = atCombatActive;
+  try {
+    const mk = (id, init) => ({ id, name: id, initiative: init, slots: _newSlots() });
+    atCombatants = [mk('char::a', 20), mk('char::b', 10), mk('char::c', 5)];
+    atActiveIdx = 1; atCombatActive = true;
+    let advanced = 0;
+    T.stub('isGM', () => true);
+    T.stub('atNext', async () => { advanced++; });
+    T.stub('renderAtList', () => {});
+    atSetDropped('char::a', true);
+    T.eq(advanced, 0, "dropping someone else's slot leaves the turn alone");
+    atSetDropped('char::b', true);
+    T.eq(advanced, 1, 'dropping the active combatant moves on');
+    atSetDropped('char::b', false);
+    T.eq(advanced, 1, 'bringing them back does not');
+    atCombatants.forEach(c => c.dropped = false); atCombatants[1].dropped = false;
+    atCombatActive = false;
+    atSetDropped('char::b', true);
+    T.eq(advanced, 1, 'nothing advances outside combat');
+  } finally { atCombatants = savedC; atActiveIdx = savedIdx; atCombatActive = savedActive; }
+});
+
 test('Diary', 'entries save with player and date, newest first, and only the owner or GM can change them', async T => {
   const sent = [];
   const savedCamp = currentCampaignId, savedUser = currentUser;

@@ -9207,7 +9207,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261209a';
+const VERSION = 'v0.1.20261209b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -17369,7 +17369,9 @@ function atSetDropped(combatantId, dropped) {
   c.dropped = dropped;
   if (mapChannel)
     mapChannel.send({ type: 'broadcast', event: 'at-set-dropped', payload: { combatantId, dropped } });
-  renderAtList();
+  // Dropping whoever's turn it is also ends that turn - no separate Done click.
+  if (dropped && isGM() && atCombatActive && _atActiveCombatant() === c && !atSortedCombatants().every(_atSkipped)) atNext();
+  else renderAtList();
 }
 
 function renderAtList() {
