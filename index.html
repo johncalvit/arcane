@@ -9207,7 +9207,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261209b';
+const VERSION = 'v0.1.20261209c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -25522,6 +25522,7 @@ initMapInteraction = function() {
 async function saveMapScale(ppf) {
   if (!activeMapId) return;
   mapScalePPF = ppf;
+  _mapScaleReadyFor = activeMapId;
   updateScaleIndicator();
   renderAllTokens();      // resize tokens to the new real-world scale
   drawSentinelRanges();   // ranges depend on ppf too
@@ -25530,8 +25531,10 @@ async function saveMapScale(ppf) {
     .eq('id', activeMapId);
 }
 
+var _mapScaleReadyFor = null; // id of the map whose saved scale has been read (see drawLights' calibration warning)
 async function loadMapScale(mapId) {
   mapScalePPF = 0;
+  _mapScaleReadyFor = null;
   if (!mapId) { updateScaleIndicator(); return; }
   const { data } = await sb.from('maps')
     .select('scale_pixels_per_foot, scale_calibrated')
@@ -25539,8 +25542,10 @@ async function loadMapScale(mapId) {
   if (data?.scale_calibrated && data.scale_pixels_per_foot) {
     mapScalePPF = data.scale_pixels_per_foot;
   }
+  _mapScaleReadyFor = mapId;
   updateScaleIndicator();
   renderAllTokens();      // size tokens for the loaded map's scale
+  scheduleLights();       // lights were skipped while the scale was unknown
 }
 
 function updateScaleIndicator() {
@@ -26912,7 +26917,9 @@ function drawLights() {
   // Point lights need the map's feet-per-pixel scale for their radius. Without
   // it they can't be drawn at all — which used to fail silently, so tell the GM
   // (once per map) when something on the map would be emitting light.
-  if (!mapScalePPF && isGM() && _lightScaleWarnedMap !== activeMapId && _lightEmitters().length) {
+  // Only once this map's saved scale has been read: loadMapScale zeroes it while it fetches, and a light drawn in
+  // that gap used to say "not calibrated" about a map that was.
+  if (!mapScalePPF && _mapScaleReadyFor === activeMapId && isGM() && _lightScaleWarnedMap !== activeMapId && _lightEmitters().length) {
     _lightScaleWarnedMap = activeMapId;
     showToast('Torches and light spells need a calibrated map to shed light — use Calibrate in Map Setup. (Lit Areas work without it.)', 'warn');
   }

@@ -1830,6 +1830,31 @@ test('Combat', 'dropping the combatant whose turn it is ends their turn; droppin
   } finally { atCombatants = savedC; atActiveIdx = savedIdx; atCombatActive = savedActive; }
 });
 
+test('Map', "the 'map not calibrated' warning waits until the map's saved scale has been read", async T => {
+  const saved = { ppf: mapScalePPF, ready: _mapScaleReadyFor, warned: _lightScaleWarnedMap, mid: activeMapId, w: mapImgW, h: mapImgH };
+  let tmpSvg = null;
+  try {
+    if (!document.getElementById('light-svg')) { tmpSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); tmpSvg.id = 'light-svg'; document.body.appendChild(tmpSvg); }
+    mapImgW = 1000; mapImgH = 800;
+    T.stub('_fogOccluderSegments', () => []);
+    T.stub('_paintDarkness', () => {});
+    const toasts = [];
+    T.stub('showToast', m => toasts.push(m));
+    T.stub('isGM', () => true);
+    T.stub('_lightEmitters', () => [{ x_pct: 50, y_pct: 50, ft: 20 }]);
+    activeMapId = 'zzmap'; mapScalePPF = 0; _lightScaleWarnedMap = null;
+    _mapScaleReadyFor = null;
+    drawLights();
+    T.eq(toasts.length, 0, 'still loading the scale: no warning');
+    _mapScaleReadyFor = 'zzmap';
+    drawLights();
+    T.eq(toasts.length, 1, 'scale read and really missing: warns once');
+  } finally {
+    mapScalePPF = saved.ppf; _mapScaleReadyFor = saved.ready; _lightScaleWarnedMap = saved.warned; activeMapId = saved.mid; mapImgW = saved.w; mapImgH = saved.h;
+    if (tmpSvg) tmpSvg.remove();
+  }
+});
+
 test('Diary', 'entries save with player and date, newest first, and only the owner or GM can change them', async T => {
   const sent = [];
   const savedCamp = currentCampaignId, savedUser = currentUser;
