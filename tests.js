@@ -1723,10 +1723,6 @@ test('Enchanted items', 'an enchanted weapon is a copy of every row, works while
     const armed = getEntity(T.char('zzarmed', { held_items: { right: 'Zz Fang' } }));
     T.near(armed.attrs.NightVision - plain.attrs.NightVision, 5); // the enchantment works in the hand
 
-    const edited = { weapon: 'Zz Fang', action: 'Stab' };
-    _keepWeaponEnchant(edited, undefined);
-    T.eq(edited.enchant, 'Zz Keen', 'editing a row keeps the enchantment');
-
     T.eq(makeEnchantedWeapon('Bow, War', 'Zz Keen', 'Zz Stormcaller'), '');
     T.eq(_ammoKind('Zz Stormcaller'), 'arrow', 'a renamed bow still shoots arrows');
 
@@ -1864,16 +1860,21 @@ test('Weapon editor', 'only arithmetic is run from a hit formula', async T => {
   delete window.zzRan;
 });
 
-test('Weapon editor', 'every built-in weapon saves back unchanged, and formulas survive the pickers', async T => {
+test('Weapon editor', 'every built-in weapon, ranged and thrown included, saves back unchanged', async T => {
   const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice();
   try {
     replaceArrayContents(MELEE_WEAPONS, DEFAULT_MELEE_WEAPONS.map(r => ({ ...r })));
-    const val = r => JSON.stringify([r.weapon, r.action, r.reach, r.minReach, r.hitFormula, r.material, r.minStr, r.damageMax, r.maxPowerMod, r.price, r.weaponType, r.naturalSlot || '', r.reqTechnique || '', r.damageType || '', r.gapMult || 0, !!r.stealthOnly, r.webs || 0, r.drainsBlood || 0, _knockbackFor(r)]);
-    const before = MELEE_WEAPONS.map(val).sort();
-    for (const [name, rows] of [..._wedGroups()]) T.eq(_wedCommit(_wedDraft(rows, name)), '', name);
-    T.eq(MELEE_WEAPONS.map(val).sort(), before);
+    replaceArrayContents(RANGED_WEAPONS, DEFAULT_RANGED_WEAPONS.map(r => ({ ...r })));
+    // price and weight are one per weapon, so a thrown row takes its melee weapon's: compared separately
+    const val = r => JSON.stringify([r.weapon, r.action, r.reach ?? null, r.minReach ?? null, r.rangeIncrement ?? null, r.maxRange ?? null, r.reload ?? null, r.hitFormula, r.material, r.minStr, r.damageMax, r.maxPowerMod, r.weaponType || '', r.naturalSlot || '', r.reqTechnique || '', r.damageType || '', r.gapMult || 0, !!r.stealthOnly, r.webs || 0, r.drainsBlood || 0]);
+    const all = () => [...MELEE_WEAPONS, ...RANGED_WEAPONS].map(val).sort();
+    const prices = () => MELEE_WEAPONS.map(r => r.weapon + ' ' + r.price).sort();
+    const before = all(), priced = prices();
+    for (const name of [..._wedGroups().keys()]) T.eq(_wedCommit(_wedDraft(_wedGroups().get(name), name)), '', name);
+    T.eq(all(), before);
+    T.eq(prices(), priced);
     const stats = { PhysCoord: 30, ManualDex: 17, Power: 13, DayVision: 11, Logic: 7 };
-    for (const r of MELEE_WEAPONS) {
+    for (const r of [...MELEE_WEAPONS, ...RANGED_WEAPONS]) {
       if (!r.hitFormula) continue;
       const f = _wedParseFormula(r.hitFormula);
       T.ok(f, 'pickers read ' + r.hitFormula);
@@ -1883,16 +1884,16 @@ test('Weapon editor', 'every built-in weapon saves back unchanged, and formulas 
   } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); }
 });
 
-test('Weapon editor', 'copying and renaming take every action and the thrown version along', async T => {
+test('Weapon editor', 'copying and renaming take every action along, ranged ones too', async T => {
   const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice();
   try {
     replaceArrayContents(MELEE_WEAPONS, [{ weapon: 'Zz Pick', action: 'Stab', price: 100, enchant: 'Zz E' }, { weapon: 'Zz Pick', action: 'Parry', price: 100 }]);
-    replaceArrayContents(RANGED_WEAPONS, [{ weapon: 'Zz Pick (Thrown)', action: 'Throw (Stab)' }]);
-    const copy = _wedDraft(_wedGroups().get('Zz Pick').map(r => ({ ...r })), null);
+    replaceArrayContents(RANGED_WEAPONS, [{ weapon: 'Zz Pick (Thrown)', action: 'Throw (Stab)', reload: 'N/A' }]);
+    const copy = _wedDraft(_wedGroups().get('Zz Pick'), null);
     Object.assign(copy, { copyOf: 'Zz Pick', name: 'Zz Spike' });
     copy.shared.price = '250';
     T.eq(_wedCommit(copy), '');
-    T.eq(_wedGroups().get('Zz Spike').map(r => [r.action, r.price]), [['Stab', 250], ['Parry', 250]]);
+    T.eq(_wedGroups().get('Zz Spike').map(r => [r.action, r.price]), [['Stab', 250], ['Parry', 250], ['Throw (Stab)', 250]]);
     T.eq(RANGED_WEAPONS.map(r => r.weapon), ['Zz Pick (Thrown)', 'Zz Spike (Thrown)']);
 
     const edit = _wedDraft(_wedGroups().get('Zz Pick'), 'Zz Pick');
@@ -1900,10 +1901,30 @@ test('Weapon editor', 'copying and renaming take every action and the thrown ver
     edit.name = 'Zz Adze'; T.eq(_wedCommit(edit), '');
     T.ok(!_wedGroups().has('Zz Pick'), 'no row left under the old name');
     T.eq(_wedGroups().get('Zz Adze')[0].enchant, 'Zz E', 'the enchantment is kept');
-    T.eq(RANGED_WEAPONS[0].weapon, 'Zz Adze (Thrown)');
-    edit.orig = 'Zz Adze'; edit.actions[1].action = 'stab';
+    T.ok(RANGED_WEAPONS.some(r => r.weapon === 'Zz Adze (Thrown)'));
+    edit.orig = 'Zz Adze';
+    edit.actions[2].action = 'Lob'; T.ok(_wedCommit(edit), 'a thrown action must start with Throw');
+    edit.actions[2].action = 'Throw (Stab)'; edit.actions[1].action = 'stab';
     T.ok(_wedCommit(edit), 'two actions with one name are refused');
   } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); }
+});
+
+test('Weapon editor', 'a new bow and a new throwing action save to the ranged list', async T => {
+  const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice(), saved = _wed;
+  try {
+    replaceArrayContents(MELEE_WEAPONS, [{ weapon: 'Zz Hatchet', action: 'Slash', damageMax: 6, maxPowerMod: 0.5 }]);
+    replaceArrayContents(RANGED_WEAPONS, []);
+    _wed = _wedDraft([], null);
+    _wed.name = 'Zz Bow';
+    _wed.actions = [_wedPresetAction('Shoot (arrow or bolt)')];
+    T.eq(_wedCommit(_wed), '');
+    T.eq(RANGED_WEAPONS.map(r => [r.weapon, r.action, r.reload, r.maxRange]), [['Zz Bow', 'Stab', 1, null]]);
+    _wed = _wedDraft(_wedGroups().get('Zz Hatchet'), 'Zz Hatchet');
+    _wed.actions.push(_wedPresetAction('Throw (Stab)'));
+    T.eq(_wedCommit(_wed), '');
+    T.eq(RANGED_WEAPONS.filter(r => r.action === 'Throw (Stab)').map(r => [r.weapon, r.reload, r.damageMax]), [['Zz Hatchet (Thrown)', 'N/A', 6]]);
+    T.eq(MELEE_WEAPONS.length, 1);
+  } finally { _wed = saved; replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); }
 });
 
 test('Weapon editor', 'preset actions follow the weapon, and the preview warns about likely mistakes', async T => {
