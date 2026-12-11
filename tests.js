@@ -1909,6 +1909,26 @@ test('Weapon editor', 'copying and renaming take every action along, ranged ones
   } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); }
 });
 
+test('Weapon editor', 'enchanted weapons are marked in the list and can be filtered', async T => {
+  const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice();
+  try {
+    replaceArrayContents(MELEE_WEAPONS, [{ weapon: 'Zz Plain', action: 'Slash' }, { weapon: 'Zz Keen Blade', action: 'Slash', enchant: 'Zz Keen' }]);
+    replaceArrayContents(RANGED_WEAPONS, []);
+    const names = () => [...document.querySelectorAll('#meleemgr-list .wed-item')].map(b => b.textContent);
+    const filter = document.getElementById('wed-filter'), search = document.getElementById('wed-search');
+    search.value = 'Zz '; filter.value = '';
+    buildMeleeWeaponsManagerTable();
+    T.eq(names().length, 2);
+    T.ok(names().find(n => n.startsWith('Zz Keen Blade')).includes('✨'), 'marked');
+    T.ok(!names().find(n => n.startsWith('Zz Plain')).includes('✨'), 'plain is not');
+    filter.value = 'enchanted'; buildMeleeWeaponsManagerTable();
+    T.eq(names().length, 1);
+  } finally {
+    document.getElementById('wed-filter').value = ''; document.getElementById('wed-search').value = '';
+    replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); buildMeleeWeaponsManagerTable();
+  }
+});
+
 test('Weapon editor', 'a new bow and a new throwing action save to the ranged list', async T => {
   const melee = MELEE_WEAPONS.slice(), ranged = RANGED_WEAPONS.slice(), saved = _wed;
   try {
