@@ -9160,7 +9160,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261211a';
+const VERSION = 'v0.1.20261212a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10351,6 +10351,10 @@ function importConfig(input) {
   reader.onload = async e => {
     try {
       const data = JSON.parse(e.target.result);
+      // Import REPLACES the whole config and saves at once, so ask first.
+      if (!confirm(`Import "${file.name}"?\n\nThis REPLACES this campaign's whole configuration with the file's contents. ` +
+          'It does not merge, and it saves immediately. Changes you made that are not in the file will be lost.\n\n' +
+          'To keep a backup, press Cancel and use Export Configuration first.')) { input.value = ''; return; }
       applyConfigData(data);
       rebuildAllConfigUI();
       buildSpeciesManagerTable();
