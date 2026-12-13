@@ -1974,7 +1974,7 @@
             <select id="spf-maintained"><option value="0">No — one-time cost</option><option value="1">Yes — per round while sustained</option></select>
           </div>
           <div class="field"><label>Difficulty Stat</label>
-            <select id="spf-difficultystat"><option>Logic</option><option>Intuition</option><option>Knowledge</option></select>
+            <select id="spf-difficultystat"><option>Logic</option><option>Intuition</option><option>Knowledge</option><option value="SocialSkills">Social Skills</option></select>
           </div>
           <div class="field"><label>Difficulty Value</label><input type="text" id="spf-difficultyvalue" placeholder="14"></div>
           <div class="field"><label>Magic Class</label>
@@ -2017,7 +2017,10 @@
           <div class="field"><label>Ignite Radius (ft, Area)</label><input type="text" id="spf-igniteradius" placeholder="e.g. 5 - items this close to the centre make a heat save (paper burns, wood catches, metal melts); blank = none"></div>
           <div class="field"><label>Teleport Distance (ft)</label><input type="text" id="spf-teleport" placeholder="e.g. 30 - moves the caster; Target Type: Self. blank = none"></div>
           <div class="field"><label>Teleport Needs Sight</label><select id="spf-teleportsight"><option value="1">Yes - walls block it</option><option value="0">No - anywhere already explored</option></select></div>
-          <div class="field"><label>Usable as a Defense (teleports)</label><select id="spf-reaction"><option value="0">No</option><option value="1">Yes - cast against an attack</option></select></div>
+          <div class="field"><label>Usable as a Defense (teleports, shields)</label><select id="spf-reaction"><option value="0">No</option><option value="1">Yes - cast against an attack</option></select></div>
+          <div class="field"><label>Shield Attribute</label><select id="spf-shieldstat"><option value="">— not a shield —</option><option>Logic</option><option value="SocialSkills">Social Skills</option><option>Knowledge</option><option>Intuition</option></select></div>
+          <div class="field"><label>Shield Multiplier</label><input type="text" id="spf-shieldmult" placeholder="e.g. 5 - attacker's hit chance drops by attribute x this"></div>
+          <div class="field"><label>Shield Nullifies</label><input type="text" id="spf-nullifies" placeholder="e.g. shock, quint - slash, pierce, crush, burn, shock, freeze, corrode, quint"></div>
           <div class="field"><label>Obstacle HP (Creation spells)</label><input type="text" id="spf-obstaclehp" placeholder="e.g. 200 — a Line obstacle this durable, blocking vision+movement, until destroyed or unmaintained"></div>
           <div class="field"><label>Restore Toughness</label><input type="text" id="spf-toughness" placeholder="0"></div>
           <div class="field"><label>Restore Stamina</label><input type="text" id="spf-stamina" placeholder="0"></div>
@@ -6296,6 +6299,22 @@ let editingConsumableIndex = null;
 // that formula (a save) rather than the caster rolling a hitFormula attack;
 // see _resolveSpellAoe.
 const DEFAULT_SPELLS = [
+  { name:"Mystic Shield", range:"Self", castingTime:0, cost:2, maintained:false,
+    difficultyStat:"Logic", difficultyValue:12, magicClass:"Arcane", targetType:"Self", spellType:"Control",
+    damageMax:0, reaction:true, shieldStat:"Logic", shieldMult:5, nullifies:"shock, quint",
+    description:"A defense, cast when you are attacked and still have your action. It takes the place of a physical shield: the attacker's chance to hit drops by Logic x 5, and shock and quintessence damage from that attack is nullified." },
+  { name:"Divine Shield", range:"Self", castingTime:0, cost:2, maintained:false,
+    difficultyStat:"SocialSkills", difficultyValue:12, magicClass:"Deific", targetType:"Self", spellType:"Control",
+    damageMax:0, reaction:true, shieldStat:"SocialSkills", shieldMult:5, nullifies:"slash, pierce",
+    description:"A defense, cast when you are attacked and still have your action. It takes the place of a physical shield: the attacker's chance to hit drops by Social Skills x 5, and slash and stab damage from that attack is nullified." },
+  { name:"Demonic Shield", range:"Self", castingTime:0, cost:2, maintained:false,
+    difficultyStat:"Knowledge", difficultyValue:12, magicClass:"Demonic", targetType:"Self", spellType:"Control",
+    damageMax:0, reaction:true, shieldStat:"Knowledge", shieldMult:5, nullifies:"burn, corrode",
+    description:"A defense, cast when you are attacked and still have your action. It takes the place of a physical shield: the attacker's chance to hit drops by Knowledge x 5, and burn and corrode damage from that attack is nullified." },
+  { name:"Nature's Shield", range:"Self", castingTime:0, cost:2, maintained:false,
+    difficultyStat:"Intuition", difficultyValue:12, magicClass:"Nature", targetType:"Self", spellType:"Control",
+    damageMax:0, reaction:true, shieldStat:"Intuition", shieldMult:5, nullifies:"crush, freeze",
+    description:"A defense, cast when you are attacked and still have your action. It takes the place of a physical shield: the attacker's chance to hit drops by Intuition x 5, and smash and freeze damage from that attack is nullified." },
   { name:"Blink", range:"Self", castingTime:0, cost:2, maintained:false,
     difficultyStat:"Logic", difficultyValue:12, magicClass:"Arcane", targetType:"Self", spellType:"Summon/Transport",
     damageMax:0, teleportFt:30, teleportSight:true, reaction:true,
@@ -7903,6 +7922,9 @@ function openSpellForm(index) {
   document.getElementById('spf-teleport').value        = row && row.teleportFt ? row.teleportFt : '';
   document.getElementById('spf-teleportsight').value   = row && row.teleportSight === false ? '0' : '1';
   document.getElementById('spf-reaction').value        = row && row.reaction ? '1' : '0';
+  document.getElementById('spf-shieldstat').value      = row ? (row.shieldStat || '') : '';
+  document.getElementById('spf-shieldmult').value      = row && row.shieldMult ? row.shieldMult : '';
+  document.getElementById('spf-nullifies').value       = row ? (row.nullifies || '') : '';
   document.getElementById('spf-obstaclehp').value      = row && row.obstacleHp ? row.obstacleHp : '';
   document.getElementById('spf-toughness').value       = row ? row.restoreToughness : '';
   document.getElementById('spf-stamina').value         = row ? row.restoreStamina : '';
@@ -7954,6 +7976,9 @@ function saveSpell() {
     teleportFt: parseFloat(document.getElementById('spf-teleport').value) || 0,
     teleportSight: document.getElementById('spf-teleportsight').value !== '0',
     reaction: document.getElementById('spf-reaction').value === '1',
+    shieldStat: document.getElementById('spf-shieldstat').value,
+    shieldMult: parseFloat(document.getElementById('spf-shieldmult').value) || 0,
+    nullifies: document.getElementById('spf-nullifies').value.trim().toLowerCase(),
     obstacleHp: parseFloat(document.getElementById('spf-obstaclehp').value) || 0,
     restoreToughness: parseFloat(document.getElementById('spf-toughness').value) || 0,
     restoreStamina: parseFloat(document.getElementById('spf-stamina').value) || 0,
@@ -7990,7 +8015,7 @@ const SPELL_FIELD_DEFAULTS = {
   difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
   targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
   damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
-  halfOnSave: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, obstacleHp: 0,
+  halfOnSave: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
   restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
   buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
 };
@@ -9250,6 +9275,7 @@ function gatherConfigData() {
     humanoidNaturals: 2,
     arcaneBlast: 1,
     teleportSpells: 1,
+    shieldSpells: 1,
     arcaneGrenade: 1,
     webContent: 1,
     monkContent: 1,
@@ -9301,7 +9327,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261213g';
+const VERSION = 'v0.1.20261213h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10430,6 +10456,12 @@ function applyConfigData(data) {
   // Configs saved before the teleport spells: add them once (a GM who later deletes them keeps them gone).
   if (data.spells && data.spells.length && data.teleportSpells !== 1) {
     const add = DEFAULT_SPELLS.filter(d => d.teleportFt && !data.spells.some(s => s.name === d.name)).map(d => ({ ...d }));
+    data.spells = [...data.spells, ...add];
+    replaceArrayContents(SPELLS, data.spells);
+  }
+  // Configs saved before the shield spells: add them once, the same way.
+  if (data.spells && data.spells.length && data.shieldSpells !== 1) {
+    const add = DEFAULT_SPELLS.filter(d => d.shieldStat && !data.spells.some(s => s.name === d.name)).map(d => ({ ...d }));
     data.spells = [...data.spells, ...add];
     replaceArrayContents(SPELLS, data.spells);
   }
@@ -13926,6 +13958,7 @@ async function atCastSpell(casterCid, spellName) {
     showToast(`${spell.name} isn't buildable yet.`, 'error');
     return;
   }
+  if (spell.shieldStat) { showToast(`${spell.name} is cast when you are attacked: pick it as your defense.`, 'warn'); return; }
   if (_totalCastableResource(ent) < _spellQuintCost(ent, spell)) {
     showToast(`Not enough Quintessence (or Stamina/Toughness/Blood to draw on) to cast ${spell.name}.`, 'error');
     return;
@@ -16455,8 +16488,11 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
   const weaponDmg   = isPreciseHit ? afterArmor : Math.min(afterArmor, baseCap * mult);
   const techAdd     = weaponDmg > 0 ? techDmg * mult : 0;
   const enchAdd     = weaponDmg > 0 ? enchDmg * mult : 0;
-  const elemB       = dmgCap > 0 && enchDmgB ? _enchantElementDamage(enchDmgB.elem, armorType, mult, gapHit) : { parts: [], total: 0 };
-  const finalDamage = dmgCap <= 0 ? 0 : Math.max(0, Math.round(weaponDmg + techAdd + enchAdd + elemB.total));
+  // A shield spell cast against this attack wipes out the damage types it nullifies.
+  const nul         = ctx.shield?.nullify || [];
+  const baseNull    = nul.includes(category) || (nul.includes('quint') && ctx.spell?.drainAttribute === 'Quintessence');
+  const elemB       = dmgCap > 0 && enchDmgB ? _enchantElementDamage((enchDmgB.elem || []).filter(x => !nul.includes(x.cat)), armorType, mult, gapHit) : { parts: [], total: 0 };
+  const finalDamage = dmgCap <= 0 ? 0 : Math.max(0, Math.round((baseNull ? 0 : weaponDmg + techAdd + enchAdd) + elemB.total));
   const addNote     = (techAdd ? ` + ${techAdd} technique` : '') + (enchAdd ? ` ${_signed(enchAdd)} enchantment` : '')
     + elemB.parts.map(p => ` + ${Math.round(p.net)} ${p.cat}${p.net < p.raw ? ` (${Math.round(p.raw)} − armor)` : ''}`).join('');
 
@@ -16489,6 +16525,9 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
     }
   }
 
+  if (dmgEl && ctx.shield && (baseNull || (enchDmgB?.elem || []).some(x => nul.includes(x.cat))))
+    dmgEl.innerHTML += `<div style="font-size:0.75rem;color:#8fb8ff;margin-top:3px;">🛡 The shield nullifies the ${_paEsc(baseNull ? (nul.includes(category) ? category : 'quint') : nul.join(' / '))} damage.</div>`;
+
   // Apply to Toughness only — stamina is spent on actions, not from being hit
   await applyDamage(targetEntityType, targetEntityId, finalDamage, 0);
 
@@ -16505,7 +16544,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
       // Runs even at 0 damage so a Grab (no damage) can still take hold; each
       // effect's own gate decides whether it applies.
       await _runHitEffects({
-        hitPart, category, finalDamage, toughnessMax, bodyType: ent.bodyType,
+        hitPart, category, finalDamage: baseNull ? 0 : finalDamage, toughnessMax, bodyType: ent.bodyType,
         targetTokenId, targetEntityType, targetEntityId,
         actionLabel, attackerCombatantId: ctx.attackerCombatantId, weaponRow,
         conds: getConditions(targetTokenId),
@@ -16516,7 +16555,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
         damageType: ctx.damageCategory || undefined,
         // Lets the generic 'spell-secondary' HIT_EFFECTS entry (below) roll
         // a spell's own secondary condition, e.g. Frost Fang's Slow.
-        spell: ctx.spell,
+        spell: baseNull ? undefined : ctx.spell,
         // Numb technique: arm/leg Fumble / Slow chances are rolled as if a d10 of damage had been dealt.
         numbDmg: (weaponRow && weaponRow.weapon && _combatantTechFlag(ctx.attackerCombatantId, weaponRow.weapon, 'numb')) ? 1 + Math.floor(Math.random() * 10) : 0,
       }, dmgEl);
@@ -16524,6 +16563,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
       if (enchDmgB && enchDmgB.conds.length && finalDamage > 0) {
         for (const c of enchDmgB.conds) {
           if (getConditions(targetTokenId).has(c.key)) continue;
+          if (nul.includes({ burning: 'burn', corroding: 'corrode' }[c.key])) continue;
           const def = CONDITION_DEFS.find(d => d.key === c.key);
           const roll = Math.floor(Math.random() * 100) + 1, applied = roll <= c.pct;
           if (applied) await _applySpellCondition(targetTokenId, c.key, getEntity(ctx.attackerCombatantId), null);
@@ -16533,7 +16573,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
       // A spell's restore/clears/buff fields still apply unconditionally on
       // a hit; its secondary CONDITION (setsCondition) is now rolled above,
       // inside _runHitEffects, same as bleeding — so skip it here.
-      if (ctx.spell && finalDamage > 0) await _applySpellEffectToTarget(ctx.spell, ref, { skipCondition: true });
+      if (ctx.spell && finalDamage > 0 && !baseNull) await _applySpellEffectToTarget(ctx.spell, ref, { skipCondition: true });
       // Downed state — re-read in case an effect shifted Blood
       const downed = await _checkDownedState(targetTokenId, getEntity(ref));
       if (downed === 'dead' && dmgEl)
@@ -17919,8 +17959,11 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
     // Opens the hit roller once the defense is decided. `chosen` = 'LOCAL' (I
     // control the defender → pick in the roller as before) or a {label,reduction}
     // (or null for No Defense) already chosen by the remote defender.
-    const dodgeOpts = defOpts.filter(o => o.teleport);
+    const reactOpts = defOpts.filter(o => o.react);
     const openWith = (chosen) => {
+      // A shield spell's nullified damage types travel with this one attack.
+      const dmgCtx = chosen && chosen.nullify && damageContext
+        ? Object.assign({}, damageContext, { shield: { name: chosen.label, nullify: chosen.nullify } }) : damageContext;
       if (chosen && chosen.dodged) { // teleported away: nothing is left to hit, so no roll can land
         if (damageContext?.catchState) damageContext.catchState.mode = null;
         openRoller({ label: actionLabel, min: 1, max: 100, target: 0, critMax: 0,
@@ -17929,7 +17972,7 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
       }
       if (chosen === 'LOCAL') {
         openRoller({ label: actionLabel, min: 1, max: 100, target: locThreshold,
-          targetLabel: locSubtitle, defenseOptions: defOpts.filter(o => !o.teleport), strayContext, locContext: locCtx, damageContext, onComplete });
+          targetLabel: locSubtitle, defenseOptions: defOpts.filter(o => !o.react), strayContext, locContext: locCtx, damageContext, onComplete });
         return;
       }
       const red = chosen && chosen.reduction ? chosen.reduction : 0;
@@ -17939,17 +17982,16 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
       const finalTarget = locThreshold != null ? Math.max(0, Math.round(locThreshold - red)) : null;
       const sub = chosen ? `${locSubtitle} · def: ${chosen.label}` : `${locSubtitle} · no defense`;
       openRoller({ label: actionLabel, min: 1, max: 100, target: finalTarget,
-        targetLabel: sub, strayContext, locContext: locCtx, damageContext, onComplete }); // defense already chosen → no buttons
+        targetLabel: sub, strayContext, locContext: locCtx, damageContext: dmgCtx, onComplete }); // defense already chosen → no buttons
     };
 
     // Reactive defense: if someone ELSE controls the target, ask them to choose.
     if (targetTok && _defenseNeedsPrompt(targetTok) && defenseOptions.length && locThreshold != null) {
       _requestRemoteDefense(targetTok, defOpts, locThreshold, openWith);
-    } else if (targetTok && dodgeOpts.length) {
-      askTeleportDefense(targetTok, dodgeOpts).then(async o => {
+    } else if (targetTok && reactOpts.length) {
+      askReactionDefense(targetTok, reactOpts).then(async o => {
         if (!o) return openWith('LOCAL');
-        const dodged = await resolveTeleportDefense(targetTok, o.teleport);
-        openWith(dodged ? { label: o.label, reduction: 0, dodged: true } : null);
+        openWith(await resolveReaction(targetTok, o.react));
       });
     } else {
       openWith('LOCAL');
@@ -18037,7 +18079,7 @@ function _requestRemoteDefense(target, options, threshold, cb) {
   _rollerBroadcast('defense-request', {
     reqId, targetTokenId: target.id, targetName: target.label || '', attackerName: _rollerWho(), threshold,
     options: options.map(o => ({ label: o.label, reduction: o.reduction,
-      prone: /Go Prone/i.test(o.label), stamina: o.stamina || 0, preSelected: !!o.preSelected, teleport: o.teleport || null })),
+      prone: /Go Prone/i.test(o.label), stamina: o.stamina || 0, preSelected: !!o.preSelected, react: o.react || null })),
   });
 }
 // A defense picked by someone else's screen: nothing for "No Defense". Catch / Return to Sender take nothing off the
@@ -18086,12 +18128,11 @@ function _applyDefenseSlotCost(target, label) {
 // answered (the GM picking on a slow/absent player's behalf, from the
 // waiting screen below, rather than from a separate _showDefensePicker).
 async function _answerDefense(target, reqId, o) {
-  if (o.teleport) {
+  if (o.react) {
     _rollerBroadcast('defense-busy', { reqId }); // closes the other controller's picker while the spell is cast
     _hideDefenseWaiting();
-    const dodged = await resolveTeleportDefense(target, o.teleport);
-    const chosen = dodged ? { label: o.label, reduction: 0, dodged: true } : null;
-    _rollerBroadcast('defense-response', { reqId, label: o.label, reduction: 0, dodged });
+    const chosen = await resolveReaction(target, o.react);
+    _rollerBroadcast('defense-response', { reqId, label: o.label, reduction: 0, chosen });
     if (_pendingDefense && _pendingDefense.reqId === reqId) _resolveDefenseLocal(reqId, chosen);
     return;
   }
@@ -19204,7 +19245,7 @@ function subscribeMapRealtime() {
       if (!payload) return;
       _closeDefensePicker(payload.reqId); // if the OTHER controller had it open, dismiss it
       if (_pendingDefense && _pendingDefense.reqId === payload.reqId) {
-        _resolveDefenseLocal(payload.reqId, payload.dodged ? { label: payload.label, reduction: 0, dodged: true } : _chosenDefense(payload.label, payload.reduction));
+        _resolveDefenseLocal(payload.reqId, payload.chosen !== undefined ? payload.chosen : _chosenDefense(payload.label, payload.reduction));
       }
     })
     .on('broadcast', { event: 'defense-busy' }, ({ payload }) => { if (payload) _closeDefensePicker(payload.reqId); })
@@ -21135,8 +21176,8 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
     }
   }
 
-  // Reaction teleports (Blink, Fiendish Dodge...): cast instead of any other defense.
-  defenseOptions.push(..._teleportDefenses(target));
+  // Reaction spells (teleports and shields): cast instead of any other defense.
+  defenseOptions.push(..._reactionDefenses(target));
 
   // Cover against missiles: the defender is partly behind a wall, an arrow slit or a crenellation. It takes that share off
   // the to-hit (worked out from the actual target number when the attack is rolled - see _coverageOptions) and it is

@@ -2228,7 +2228,7 @@ test('Teleport', 'a defense is offered only with the action unspent, the Quintes
     T.stub('_knownSpellsFor', () => DEFAULT_SPELLS.filter(s => s.teleportFt));
     T.stub('_totalCastableResource', () => afford);
     T.stub('_spellSuccessRoll', () => 40);
-    const names = () => _teleportDefenses(mapTokens.me).map(o => o.teleport).sort();
+    const names = () => _reactionDefenses(mapTokens.me).map(o => o.react).sort();
     atCombatants = [{ id: _tokenCid(mapTokens.me), slots: _newSlots() }];
     T.eq(names(), ['Blink', 'Fiendish Dodge']);
     atCombatants[0].slots.move = { label: 'Move', startRound: _atSharedRound(), durationRounds: 1 };
@@ -2253,13 +2253,53 @@ test('Teleport', 'a failed defensive cast miscasts and does not move; a good one
     T.stub('_paySpellCost', async () => { log.push('pay'); });
     T.stub('startTeleportPick', async () => { log.push('jump'); return true; });
     T.stub('logCombat', () => {}); T.stub('refreshUI', () => {});
-    T.eq(await resolveTeleportDefense(mapTokens.me, 'Blink'), false);
+    T.eq(await resolveReaction(mapTokens.me, 'Blink'), null);
     T.eq(log.splice(0), ['slot full', 'miscast']);
     roll = true;
-    T.eq(await resolveTeleportDefense(mapTokens.me, 'Blink'), true);
+    T.eq((await resolveReaction(mapTokens.me, 'Blink')).dodged, true);
     T.eq(log.splice(0), ['slot full', 'pay', 'jump']);
     roll = null;
-    T.eq(await resolveTeleportDefense(mapTokens.me, 'Blink'), false);
+    T.eq(await resolveReaction(mapTokens.me, 'Blink'), null);
     T.eq(log, [], 'a cancelled roll costs nothing');
   } finally { atCombatants = savedC; }
+});
+
+test('Shields', 'each class shield uses its own attribute and nullifies its own damage types', async T => {
+  const by = n => DEFAULT_SPELLS.find(s => s.name === n);
+  const ent = { attrs: { Logic: 14, SocialSkills: 11, Knowledge: 12, Intuition: 9 } };
+  const got = ['Mystic Shield', 'Divine Shield', 'Demonic Shield', "Nature's Shield"].map(n => [by(n).magicClass, _shieldReduction(ent, by(n)), _shieldNullifies(by(n)).join('+')]);
+  T.eq(got, [['Arcane', 70, 'shock+quint'], ['Deific', 55, 'slash+pierce'], ['Demonic', 60, 'burn+corrode'], ['Nature', 45, 'crush+freeze']]);
+  T.eq(_shieldNullifies({ nullifies: 'Stab & Smash' }), ['pierce', 'crush']);
+});
+test('Shields', 'a raised shield lowers the hit chance and takes the action; a failed one gives nothing', async T => {
+  const savedC = atCombatants;
+  try {
+    T.map(); T.token('me', 10, 10); atCombatants = [{ id: _tokenCid(mapTokens.me), slots: _newSlots() }];
+    let roll = true; const log = [];
+    T.stub('getEntity', () => ({ type: 'creature', ref: 'creature::me', name: 'Me', attrs: { Logic: 14 } }));
+    T.stub('_tpRollCast', async () => roll);
+    T.stub('atSetSlot', async () => { log.push('slot'); });
+    T.stub('_paySpellCost', async () => { log.push('pay'); });
+    T.stub('_resolveSpellMiscast', async () => { log.push('miscast'); });
+    T.stub('logCombat', () => {}); T.stub('refreshUI', () => {});
+    const got = await resolveReaction(mapTokens.me, 'Mystic Shield');
+    T.eq([got.reduction, got.nullify, got.dodged], [70, ['shock', 'quint'], undefined]);
+    T.eq(log.splice(0), ['slot', 'pay']);
+    roll = false;
+    T.eq(await resolveReaction(mapTokens.me, 'Mystic Shield'), null);
+    T.eq(log, ['slot', 'miscast']);
+  } finally { atCombatants = savedC; }
+});
+test('Shields', 'nullified damage does nothing when the hit lands; other damage still does', async T => {
+  T.map(); T.token('me', 10, 10, 'creature', 'me');
+  let dealt = null;
+  T.stub('applyDamage', async (a, b, dmg) => { dealt = dmg; });
+  T.stub('getEntity', () => null); T.stub('_rollerBroadcast', () => {});
+  T.random(0.99);
+  const ctx = (cat, nullify) => ({ targetEntityType: 'creature', targetEntityId: 'me', targetTokenId: 'me', atkPower: 20,
+    weaponRow: { damageMax: 8, maxPowerMod: 1 }, actionLabel: 'Bolt', damageCategory: cat, shield: nullify && { nullify } });
+  await _applyDamageAfterHit(ctx('shock', ['shock', 'quint']), 'torso', 'Torso', 50);
+  T.eq(dealt, 0, 'shock is nullified');
+  await _applyDamageAfterHit(ctx('burn', ['shock', 'quint']), 'torso', 'Torso', 50);
+  T.ok(dealt > 0, 'burn is not: ' + dealt);
 });

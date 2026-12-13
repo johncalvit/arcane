@@ -1,4 +1,4 @@
-// ═══ TELEPORT SPELLS ═════════════════════════════════════════════════════════
+// ═══ TELEPORT AND REACTION SPELLS ════════════════════════════════════════════
 // A spell with `teleportFt` moves its caster. `teleportSight` (default true): no vision-blocking wall may be in the way;
 // otherwise it is a blind jump - a player may only pick ground they have explored (the GM anywhere), and arriving in a
 // wall or on someone is a mishap. `reaction`: it can also be cast as a DEFENSE against an incoming attack, at round-1
@@ -147,14 +147,22 @@ function _canReact(cid, token) {
   const c = atCombatants.find(x => x.id === cid);
   return !c?.slots || !Object.entries(c.slots).some(([k, s]) => k !== 'move' && s && _slotRemaining(s) > 0);
 }
-// Defense options for a target token: each known reaction teleport they can afford right now.
-function _teleportDefenses(target) {
-  if (!target || mapScalePPF <= 0) return [];
+// Shield spells (`shieldStat`) take the place of a physical shield: the attacker's chance to hit drops by that
+// attribute x `shieldMult`, and the damage types in `nullifies` do nothing if the attack lands anyway.
+function _isShield(spell) { return !!spell?.shieldStat && Number(spell.shieldMult) > 0; }
+function _shieldReduction(ent, spell) { return Math.max(0, Math.round((ent?.attrs?.[spell.shieldStat] || 0) * Number(spell.shieldMult))); }
+function _shieldNullifies(spell) {
+  const alias = { stab: 'pierce', smash: 'crush' };
+  return String(spell.nullifies || '').toLowerCase().split(/[,;&]+/).map(w => w.trim()).filter(Boolean).map(w => alias[w] || w);
+}
+// Defense options for a target token: each known reaction spell they can afford right now.
+function _reactionDefenses(target) {
+  if (!target) return [];
   const cid = _tokenCid(target), ent = cid && getEntity(cid);
   if (!ent || !_canReact(cid, target)) return [];
   return _knownSpellsFor(ent)
-    .filter(sp => sp.reaction && _isTeleport(sp) && _totalCastableResource(ent) >= _spellQuintCost(ent, sp))
-    .map(sp => ({ label: `${sp.name} — vanish (${_spellSuccessRoll(ent, sp, 1)}% to cast)`, reduction: 0, teleport: sp.name }));
+    .filter(sp => sp.reaction && (_isShield(sp) || (_isTeleport(sp) && mapScalePPF > 0)) && _totalCastableResource(ent) >= _spellQuintCost(ent, sp))
+    .map(sp => ({ label: `${sp.name} — ${_isShield(sp) ? `shield −${_shieldReduction(ent, sp)}` : 'vanish'} (${_spellSuccessRoll(ent, sp, 1)}% to cast)`, reduction: 0, react: sp.name }));
 }
 // Resolves when the roller currently on screen is closed.
 function _tpRollerClosed() {
@@ -173,31 +181,38 @@ function _tpRollCast(ent, spell) {
     _rollerCloseCbs.push(() => resolve(result));
   });
 }
-// The defender's own client runs this. True = they got away and the attack finds empty air.
-async function resolveTeleportDefense(target, spellName) {
+// The defender's own client runs this. Returns what the attack now faces ({ dodged } or a shield's { reduction,
+// nullify }), or null when nothing protects them.
+async function resolveReaction(target, spellName) {
   const cid = _tokenCid(target), ent = getEntity(cid), spell = SPELLS.find(s => s.name === spellName);
-  if (!ent || !spell) return false;
+  if (!ent || !spell) return null;
   const ok = await _tpRollCast(ent, spell);
-  if (ok === null) return false;
+  if (ok === null) return null;
   if (atCombatants.some(c => c.id === cid)) await atSetSlot(cid, 'full', spell.name, 1, true); // the round's action, hit or miss
   if (!ok) {
     logCombat(`${ent.name} fails to cast ${spell.name} in time.`, 'roll');
     _resolveSpellMiscast(ent, spell);
     await _tpRollerClosed();
     refreshUI();
-    return false;
+    return null;
   }
   await _paySpellCost(ent, spell);
+  if (_isShield(spell)) {
+    logCombat(`${ent.name} raises ${spell.name}.`, 'good');
+    await _tpRollerClosed(); // the attack roll comes after this one is off the screen
+    refreshUI();
+    return { label: spell.name, reduction: _shieldReduction(ent, spell), nullify: _shieldNullifies(spell) };
+  }
   const moved = await startTeleportPick(cid, spell, { clamp: true });
   refreshUI();
-  return moved;
+  return moved ? { label: spell.name, reduction: 0, dodged: true } : null;
 }
 // The attacker's own client controls the defender too (GM and a creature): ask before the hit roll. Resolves to the
-// chosen teleport option, or null to defend the ordinary way.
-function askTeleportDefense(target, options) {
+// chosen spell option, or null to defend the ordinary way.
+function askReactionDefense(target, options) {
   return new Promise(resolve => {
     const el = document.createElement('div');
-    el.id = 'teleport-ask';
+    el.id = 'reaction-ask';
     el.style.cssText = 'position:fixed;inset:0;z-index:1650;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;font-family:var(--ui-font);';
     const btn = (i, text) => `<button data-i="${i}" style="display:block;width:100%;margin-top:6px;padding:8px 12px;border-radius:5px;border:1px solid var(--gold);background:rgba(201,168,76,0.12);color:var(--text);cursor:pointer;font-family:var(--ui-font);font-size:0.82rem;">${_paEsc(text)}</button>`;
     el.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:22px 26px;min-width:280px;max-width:92vw;">
