@@ -2328,12 +2328,17 @@ test('Spell Book', 'the type filter narrows the list and combines with the class
   try {
     statValues.Quintessence = 3;
     const shown = () => document.getElementById('spellbook-list').innerText;
-    spellBookFilter = 'All'; spellBookType = 'Control'; buildSpellBookPanel();
-    T.ok(shown().includes('Mystic Shield') && !shown().includes('Blink'));
+    spellBookFilter = 'All'; spellBookType = 'Defense'; buildSpellBookPanel();
+    T.ok(shown().includes('Mystic Shield') && shown().includes('Blink') && !shown().includes('Far Step'));
     spellBookFilter = 'Deific'; buildSpellBookPanel();
     T.ok(shown().includes('Divine Shield') && !shown().includes('Mystic Shield'));
     const sel = document.getElementById('spellbook-type');
     sel.value = 'All'; sel.onchange({ target: sel });
     T.eq(spellBookType, 'All');
   } finally { [spellBookFilter, spellBookType, statValues.Quintessence] = saved; }
+});
+
+test('Spell Book', 'every reaction spell is type Defense, and nothing else is', async T => {
+  T.eq(DEFAULT_SPELLS.filter(s => s.spellType === 'Defense').map(s => s.name).sort(), DEFAULT_SPELLS.filter(s => s.reaction).map(s => s.name).sort());
+  T.eq(DEFAULT_SPELLS.filter(s => s.reaction).length, 6);
 });

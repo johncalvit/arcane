@@ -1991,7 +1991,7 @@
           </div>
           <div class="field"><label>Area Size</label><input type="text" id="spf-aoesize" placeholder="e.g. 15 ft radius · 45°, 15 ft radius · 60 ft long, 5 ft wide"></div>
           <div class="field"><label>Spell Type</label>
-            <select id="spf-spelltype"><option value="Attack">Attack</option><option value="Buff/Debuff">Buff/Debuff</option><option value="Control">Control</option><option value="Creation">Creation</option><option value="Summon/Transport">Summon/Transport</option></select>
+            <select id="spf-spelltype"><option value="Attack">Attack</option><option value="Buff/Debuff">Buff/Debuff</option><option value="Control">Control</option><option value="Creation">Creation</option><option value="Defense">Defense</option><option value="Summon/Transport">Summon/Transport</option></select>
           </div>
           <div class="field"><label>Damage Stat (Attack)</label>
             <select id="spf-damagestat"><option value="">—</option>
@@ -6311,23 +6311,23 @@ let editingConsumableIndex = null;
 // see _resolveSpellAoe.
 const DEFAULT_SPELLS = [
   { name:"Mystic Shield", range:"Self", castingTime:0, cost:2, maintained:false,
-    difficultyStat:"Logic", difficultyValue:12, magicClass:"Arcane", targetType:"Self", spellType:"Control",
+    difficultyStat:"Logic", difficultyValue:12, magicClass:"Arcane", targetType:"Self", spellType:"Defense",
     damageMax:0, reaction:true, shieldStat:"Logic", shieldMult:5, nullifies:"shock, quint",
     description:"A defense, cast when you are attacked and still have your action. It takes the place of a physical shield: the attacker's chance to hit drops by Logic x 5, and shock and quintessence damage from that attack is nullified." },
   { name:"Divine Shield", range:"Self", castingTime:0, cost:2, maintained:false,
-    difficultyStat:"SocialSkills", difficultyValue:12, magicClass:"Deific", targetType:"Self", spellType:"Control",
+    difficultyStat:"SocialSkills", difficultyValue:12, magicClass:"Deific", targetType:"Self", spellType:"Defense",
     damageMax:0, reaction:true, shieldStat:"SocialSkills", shieldMult:5, nullifies:"slash, pierce",
     description:"A defense, cast when you are attacked and still have your action. It takes the place of a physical shield: the attacker's chance to hit drops by Social Skills x 5, and slash and stab damage from that attack is nullified." },
   { name:"Demonic Shield", range:"Self", castingTime:0, cost:2, maintained:false,
-    difficultyStat:"Knowledge", difficultyValue:12, magicClass:"Demonic", targetType:"Self", spellType:"Control",
+    difficultyStat:"Knowledge", difficultyValue:12, magicClass:"Demonic", targetType:"Self", spellType:"Defense",
     damageMax:0, reaction:true, shieldStat:"Knowledge", shieldMult:5, nullifies:"burn, corrode",
     description:"A defense, cast when you are attacked and still have your action. It takes the place of a physical shield: the attacker's chance to hit drops by Knowledge x 5, and burn and corrode damage from that attack is nullified." },
   { name:"Nature's Shield", range:"Self", castingTime:0, cost:2, maintained:false,
-    difficultyStat:"Intuition", difficultyValue:12, magicClass:"Nature", targetType:"Self", spellType:"Control",
+    difficultyStat:"Intuition", difficultyValue:12, magicClass:"Nature", targetType:"Self", spellType:"Defense",
     damageMax:0, reaction:true, shieldStat:"Intuition", shieldMult:5, nullifies:"crush, freeze",
     description:"A defense, cast when you are attacked and still have your action. It takes the place of a physical shield: the attacker's chance to hit drops by Intuition x 5, and smash and freeze damage from that attack is nullified." },
   { name:"Blink", range:"Self", castingTime:0, cost:2, maintained:false,
-    difficultyStat:"Logic", difficultyValue:12, magicClass:"Arcane", targetType:"Self", spellType:"Summon/Transport",
+    difficultyStat:"Logic", difficultyValue:12, magicClass:"Arcane", targetType:"Self", spellType:"Defense",
     damageMax:0, teleportFt:30, teleportSight:true, reaction:true,
     description:"Vanish and reappear up to 30 feet away, somewhere you can see. Can be cast as a defense if you still have your action: a success leaves the attack finding empty air." },
   { name:"Dimension Step", range:"Self", castingTime:0, cost:4, maintained:false,
@@ -6339,7 +6339,7 @@ const DEFAULT_SPELLS = [
     damageMax:0, teleportFt:500, teleportSight:false, reaction:false,
     description:"Jump up to 500 feet to somewhere you have seen before, walls or no walls. Arriving inside something solid hurts." },
   { name:"Fiendish Dodge", range:"Self", castingTime:0, cost:1, maintained:false,
-    difficultyStat:"Knowledge", difficultyValue:12, magicClass:"Demonic", targetType:"Self", spellType:"Summon/Transport",
+    difficultyStat:"Knowledge", difficultyValue:12, magicClass:"Demonic", targetType:"Self", spellType:"Defense",
     damageMax:0, teleportFt:3, teleportSight:true, reaction:true,
     description:"A fiend yanks you 3 feet aside. Cast it as a defense if you still have your action: a success leaves the attack finding empty air." },
   { name:"Fire Rose", range:"15 feet", castingTime:2, cost:2, maintained:false,
@@ -8034,7 +8034,7 @@ const SPELL_IMPORT_CHOICES = {
   targetType: ['Self', 'Individual', 'Item', 'Area'],
   aoeShape: ['', 'Circle', 'Sector', 'Line', 'Rectangle'],
   magicClass: ['Arcane', 'Deific', 'Demonic', 'Nature'],
-  spellType: ['Attack', 'Buff/Debuff', 'Control', 'Creation', 'Summon/Transport'],
+  spellType: ['Attack', 'Buff/Debuff', 'Control', 'Creation', 'Defense', 'Summon/Transport'],
 };
 function _spellNameKey(name) { return String(name || '').trim().toLowerCase(); }
 // File contents -> { spells: [normalized spell], errors: [text] }. Never throws on a bad entry: it is reported and skipped.
@@ -9287,6 +9287,7 @@ function gatherConfigData() {
     arcaneBlast: 1,
     teleportSpells: 1,
     shieldSpells: 1,
+    defenseType: 1,
     arcaneGrenade: 1,
     webContent: 1,
     monkContent: 1,
@@ -9338,7 +9339,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261213j';
+const VERSION = 'v0.1.20261213k';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10474,6 +10475,11 @@ function applyConfigData(data) {
   if (data.spells && data.spells.length && data.shieldSpells !== 1) {
     const add = DEFAULT_SPELLS.filter(d => d.shieldStat && !data.spells.some(s => s.name === d.name)).map(d => ({ ...d }));
     data.spells = [...data.spells, ...add];
+    replaceArrayContents(SPELLS, data.spells);
+  }
+  // Configs saved before the Defense spell type: move the reaction spells into it, once.
+  if (data.spells && data.spells.length && data.defenseType !== 1) {
+    data.spells = data.spells.map(s => s.reaction ? { ...s, spellType: 'Defense' } : s);
     replaceArrayContents(SPELLS, data.spells);
   }
   // Configs saved before humanoid natural weapons: add Hand Claws and Kick once (a GM who later deletes them keeps them gone).
