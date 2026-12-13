@@ -9327,7 +9327,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261213h';
+const VERSION = 'v0.1.20261213i';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -14693,11 +14693,12 @@ async function _aoePlayerSave(tokenId) {
   const ent = getEntity(_tokenCid(mapTokens[tokenId]));
   if (!spell || !ent) return;
   _aoeMySaving.add(tokenId);
+  const nullify = await _areaShield(mapTokens[tokenId], spell);
   const target = _aoeResolveSaveTarget(spell, ent);
   openRoller({
     label: `${spell.name} — ${ent.name} saves`,
     target, targetLabel: 'roll under to resist', waive: true,
-    onComplete: (n) => { mapChannel?.send({ type: 'broadcast', event: 'aoe-save-result', payload: { tokenId, n } }); },
+    onComplete: (n) => { mapChannel?.send({ type: 'broadcast', event: 'aoe-save-result', payload: { tokenId, n, nullify } }); },
   });
 }
 // GM side: a player rolled their own save.
@@ -14715,10 +14716,11 @@ async function _aoeReceiveSaveResult(payload) {
   if (token.entity_type === 'character') await ensureEntityLoaded(ref);
   const ent = getEntity(ref);
   if (ent) {
+    const nullify = Array.isArray(payload.nullify) ? payload.nullify : null;
     const target = _aoeResolveSaveTarget(st.spell, ent);
     const saved = n <= 5 || (n < 96 && n <= target);
     const blast = _isBlastSpell(st.spell);
-    const effectText = blast ? await _applyBlast(st, ent, token, saved) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token));
+    const effectText = blast ? await _applyBlast(st, ent, token, saved, nullify) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token, { nullify }));
     logCombat(`${ent.name} rolls ${n} vs ${target}% - ${saved ? 'saves' : 'fails'}${effectText ? ' (' + effectText + ')' : ''}.`, saved && !blast ? 'roll' : 'hit');
     mapChannel?.send({ type: 'broadcast', event: 'aoe-save-effect', payload: { tokenId: token.id, text: effectText || '', saved, blast } });
   }
@@ -14929,7 +14931,7 @@ function _blastTokenWeight(ent, token) {
 }
 
 // Damage for one caught token, and queue its push. Returns the text shown beside its save.
-async function _applyBlast(st, ent, token, saved) {
+async function _applyBlast(st, ent, token, saved, nullify) {
   const spell = st.spell;
   const { radius } = _parseAoeGeometry(spell);
   const c = st.center;
@@ -14939,8 +14941,8 @@ async function _applyBlast(st, ent, token, saved) {
   const dmgMult = (1 - (1 - BLAST.edgeDamage) * frac) * (saved ? 0.5 : 1) * (prone ? BLAST.proneDamage : 1);
   const parts = [];
   if ((spell.damageMax || spell.damageStat) && !spell.drainAttribute) {
-    const t = await _applyAoeFailure(st.casterEnt, spell, ent, token, { dmgMult, skipCondition: saved });
-    if (t) parts.push(saved ? `${t} (saved: half)` : t);
+    const t = await _applyAoeFailure(st.casterEnt, spell, ent, token, { dmgMult, skipCondition: saved, nullify });
+    if (t) parts.push(saved && !/nullifies/.test(t) ? `${t} (saved: half)` : t);
   }
   if (spell.blowback > 0 && c) {
     const stuck = ['held', 'holding', 'carrying', 'webbed'].some(k => ent.conditions?.has(k))
@@ -15204,6 +15206,7 @@ async function _aoeResolveClick(tokenId) {
   const ent = getEntity(ref);
   if (!ent) { if (!st.remaining.length) _aoeResolveFinish(); return; }
 
+  const nullify = await _areaShield(token, st.spell);
   const target = _aoeResolveSaveTarget(st.spell, ent);
   openRoller({
     label: `${st.spell.name} — ${ent.name} saves`,
@@ -15211,7 +15214,7 @@ async function _aoeResolveClick(tokenId) {
     onComplete: async (n) => {
       const saved = n <= 5 || (n < 96 && n <= target); // mirror the roller's crit rules
       const blast = _isBlastSpell(st.spell);
-      const effectText = blast ? await _applyBlast(st, ent, token, saved) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token));
+      const effectText = blast ? await _applyBlast(st, ent, token, saved, nullify) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token, { nullify }));
       const dmgEl = document.getElementById('roller-damage-display');
       if (dmgEl) {
         dmgEl.style.display = 'block';
@@ -15242,11 +15245,12 @@ async function _aoeResolveRemainingFast(includePlayers = true) {
     if (token.entity_type === 'character') await ensureEntityLoaded(ref);
     const ent = getEntity(ref);
     if (!ent) continue;
+    const nullify = await _areaShield(token, st.spell);
     const target = _aoeResolveSaveTarget(st.spell, ent);
     const n = Math.floor(Math.random() * 100) + 1;
     const saved = n <= 5 || (n < 96 && n <= target);
     const blast = _isBlastSpell(st.spell);
-    const effectText = blast ? await _applyBlast(st, ent, token, saved) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token));
+    const effectText = blast ? await _applyBlast(st, ent, token, saved, nullify) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token, { nullify }));
     logCombat(`${ent.name} rolls ${n} vs ${target}% — ${saved ? 'saves' : 'fails'}${effectText ? ' (' + effectText + ')' : ''}.`, saved && !blast ? 'roll' : 'hit');
     await new Promise(res => setTimeout(res, 180));
   }
@@ -15366,7 +15370,13 @@ async function _applyAttributeDrain(spell, ent, token) {
 // to go dig it out of the combat log.
 async function _applyAoeFailure(casterEnt, spell, ent, token, opts = {}) {
   let effectText = '';
-  if (spell.drainAttribute) {
+  // A shield raised against this area wipes out its damage type (and what rides on that damage).
+  const nul = opts.nullify || [];
+  const nulled = spell.drainAttribute === 'Quintessence' ? nul.includes('quint') : !spell.drainAttribute && nul.includes(spell.damageCategory);
+  if (nulled) {
+    effectText = 'shield nullifies it';
+    logCombat(`${ent.name}'s shield nullifies ${spell.name}.`, 'good');
+  } else if (spell.drainAttribute) {
     effectText = await _applyAttributeDrain(spell, ent, token);
   } else {
     const dmgCap = spell.damageMax || (spell.damageStat ? Math.round(casterEnt.attrs[spell.damageStat] || 0) : 0);
@@ -15391,7 +15401,7 @@ async function _applyAoeFailure(casterEnt, spell, ent, token, opts = {}) {
     }
   }
   let condText = '';
-  if (spell.setsCondition && !opts.skipCondition) {
+  if (spell.setsCondition && !opts.skipCondition && !nulled) {
     const roll = Math.floor(Math.random() * 100) + 1;
     if (roll <= (spell.secondaryChance || 100)) {
       await _applySpellCondition(token.id, spell.setsCondition, casterEnt, spell);

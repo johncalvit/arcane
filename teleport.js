@@ -181,6 +181,23 @@ function _tpRollCast(ent, spell) {
     _rollerCloseCbs.push(() => resolve(result));
   });
 }
+// Area spells and blasts: a shield can't stop one landing, but it still nullifies its damage types.
+function _shieldStops(shield, spell) {
+  const nul = _shieldNullifies(shield);
+  if (spell.drainAttribute) return spell.drainAttribute === 'Quintessence' && nul.includes('quint');
+  return nul.includes(spell.damageCategory) && !!(spell.damageMax || spell.damageStat);
+}
+// Before the save: offer a caught token any shield that would help. Returns the nullified types, or null.
+async function _areaShield(token, spell) {
+  const options = _reactionDefenses(token).filter(o => {
+    const sh = SPELLS.find(s => s.name === o.react);
+    return _isShield(sh) && _shieldStops(sh, spell);
+  }).map(o => ({ ...o, label: o.label.replace(/shield −\d+/, 'nullify ' + (spell.drainAttribute ? 'quint' : spell.damageCategory)) }));
+  if (!options.length) return null;
+  const o = await askReactionDefense(token, options, 'No shield');
+  if (!o) return null;
+  return (await resolveReaction(token, o.react))?.nullify || null;
+}
 // The defender's own client runs this. Returns what the attack now faces ({ dodged } or a shield's { reduction,
 // nullify }), or null when nothing protects them.
 async function resolveReaction(target, spellName) {
@@ -209,7 +226,7 @@ async function resolveReaction(target, spellName) {
 }
 // The attacker's own client controls the defender too (GM and a creature): ask before the hit roll. Resolves to the
 // chosen spell option, or null to defend the ordinary way.
-function askReactionDefense(target, options) {
+function askReactionDefense(target, options, declineText = 'Defend another way') {
   return new Promise(resolve => {
     const el = document.createElement('div');
     el.id = 'reaction-ask';
@@ -217,7 +234,7 @@ function askReactionDefense(target, options) {
     const btn = (i, text) => `<button data-i="${i}" style="display:block;width:100%;margin-top:6px;padding:8px 12px;border-radius:5px;border:1px solid var(--gold);background:rgba(201,168,76,0.12);color:var(--text);cursor:pointer;font-family:var(--ui-font);font-size:0.82rem;">${_paEsc(text)}</button>`;
     el.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:22px 26px;min-width:280px;max-width:92vw;">
       <div style="font-size:0.95rem;color:var(--gold2);text-align:center;">${_paEsc(target.label || 'The target')} is attacked</div>
-      ${options.map((o, i) => btn(i, o.label)).join('')}${btn(-1, 'Defend another way')}</div>`;
+      ${options.map((o, i) => btn(i, o.label)).join('')}${btn(-1, declineText)}</div>`;
     el.onclick = e => {
       const b = e.target.closest('[data-i]');
       if (!b) return;

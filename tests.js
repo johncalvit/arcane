@@ -2303,3 +2303,22 @@ test('Shields', 'nullified damage does nothing when the hit lands; other damage 
   await _applyDamageAfterHit(ctx('burn', ['shock', 'quint']), 'torso', 'Torso', 50);
   T.ok(dealt > 0, 'burn is not: ' + dealt);
 });
+
+test('Shields', 'area spells: only a shield that stops the damage type is offered, and it nullifies damage and condition', async T => {
+  T.map(); T.token('me', 10, 10, 'creature', 'me');
+  const sh = n => DEFAULT_SPELLS.find(s => s.name === n);
+  T.ok(_shieldStops(sh('Mystic Shield'), { damageCategory: 'shock', damageMax: 10 }));
+  T.ok(_shieldStops(sh('Mystic Shield'), { drainAttribute: 'Quintessence' }));
+  T.ok(!_shieldStops(sh('Demonic Shield'), { damageCategory: 'shock', damageMax: 10 }));
+  let dealt = 0, conds = 0;
+  T.stub('applyDamage', async (a, b, dmg) => { dealt += dmg; });
+  T.stub('_applySpellCondition', async () => { conds++; });
+  T.stub('_checkDownedState', async () => null); T.stub('getEntity', () => null); T.stub('logCombat', () => {});
+  const ent = { id: 'me', type: 'creature', name: 'Me', ref: 'creature::me' };
+  const spell = { name: 'Blast', damageCategory: 'burn', damageMax: 10, setsCondition: 'burning', secondaryChance: 100 };
+  const text = await _applyAoeFailure({ attrs: {} }, spell, ent, { id: 'me' }, { nullify: ['burn', 'corrode'] });
+  T.eq([text, dealt, conds], ['shield nullifies it', 0, 0]);
+  T.random(0.99);
+  await _applyAoeFailure({ attrs: {} }, spell, ent, { id: 'me' }, { nullify: ['shock'] });
+  T.ok(dealt > 0 && conds === 1);
+});
