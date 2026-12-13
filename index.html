@@ -2014,7 +2014,7 @@
             <select id="spf-halfonsave"><option value="0">No - a save negates it</option><option value="1">Yes - a save halves it (explosions)</option></select>
           </div>
           <div class="field"><label>Blowback (ft, Area explosions)</label><input type="text" id="spf-blowback" placeholder="e.g. 20 - how far a 150 lb person is thrown at the centre; blank = none"></div>
-          <div class="field"><label>Ignite Radius (ft, Area)</label><input type="text" id="spf-igniteradius" placeholder="e.g. 5 - flammable items this close to the centre catch fire; blank = none"></div>
+          <div class="field"><label>Ignite Radius (ft, Area)</label><input type="text" id="spf-igniteradius" placeholder="e.g. 5 - items this close to the centre make a heat save (paper burns, wood catches, metal melts); blank = none"></div>
           <div class="field"><label>Obstacle HP (Creation spells)</label><input type="text" id="spf-obstaclehp" placeholder="e.g. 200 — a Line obstacle this durable, blocking vision+movement, until destroyed or unmaintained"></div>
           <div class="field"><label>Restore Toughness</label><input type="text" id="spf-toughness" placeholder="0"></div>
           <div class="field"><label>Restore Stamina</label><input type="text" id="spf-stamina" placeholder="0"></div>
@@ -13101,7 +13101,8 @@ function renderItemPanel(item) {
   const btnStyle = 'display:block;width:100%;margin-top:6px;padding:7px 10px;border-radius:4px;border:1px solid var(--gold);background:rgba(201,168,76,0.12);color:var(--gold2);cursor:pointer;font-family:var(--ui-font);font-size:0.8rem;';
   const burning = _itemIsBurning(item);
   const burnLeft = _fxParse(item.conditions).find(r => r.burnup);
-  const fireHtml = burning
+  const fireDmg = !burning && _itemPayload(item)?.record?.fireDamage;
+  const fireHtml = fireDmg ? `<div style="font-size:0.75rem;color:#d08a5a;margin:4px 0;">Fire damage: ${_paEsc(fireDmg)}.</div>` : burning
     ? `<div style="font-size:0.78rem;color:#ff6a3d;margin:6px 0;">🔥 On fire${burnLeft ? ` — burns away in ${_paEsc(_fxTimeLeft(burnLeft.e))}` : ''}. It can't be picked up while it burns.</div>`
       + (isGM() ? `<button style="display:block;width:100%;margin-top:6px;padding:7px 10px;border-radius:4px;border:1px solid #4a90c2;background:rgba(74,144,194,0.15);color:#9fd0f0;cursor:pointer;font-family:var(--ui-font);font-size:0.8rem;" onclick="douseItem('${item.id}')">💧 Douse</button>` : '')
     : '';
@@ -14680,40 +14681,146 @@ function _weightFactor(weight) { return Math.min(BLAST.maxLightBonus, BLAST.refW
 function _isBlastSpell(spell) { return !!(spell && spell.targetType === 'Area' && (spell.halfOnSave || spell.blowback > 0)); }
 
 // ═══ FIRE ON THE GROUND ══════════════════════════════════════════════════════
-// A spell with an igniteRadius (feet, e.g. Fireball) sets flammable items lying on the map alight when it goes off: every
-// item token inside the spell's area AND within igniteRadius of its centre (the hottest part of a blast, where the damage
-// is close to full). A burning item:
-//   - carries the 'burning' condition (🔥 beside its label) and lights IGNITE.lightFt around itself like a campfire;
-//   - carries a timed effect (✨ badge, "Fireball - N rounds left"); when the game clock passes it the item has burned
-//     away and its token is removed. Without a running game clock it just burns until the GM douses it;
-//   - can't be picked up while it burns; the GM can Douse it from the item panel (the item survives).
-// Only the GM's client writes item tokens (players cannot), so a player's cast asks the GM's client to do it
-// (the 'aoe-ignite' broadcast). Light sources (torches, campfires...) are already lit and are left alone.
-const IGNITE = { burnSeconds: 60, lightFt: 15 }; // 60 s = 20 combat rounds
-const FLAMMABLE_ITEM_WORDS = /\b(oil|rope|bedroll|blanket|sack|backpack|pouch|scroll|book|paper|parchment|map|rations|cloth|robe|cloak|tent|quiver|arrows?|bolts?|bows?|crossbow|staff|club|greatclub|pole|spear|javelin|net|whip|sling|wood|wooden|barrel|crate|chest|basket|writing kit|healer's kit|lance|pike|glaive|halberd|trident|shield, (small|large))\b/i;
-function _isFlammableItem(name) { return !!name && !_lightEntryFor(name) && FLAMMABLE_ITEM_WORDS.test(name); }
+// A spell with an igniteRadius (feet, e.g. Fireball) scorches the items lying on the map when it goes off: every item
+// token inside the spell's area AND within igniteRadius of its centre (the hottest part of a blast) makes a heat save.
+// What the item is made of decides its odds and what happens to it (ITEM_MATERIALS):
+//   save    d100 roll-under, like every other save: 01-05 always pass, 96-100 always fail (the worst result).
+//   pass    unharmed.
+//   fail    by less than FIRE_DAMAGE.destroyMargin: damaged (scorched / charred / cracked / deformed / warped). The damage
+//           is written on the item (record.fireDamage) so it follows it into a pack.
+//   fail    by that much or more (or 96-100, or an item that was already damaged): destroyed, in the material's way:
+//           paper burns to ash and glass shatters (the item is gone); cloth and wood catch fire (🔥, light, a ✨ timer;
+//           it burns away when the game clock passes the timer unless the GM douses it, which leaves it charred);
+//           soft metal melts into a worthless lump. Hard metal only ever warps; stone isn't hurt.
+// An item's material comes from, in order: its own record.material, an armor piece's `material`, its name (book, rope,
+// bow, potion...), or a weapon/equipment row's `material`. An item none of these place is left alone, and so is a
+// light source (it is already lit). Only the GM's client writes item tokens, so a player's cast asks the GM's client to
+// do it (the 'aoe-ignite' broadcast).
+const ITEM_MATERIALS = {
+  paper:     { save: 5,  damaged: 'scorched', destroyed: 'ash' },
+  cloth:     { save: 25, damaged: 'charred',  destroyed: 'burning' }, // cloth, leather, rope, food
+  wood:      { save: 40, damaged: 'charred',  destroyed: 'burning' },
+  glass:     { save: 50, damaged: 'cracked',  destroyed: 'shattered' },
+  softmetal: { save: 40, damaged: 'deformed', destroyed: 'melted' },  // gold, silver, copper, bronze, brass, lead, tin
+  metal:     { save: 80, damaged: 'warped',   destroyed: null },      // steel and iron: too hot to hold, never melts
+};
+const FIRE_DAMAGE = { destroyMargin: 30, burnSeconds: 60, lightFt: 15 }; // 60 s = 20 combat rounds
+// Words in a material description (a Game Config `material`, e.g. "Steel Plate", "Bronze Scale") -> material class.
+const MATERIAL_WORDS = [
+  [/paper|parchment|vellum|papyrus/i, 'paper'],
+  [/glass|crystal|ceramic|porcelain|clay/i, 'glass'],
+  [/gold|silver|copper|bronze|brass|lead|tin|pewter/i, 'softmetal'],
+  [/steel|iron|mithril|adamant|metal|chain|plate/i, 'metal'],
+  [/wood|bone|horn|bamboo/i, 'wood'],
+  [/cloth|silk|linen|wool|cotton|leather|hide|fur|rope|hemp|padded|quilted|straw|food/i, 'cloth'],
+  [/stone|flint|obsidian|granite|chalk/i, 'stone'],
+];
+// Item NAMES -> material class, first match wins (more specific words first: a Sling Stone is stone, not a sling).
+const ITEM_NAME_MATERIALS = [
+  [/\b(sling stone|whetstone|chalk|flint|stone)\b/i, 'stone'],
+  [/\b(book|tome|scroll|paper|parchment|map|letter|journal|spellbook|notes?)\b/i, 'paper'],
+  [/\b(potion|vial|flask|bottle|lens|mirror|lightning|molotov|grenade)\b/i, 'glass'],
+  [/\b(sling pellet|coins?|crowns?|gold|silver|copper|bronze|brass|ring|necklace|amulet|pendant|circlet)\b/i, 'softmetal'],
+  [/\b(bows?|crossbow|arrows?|bolts?|staff|club|wand|greatclub|pole|spear|javelin|lance|pike|glaive|halberd|trident|blowgun|shield, (small|large)|wood|wooden|barrel|crate|chest|box|ladder)\b/i, 'wood'],
+  [/\b(rope|bedroll|blanket|sack|backpack|pouch|bag|cloth|robe|cloak|tent|quiver|rations|whip|sling|net|leather|boots|gloves|waterskin|kit|hide|padded|climbing gear)\b/i, 'cloth'],
+  [/\b(sword|greatsword|axe|hatchet|battleaxe|greataxe|mace|morningstar|flail|hammer|knife|dagger|rapier|scimitar|crowbar|pick|shovel|chain|manacles|lock|piton|grappling|helmet|helm|mail|plate|buckler|lantern|canteen|caltrops|tools|darts?)\b/i, 'metal'],
+];
+function _materialFromText(text) { const hit = MATERIAL_WORDS.find(([re]) => re.test(text || '')); return hit ? hit[1] : null; }
+// The Game Config row for an item name that has a `material`: weapon (first row), equipment or consumable. Armor pieces
+// are looked up first and on their own (see _itemMaterial).
+function _itemConfigRow(name) {
+  const n = normalizeWeaponName(name || '');
+  return MELEE_WEAPONS.find(r => normalizeWeaponName(r.weapon) === n)
+    || RANGED_WEAPONS.find(r => normalizeWeaponName(r.weapon) === n)
+    || EQUIPMENT.find(r => normalizeWeaponName(r.name) === n)
+    || CONSUMABLES.find(r => normalizeWeaponName(r.name) === n) || null;
+}
+function _itemPayload(token) {
+  const marker = (Array.isArray(token?.conditions) ? token.conditions : []).find(c => c.startsWith('item:'));
+  try { return marker ? JSON.parse(marker.slice(5)) : null; } catch (e) { return null; }
+}
+// Material class of an item token (a key of ITEM_MATERIALS, 'stone', or null when nothing says).
+function _itemMaterial(token) {
+  const rec = _itemPayload(token)?.record || {};
+  if (rec.material) return ITEM_MATERIALS[rec.material] || rec.material === 'stone' ? rec.material : (_materialFromText(rec.material) || 'stone');
+  const name = rec.name || token?.label || '';
+  // An armor piece's material is what it is made of ("Bronze Scale"). A weapon row's material is only its striking
+  // surface, often a list of alternatives ("Steel; Iron; Wood"), so a weapon's name says more (a spear is mostly shaft).
+  const armor = ARMOR_PIECES.find(r => normalizeWeaponName(r.name) === normalizeWeaponName(name));
+  const fromArmor = armor && armor.material ? _materialFromText(armor.material) : null;
+  if (fromArmor) return fromArmor;
+  const hit = ITEM_NAME_MATERIALS.find(([re]) => re.test(name));
+  if (hit) return hit[1];
+  const row = _itemConfigRow(name);
+  return row && row.material ? _materialFromText(String(row.material).split(';')[0]) : null;
+}
 function _itemIsBurning(token) { return !!token && Array.isArray(token.conditions) && token.conditions.includes('burning'); }
-// The item tokens a spell would set alight if its area were centred on `center` (aimed from the caster as cast).
+// Pure: what a heat save of `roll` (1-100) does to an item of `material`. 'unharmed' | 'damaged' | 'destroyed'.
+function _fireOutcome(material, roll, alreadyDamaged) {
+  const m = ITEM_MATERIALS[material];
+  if (!m) return 'unharmed';
+  const pass = roll <= 5 || (roll < 96 && roll <= m.save);
+  if (pass) return 'unharmed';
+  const severe = roll >= 96 || roll - m.save >= FIRE_DAMAGE.destroyMargin || !!alreadyDamaged;
+  return severe && m.destroyed ? 'destroyed' : 'damaged';
+}
+// The item tokens a spell would scorch if its area were centred on `center` (aimed from the caster as cast).
 function _igniteTargets(casterCid, spell, aim, center) {
   const r = Number(spell?.igniteRadius) || 0;
   if (!(r > 0) || !aim || !center || mapScalePPF <= 0) return [];
   return _aoeAffectedTokens(casterCid, spell, aim.xPct, aim.yPct, { items: true })
-    .filter(t => _isFlammableItem(t.label) && !_itemIsBurning(t) && (_pctDistFt(center.xPct, center.yPct, t.x_pct, t.y_pct) ?? Infinity) <= r);
+    .filter(t => !_lightEntryFor(t.label) && !_itemIsBurning(t) && ITEM_MATERIALS[_itemMaterial(t)]
+      && (_pctDistFt(center.xPct, center.yPct, t.x_pct, t.y_pct) ?? Infinity) <= r);
 }
-// GM's client: set the items alight. Returns the labels that caught fire.
+// Rewrite an item token's payload (and label) in one write.
+async function _rewriteItemToken(t, record, label, extraChanges) {
+  const old = _itemPayload(t) || { kind: _lookupItemKind(t.label) };
+  const newLabel = label || t.label;
+  const payload = Object.assign({}, old, { record, kind: newLabel !== t.label ? _lookupItemKind(newLabel) : (old.kind || _lookupItemKind(newLabel)) });
+  const conds = new Set((t.conditions || []).filter(c => !c.startsWith('item:')));
+  conds.add('item:' + JSON.stringify(payload));
+  for (const [c, on] of extraChanges || []) { if (on) conds.add(c); else conds.delete(c); }
+  t.conditions = [...conds]; t.label = newLabel;
+  if (document.getElementById('token-' + t.id) && typeof upsertTokenElement === 'function') upsertTokenElement(t);
+  _refreshTokenBadges(t.id);
+  const { error } = await sb.from('map_tokens').update({ conditions: t.conditions, label: t.label }).eq('id', t.id);
+  if (error) _writeErrorToast(error, 'map_tokens (fire damage)');
+  refreshUI();
+}
+// GM's client: roll each item's heat save and apply the result. Returns [{ label, material, roll, outcome, result }].
 async function _igniteItems(casterEnt, spell, aim, center) {
-  const lit = [];
+  const out = [];
   for (const t of _igniteTargets(casterEnt?.ref, spell, aim, center)) {
-    const changes = [['burning', true]];
-    if (_gameClockOk) changes.push(['fx:' + JSON.stringify({ s: spell.name, c: casterEnt?.name || '', ct: casterEnt?.tokenId || null,
-      e: gameSeconds + IGNITE.burnSeconds, k: 'timed', cond: 'burning', burnup: 1 }), true]);
-    await setConditions(t.id, changes);
-    lit.push(t.label);
+    const material = _itemMaterial(t), m = ITEM_MATERIALS[material];
+    const rec = Object.assign({ name: t.label }, _itemPayload(t)?.record || {});
+    const roll = Math.floor(Math.random() * 100) + 1;
+    const outcome = _fireOutcome(material, roll, rec.fireDamage);
+    let result = 'unharmed';
+    if (outcome === 'damaged') {
+      result = m.damaged;
+      await _rewriteItemToken(t, Object.assign({}, rec, { fireDamage: m.damaged }));
+    } else if (outcome === 'destroyed') {
+      result = m.destroyed;
+      if (m.destroyed === 'burning') {
+        result = 'catches fire';
+        const changes = [['burning', true]];
+        if (_gameClockOk) changes.push(['fx:' + JSON.stringify({ s: spell.name, c: casterEnt?.name || '', ct: casterEnt?.tokenId || null,
+          e: gameSeconds + FIRE_DAMAGE.burnSeconds, k: 'timed', cond: 'burning', burnup: 1 }), true]);
+        await setConditions(t.id, changes);
+      } else if (m.destroyed === 'melted') {
+        const wt = rec.wt != null ? rec.wt : (rec.unitWt != null ? rec.unitWt * (rec.qty || 1) : undefined);
+        await _rewriteItemToken(t, { name: `Melted ${rec.name}`, wt, material: 'stone', fireDamage: 'melted' }, `Melted ${rec.name}`);
+      } else {
+        result = m.destroyed === 'ash' ? 'burns to ash' : m.destroyed;
+        await removeToken(t.id);
+      }
+    }
+    out.push({ label: rec.name, material, roll, outcome, result });
+    logCombat(`${spell.name}: ${rec.name} (${material}, saves on ${m.save}%) rolls ${roll} - ${result}.`, outcome === 'unharmed' ? 'roll' : 'hit');
   }
-  if (lit.length) logCombat(`${spell.name} sets ${lit.join(', ')} alight.`, 'hit');
-  return lit;
+  return out;
 }
-// Any client: ignite here if this is the GM, otherwise hand it to the GM's client.
+// Any client: scorch here if this is the GM, otherwise hand it to the GM's client.
 async function _igniteAoe(casterEnt, spell, aim, center) {
   if (!(Number(spell?.igniteRadius) > 0)) return;
   if (isGM()) { await _igniteItems(casterEnt, spell, aim, center); return; }
@@ -14725,14 +14832,15 @@ function _aoeReceiveIgnite(payload) {
   const casterEnt = getEntity(payload.casterCid);
   if (spell && casterEnt) _igniteItems(casterEnt, spell, payload.aim, payload.center);
 }
-// GM: put the fire out. The item survives, and its burn-away timer goes with the flames.
+// GM: put the fire out. The item survives, charred, and its burn-away timer goes with the flames.
 async function douseItem(tokenId) {
   const t = mapTokens[tokenId];
   if (!t || !isGM() || !_itemIsBurning(t)) return;
   const changes = [['burning', false]];
   for (const r of _fxParse(getConditions(tokenId))) if (r.burnup) changes.push([r.marker, false]);
-  await setConditions(tokenId, changes);
-  logCombat(`${t.label} is doused.`, 'roll');
+  const rec = Object.assign({ name: t.label }, _itemPayload(t)?.record || {}, { fireDamage: 'charred' });
+  await _rewriteItemToken(t, rec, null, changes);
+  logCombat(`${t.label} is doused, charred but whole.`, 'roll');
   if (typeof renderItemPanel === 'function') renderItemPanel(mapTokens[tokenId] || t);
 }
 
@@ -27017,7 +27125,7 @@ function _lightEmitters() {
     let ft = 0;
     if (t.entity_type === 'item') {
       ft = _lightFeetFor(t.label);
-      if (_itemIsBurning(t)) ft = Math.max(ft, IGNITE.lightFt); // set alight by a spell (see IGNITE)
+      if (_itemIsBurning(t)) ft = Math.max(ft, FIRE_DAMAGE.lightFt); // set alight by a spell (see FIRE ON THE GROUND)
     } else if (t.entity_type === 'character' || t.entity_type === 'creature') {
       const held = getEntity(_refForToken(t))?.held || {};
       ft = Math.max(_lightFeetFor(held.right), _lightFeetFor(held.left));

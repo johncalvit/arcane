@@ -56,7 +56,19 @@ A melee critical miss (an attack roll of 96 or more always misses) can go wrong:
 
 **Area spell saves.** When an area spell catches people, each caught token pulses. A player clicks their own pulsing token to roll their own save (the GM's screen applies the result); the GM clicks any other token to roll for it. The panel's **Roll Creatures Automatically** handles monsters in one go, and **Roll for Players Too** covers anyone who is away.
 
-**Fire on the ground.** A spell with an **Ignite Radius** (Game Config > Spells, in feet) sets flammable items lying on the map alight when it goes off, if they are inside its area and that close to its centre. Rope, bedrolls, scrolls, sacks, oil, bows, arrows, staffs and other wooden shafts catch; metal gear does not, and torches, lanterns and campfires are already lit. Fireball (see `content/spells/`) uses 5 ft: the heart of the blast, where its damage is close to full. A burning item shows 🔥 by its label, lights about 15 ft around it, and carries a ✨ timer. When the game clock passes the timer (20 rounds), the item has burned away and disappears. Nobody can pick it up while it burns. The GM can **💧 Douse** it from the item's panel, and then the item survives. Without a game clock it burns until doused. Items on the ground never count as caught by an area spell, and they make no save.
+**Fire on the ground.** A spell with an **Ignite Radius** (Game Config > Spells, in feet) scorches the items lying on the map when it goes off, if they are inside its area and that close to its centre. Fireball (see `content/spells/`) uses 5 ft, the heart of the blast where its damage is close to full. Each item makes a heat save (d100, roll under), and what it is made of sets its odds and how it fails:
+
+| Material | Save | Failed save | Badly failed (by 30+, a 96-100, or already damaged) |
+|---|---|---|---|
+| Paper (books, scrolls, maps) | 5% | scorched | burns to ash (gone) |
+| Cloth, leather, rope, food | 25% | charred | catches fire |
+| Wood (bows, arrows, staffs, spears and polearms, clubs, wooden shields) | 40% | charred | catches fire |
+| Glass (potions, flasks, bottles, mirrors) | 50% | cracked | shatters (gone) |
+| Soft metal (gold, silver, copper, bronze, rings, coins) | 40% | deformed | melts into a worthless lump |
+| Steel and iron (swords, axes, hammers, tools, plate) | 80% | warped | warped (steel doesn't melt) |
+| Stone | not affected | | |
+
+An item's material comes from, in order: a `material` on the item itself, an armor piece's material ("Bronze Scale"), the item's name, or a weapon's or equipment's Game Config material. An item none of these place, and any light source, is left alone. Damage is recorded on the item (shown in its panel) and goes with it into a pack. Every roll is written to the Journal. A burning item shows 🔥, lights about 15 ft around it and carries a ✨ timer. When the game clock passes the timer (20 rounds), it has burned away and disappears. Nobody can pick it up while it burns. The GM can **💧 Douse** it from the item's panel, which leaves it charred but whole. Without a game clock it burns until doused. Items on the ground never count as caught by an area spell, and they make no creature save.
 
 **Importing spells (GM).** Game Config > Spells > **📥 Import Spells** adds spells from a JSON file and saves, without touching the rest of the configuration (**Import Configuration** replaces everything). The file can hold one spell, a list of spells, or a `"spells"` list, so an exported configuration also works. Spells whose names you don't have are added. If a name is already in your list, you are asked once whether the file's version replaces yours or is skipped. Entries the game can't use are skipped with a message saying why. `content/spells/README.md` describes the fields, and `content/spells/fireball.json` is a ready-made example.
 

@@ -26,8 +26,8 @@ Fields worth knowing for area spells:
 | `saveFormula` | the save everyone caught rolls (all area spells use `Power + Speed + Physical Coordination`) |
 | `halfOnSave` | `true` makes it an explosion: a save halves the damage and damage fades to half at the edge |
 | `blowback` | feet a 150 lb body is thrown at the centre (0 = no push) |
-| `igniteRadius` | feet from the centre within which flammable items on the ground catch fire (0 = none) |
+| `igniteRadius` | feet from the centre within which items on the ground make a heat save. Their material decides the odds and the result: paper burns to ash, cloth and wood catch fire, glass shatters, soft metal melts, steel warps (0 = none; see the Fire on the ground table in PLAY_MODE_QUICK_START.md) |
 
 ## Files
 
-- `fireball.json`: the D&D classic adapted to Arcane. A 20 ft burst of Burn damage up to 14, a save halves it, damage fades toward the edge, and flammable items within 5 ft of the centre catch fire.
+- `fireball.json`: the D&D classic adapted to Arcane. A 20 ft burst of Burn damage up to 14, a save halves it, damage fades toward the edge, and items within 5 ft of the centre make a heat save by material.
