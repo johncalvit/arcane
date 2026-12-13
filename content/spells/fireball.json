@@ -1,0 +1,38 @@
+{
+  "spells": [
+    {
+      "name": "Fireball",
+      "range": "150 feet",
+      "castingTime": 1,
+      "cost": 6,
+      "maintained": false,
+      "difficultyStat": "Logic",
+      "difficultyValue": 15,
+      "magicClass": "Arcane",
+      "targetType": "Area",
+      "aoeShape": "Circle",
+      "aoeSize": "20 ft radius",
+      "spellType": "Attack",
+      "damageStat": "",
+      "damageCategory": "burn",
+      "damageMax": 14,
+      "hitFormula": "",
+      "saveFormula": "Power + Speed + Physical Coordination",
+      "drainAttribute": "",
+      "halfOnSave": true,
+      "blowback": 0,
+      "igniteRadius": 5,
+      "obstacleHp": 0,
+      "restoreToughness": 0,
+      "restoreStamina": 0,
+      "restoreBlood": 0,
+      "clears": "",
+      "setsCondition": "",
+      "secondaryChance": 0,
+      "buffAttr": "",
+      "buffAmount": 0,
+      "buffMinutes": "",
+      "description": "A bright flame streaks from the caster's pointing finger to a spot up to 150 feet away and blossoms with a low roar into a 20-foot burst of flame. Everyone caught takes up to d14 Burn damage, hottest at the heart of the blast and fading toward the edge; a successful Power+Speed+Coordination save halves it. The flames make almost no push. Within 5 feet of the centre the heat is enough to ruin what lies on the ground: books and scrolls burn to ash, cloth and wood catch fire, glass shatters and soft metals like gold and bronze melt, unless each item's heat save spares it. Friends in the area burn just the same."
+    }
+  ]
+}
