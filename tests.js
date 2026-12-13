@@ -1994,6 +1994,19 @@ test('Diary', 'entries save with player and date, newest first, and only the own
   } finally { document.getElementById('diary-modal')?.remove(); _diaryEditing = null; _diaryEntries = []; currentCampaignId = savedCamp; currentUser = savedUser; }
 });
 
+test('Spells', 'spell text cannot smuggle markup or script into the page', async T => {
+  const keep = SPELLS.slice();
+  const evil = '<img src=x onerror=alert(1)>';
+  try {
+    replaceArrayContents(SPELLS, [{ name: "Hunter's " + evil, magicClass: evil, spellType: 'a" onmouseover="x', targetType: '&#39;);x\\', range: evil, description: evil, alsoClasses: [evil], cost: 2 }]);
+    const sp = SPELLS[0];
+    const all = JSON.stringify([sp.name, sp.magicClass, sp.spellType, sp.targetType, sp.range, sp.description, sp.alsoClasses]);
+    T.ok(!/[<>]|&#/.test(all) && !sp.spellType.includes('"') && !sp.targetType.includes('\\'), 'neutralised: ' + all);
+    T.ok(sp.name.startsWith("Hunter's ") && sp.cost === 2, 'apostrophes and numbers are left alone');
+  } finally { replaceArrayContents(SPELLS, keep); }
+  T.eq(_cleanSpell({ description: 'Fire & Ice' }).description, 'Fire & Ice');
+});
+
 test('Diary', 'note formatting cannot smuggle script through a crafted link or image', async T => {
   const nasty = ['![a]([x](https://e.com/ onerror=window.zz=1))', '![a]([[x]])', '[[![a](b" onerror="1)]]', '[x](https://e.com/![a](onerror=1))', '<img src=x onerror=1>', '**![a](*x*)**'];
   for (const text of nasty) {
