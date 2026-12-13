@@ -2005,3 +2005,109 @@ test('Diary', 'note formatting cannot smuggle script through a crafted link or i
   const ok = renderDocumentBody('**bold** [site](https://e.com) ![pic](https://e.com/a.png)', []);
   T.ok(/<strong>bold<\/strong>/.test(ok) && /href="https:\/\/e.com"/.test(ok) && /<img src="https:\/\/e.com\/a.png"/.test(ok), 'normal formatting still works: ' + ok);
 });
+
+// ── Import Spells (merge) ────────────────────────────────────────────────────
+test('Spell import', 'accepts one spell, a list, or a "spells" list, and fills blanks like the spell form', async T => {
+  const one = _spellsFromImport({ name: 'Spark' });
+  T.eq(one.errors, []); T.eq(one.spells.length, 1);
+  T.eq(one.spells[0].targetType, 'Self'); T.eq(one.spells[0].cost, 0); T.eq(one.spells[0].igniteRadius, 0); T.eq(one.spells[0].alsoClasses, []);
+  T.eq(_spellsFromImport([{ name: 'A' }, { name: 'B' }]).spells.map(s => s.name), ['A', 'B']);
+  T.eq(_spellsFromImport({ _version: 1, spells: [{ name: 'C' }] }).spells.map(s => s.name), ['C']);
+  T.ok(_spellsFromImport({ foo: 1 }).errors.length === 1, 'a file with no spells is reported');
+  const n = _spellsFromImport({ name: ' Bolt ', cost: '4', halfOnSave: 'true', futureField: 'kept' }).spells[0];
+  T.eq([n.name, n.cost, n.halfOnSave, n.futureField], ['Bolt', 4, true, 'kept'], 'trimmed, coerced, unknown fields kept');
+});
+test('Spell import', 'bad entries are skipped with a reason; the good ones still come in', async T => {
+  const r = _spellsFromImport([{ name: 'Good' }, { cost: 3 }, { name: 'Odd', targetType: 'Planet' }, { name: 'NaN', cost: 'lots' }, 'text']);
+  T.eq(r.spells.map(s => s.name), ['Good']);
+  T.eq(r.errors.length, 4, r.errors.join(' | '));
+  T.ok(r.errors.some(e => /Planet/.test(e)) && r.errors.some(e => /cost should be a number/.test(e)) && r.errors.some(e => /no name/.test(e)));
+  const dup = _spellsFromImport([{ name: 'Twice', cost: 1 }, { name: 'twice', cost: 2 }]);
+  T.eq(dup.spells.length, 1); T.eq(dup.spells[0].cost, 2, 'the last copy wins'); T.eq(dup.errors.length, 1);
+});
+test('Spell import', 'merge adds new spells at the end and never drops existing ones', async T => {
+  const have = [{ name: 'Glow', cost: 1 }, { name: 'Web', cost: 3 }];
+  const keep = _mergeSpells(have, [{ name: 'web', cost: 9 }, { name: 'Fireball', cost: 6 }], false);
+  T.eq(keep.merged.map(s => s.name + s.cost), ['Glow1', 'Web3', 'Fireball6']);
+  T.eq([keep.added, keep.replaced, keep.skipped], [['Fireball'], [], ['web']]);
+  const repl = _mergeSpells(have, [{ name: 'web', cost: 9 }], true);
+  T.eq(repl.merged.map(s => s.name + s.cost), ['Glow1', 'web9'], 'replaced in place');
+  T.eq(have.length, 2, 'the original list is not changed');
+});
+test('Spell import', 'the sample content/spells/fireball.json imports cleanly as a castable blast', async T => {
+  const res = await fetch('content/spells/fireball.json');
+  T.ok(res.ok, 'sample file not found');
+  const { spells, errors } = _spellsFromImport(await res.json());
+  T.eq(errors, []); T.eq(spells.length, 1);
+  const fb = spells[0];
+  T.eq([fb.name, fb.targetType, fb.aoeShape, fb.damageCategory], ['Fireball', 'Area', 'Circle', 'burn']);
+  T.ok(_BUILT_AOE_SHAPES.includes(fb.aoeShape), 'shape is buildable');
+  T.ok(_isBlastSpell(fb), 'half on save + falloff');
+  T.eq(fb.blowback, 0);
+  T.eq(_parseAoeGeometry(fb).radius, 20);
+  T.ok(fb.igniteRadius > 0 && fb.igniteRadius < 20, 'ignites only near the centre');
+});
+
+// ── Fire on the ground (igniteRadius) ────────────────────────────────────────
+test('Fire', 'items on the ground are never area-spell targets; opts.items asks for them instead', async T => {
+  const _fireSpell = { name: 'Fireball', targetType: 'Area', aoeShape: 'Circle', aoeSize: '20 ft radius', damageMax: 14, damageCategory: 'burn', halfOnSave: true, igniteRadius: 5 };
+  T.map();
+  T.token('caster', 10, 10); T.token('orc', 50, 50); T.token('rope', 51, 50, 'item');
+  T.stub('_pathFindToken', () => mapTokens.caster);
+  T.eq(_aoeAffectedTokens('creature::caster', _fireSpell, 50, 50).map(t => t.id), ['orc']);
+  T.eq(_aoeAffectedTokens('creature::caster', _fireSpell, 50, 50, { items: true }).map(t => t.id), ['rope']);
+});
+test('Fire', 'only flammable items near the centre catch; light sources and burning items are left alone', async T => {
+  const _fireSpell = { name: 'Fireball', targetType: 'Area', aoeShape: 'Circle', aoeSize: '20 ft radius', damageMax: 14, damageCategory: 'burn', halfOnSave: true, igniteRadius: 5 };
+  T.map();
+  T.token('caster', 10, 10);
+  T.stub('_pathFindToken', () => mapTokens.caster);
+  const mk = (id, label, x, conds) => { const t = T.token(id, x, 50, 'item', null, conds); t.label = label; return t; };
+  mk('a', 'Rope, Hemp', 52);          // 2 ft from centre
+  mk('b', 'Bedroll', 55);             // 5 ft: on the line, catches
+  mk('c', 'Scroll Case', 56);         // 6 ft: hot, but not the hottest part
+  mk('d', 'Sword, Long', 50);         // metal
+  mk('e', 'Torch', 51);               // already a light
+  mk('f', 'Oil Flask', 49, ['burning']); // already burning
+  T.eq(_igniteTargets('creature::caster', _fireSpell, { xPct: 50, yPct: 50 }, { xPct: 50, yPct: 50 }).map(t => t.id).sort(), ['a', 'b']);
+  T.eq(_igniteTargets('creature::caster', Object.assign({}, _fireSpell, { igniteRadius: 0 }), { xPct: 50, yPct: 50 }, { xPct: 50, yPct: 50 }), [], 'no igniteRadius, no fire');
+  T.ok(_isFlammableItem('Arrows (×20)') && _isFlammableItem('Bow, Hunting') && !_isFlammableItem('Mace') && !_isFlammableItem('Campfire'));
+});
+test('Fire', 'an ignited item burns (light, timer) and is gone when the game clock passes its burn time', async T => {
+  const _fireSpell = { name: 'Fireball', targetType: 'Area', aoeShape: 'Circle', aoeSize: '20 ft radius', damageMax: 14, damageCategory: 'burn', halfOnSave: true, igniteRadius: 5 };
+  T.map(); const rec = T.fakeWrites();
+  const q = { update: () => q, delete: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q);
+  T.stub('isGM', () => true); T.stub('drawSentinelRanges', () => {});
+  T.stubObj(window, '_gameClockOk', true); T.stubObj(window, 'gameSeconds', 1000);
+  const removed = [];
+  T.stub('removeToken', async id => { removed.push(id); delete mapTokens[id]; });
+  T.token('caster', 10, 10);
+  T.stub('_pathFindToken', () => mapTokens.caster);
+  const rope = T.token('rope', 50, 50, 'item'); rope.label = 'Rope, Hemp';
+  const lit = await _igniteItems({ ref: 'creature::caster', name: 'Zed', tokenId: 'caster' }, _fireSpell, { xPct: 50, yPct: 50 }, { xPct: 50, yPct: 50 });
+  T.eq(lit, ['Rope, Hemp']);
+  T.ok(_itemIsBurning(mapTokens.rope), 'burning');
+  const fx = _fxParse(mapTokens.rope.conditions);
+  T.eq([fx.length, fx[0].burnup, fx[0].e], [1, 1, 1000 + IGNITE.burnSeconds]);
+  T.ok(_lightEmitters().some(L => L.ft === IGNITE.lightFt), 'a burning rope sheds light');
+  await _expireSpellEffects();
+  T.eq(removed, [], 'still burning before its time');
+  gameSeconds = 1000 + IGNITE.burnSeconds;
+  await _expireSpellEffects();
+  T.eq(removed, ['rope'], 'burned away');
+  T.ok(rec.log.some(t => /burns away/.test(t)), rec.log.join(' | '));
+});
+test('Fire', 'a burning item cannot be picked up; the GM can douse it and it survives', async T => {
+  const _fireSpell = { name: 'Fireball', targetType: 'Area', aoeShape: 'Circle', aoeSize: '20 ft radius', damageMax: 14, damageCategory: 'burn', halfOnSave: true, igniteRadius: 5 };
+  T.map(); const rec = T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q);
+  T.stub('isGM', () => true); T.stub('drawSentinelRanges', () => {}); T.stub('renderItemPanel', () => {});
+  const marker = 'fx:' + JSON.stringify({ s: 'Fireball', e: 5000, k: 'timed', cond: 'burning', burnup: 1 });
+  const rope = T.token('rope', 50, 50, 'item', null, ['burning', marker]); rope.label = 'Rope, Hemp';
+  await pickUpItem('rope', 'char::nobody');
+  T.ok(rec.toasts.some(t => /on fire/.test(t)), 'refused: ' + rec.toasts.join(' | '));
+  await douseItem('rope');
+  T.eq(mapTokens.rope.conditions, [], 'fire and its burn-away timer are both gone');
+});

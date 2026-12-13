@@ -1,0 +1,33 @@
+# Spell files
+
+JSON files of spells that a GM can add to a campaign with **Game Config → Spells → 📥 Import Spells**.
+
+Importing adds the file's spells to the campaign's spell list and saves. The rest of the configuration is not touched (unlike **Import Configuration**, which replaces everything). A spell whose name is already in the list (case ignored) is only replaced if the GM says so when asked; otherwise the GM's own version is kept.
+
+## Format
+
+A file can hold any of these:
+
+- one spell object: `{ "name": "Fireball", ... }`
+- a list of spells: `[ { ... }, { ... } ]`
+- an object with a `"spells"` list: `{ "spells": [ ... ] }`. The sample files use this form, and an exported `arcane-config.json` has it too, so its spells can be merged into another campaign.
+
+Each spell uses the same fields as the spell form and the built-in spells (`DEFAULT_SPELLS` in index.html). Only `name` is required. A missing field gets the same blank or zero the spell form would give it, and fields the game doesn't know are kept. An entry is skipped, with a message, if:
+
+- it has no name
+- a number field holds something that isn't a number
+- `targetType`, `aoeShape`, `magicClass` or `spellType` isn't one of the values the spell form offers
+
+Fields worth knowing for area spells:
+
+| Field | Meaning |
+|---|---|
+| `aoeShape` / `aoeSize` | `Circle` + "20 ft radius", `Sector` + "45°, 15 ft radius", `Line` + "60 ft long, 5 ft wide" |
+| `saveFormula` | the save everyone caught rolls (all area spells use `Power + Speed + Physical Coordination`) |
+| `halfOnSave` | `true` makes it an explosion: a save halves the damage and damage fades to half at the edge |
+| `blowback` | feet a 150 lb body is thrown at the centre (0 = no push) |
+| `igniteRadius` | feet from the centre within which flammable items on the ground catch fire (0 = none) |
+
+## Files
+
+- `fireball.json`: the D&D classic adapted to Arcane. A 20 ft burst of Burn damage up to 14, a save halves it, damage fades toward the edge, and flammable items within 5 ft of the centre catch fire.

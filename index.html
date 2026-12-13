@@ -1956,6 +1956,8 @@
         mechanically active yet — see the spell's own notes.
       </p>
       <button class="btn" onclick="openSpellForm(null)" style="margin-bottom:16px;">+ Add Spell</button>
+      <button class="btn" onclick="document.getElementById('import-spells-file').click()" style="margin-bottom:16px;" title="Add spells from a JSON file (one spell, a list, or any file with a &quot;spells&quot; list such as an exported configuration). Spells you already have are kept; you are asked before any with the same name are replaced.">📥 Import Spells</button>
+      <input type="file" id="import-spells-file" accept=".json,application/json" style="display:none" onchange="importSpellsFile(this)">
 
       <div id="spell-form" style="display:none;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:18px 20px;margin-bottom:20px;">
         <h3 id="spell-form-title" style="margin-top:0;">New Spell</h3>
@@ -2012,6 +2014,7 @@
             <select id="spf-halfonsave"><option value="0">No - a save negates it</option><option value="1">Yes - a save halves it (explosions)</option></select>
           </div>
           <div class="field"><label>Blowback (ft, Area explosions)</label><input type="text" id="spf-blowback" placeholder="e.g. 20 - how far a 150 lb person is thrown at the centre; blank = none"></div>
+          <div class="field"><label>Ignite Radius (ft, Area)</label><input type="text" id="spf-igniteradius" placeholder="e.g. 5 - flammable items this close to the centre catch fire; blank = none"></div>
           <div class="field"><label>Obstacle HP (Creation spells)</label><input type="text" id="spf-obstaclehp" placeholder="e.g. 200 — a Line obstacle this durable, blocking vision+movement, until destroyed or unmaintained"></div>
           <div class="field"><label>Restore Toughness</label><input type="text" id="spf-toughness" placeholder="0"></div>
           <div class="field"><label>Restore Stamina</label><input type="text" id="spf-stamina" placeholder="0"></div>
@@ -7877,6 +7880,7 @@ function openSpellForm(index) {
   document.getElementById('spf-drainattribute').value  = row ? (row.drainAttribute || '') : '';
   document.getElementById('spf-halfonsave').value      = row && row.halfOnSave ? '1' : '0';
   document.getElementById('spf-blowback').value        = row && row.blowback ? row.blowback : '';
+  document.getElementById('spf-igniteradius').value    = row && row.igniteRadius ? row.igniteRadius : '';
   document.getElementById('spf-obstaclehp').value      = row && row.obstacleHp ? row.obstacleHp : '';
   document.getElementById('spf-toughness').value       = row ? row.restoreToughness : '';
   document.getElementById('spf-stamina').value         = row ? row.restoreStamina : '';
@@ -7924,6 +7928,7 @@ function saveSpell() {
     drainAttribute: document.getElementById('spf-drainattribute').value.trim(),
     halfOnSave: document.getElementById('spf-halfonsave').value === '1',
     blowback: parseFloat(document.getElementById('spf-blowback').value) || 0,
+    igniteRadius: parseFloat(document.getElementById('spf-igniteradius').value) || 0,
     obstacleHp: parseFloat(document.getElementById('spf-obstaclehp').value) || 0,
     restoreToughness: parseFloat(document.getElementById('spf-toughness').value) || 0,
     restoreStamina: parseFloat(document.getElementById('spf-stamina').value) || 0,
@@ -7946,6 +7951,104 @@ function saveSpell() {
   writeConfigToDisk();
   closeSpellForm();
   buildSpellManagerTable();
+}
+
+// ── Import Spells (merge) ───────────────────────────────────────────────────────
+// Adds spells from a JSON file WITHOUT replacing the rest of the config (Import Configuration replaces everything).
+// The file can hold one spell object, an array of them, or anything with a "spells" array (an exported
+// configuration works). Spells are matched by name, ignoring case: new names are added at the end of the list; for a
+// name you already have you are asked once whether the file's version replaces yours (in place) or is skipped.
+// Fields a spell leaves out get the same blanks the spell form would give it, and fields this version of the game
+// doesn't know are kept as they are.
+const SPELL_FIELD_DEFAULTS = {
+  name: '', range: '', castingTime: 0, cost: 0, memoryCost: 0, maintained: false,
+  difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
+  targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
+  damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
+  halfOnSave: false, blowback: 0, igniteRadius: 0, obstacleHp: 0,
+  restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
+  buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
+};
+const SPELL_IMPORT_CHOICES = {
+  targetType: ['Self', 'Individual', 'Item', 'Area'],
+  aoeShape: ['', 'Circle', 'Sector', 'Line', 'Rectangle'],
+  magicClass: ['Arcane', 'Deific', 'Demonic', 'Nature'],
+  spellType: ['Attack', 'Buff/Debuff', 'Control', 'Creation', 'Summon/Transport'],
+};
+function _spellNameKey(name) { return String(name || '').trim().toLowerCase(); }
+// File contents -> { spells: [normalized spell], errors: [text] }. Never throws on a bad entry: it is reported and skipped.
+function _spellsFromImport(data) {
+  const list = Array.isArray(data) ? data
+    : (data && Array.isArray(data.spells)) ? data.spells
+    : (data && typeof data === 'object' && 'name' in data) ? [data]
+    : null;
+  if (!list) return { spells: [], errors: ['The file has no spells in it: expected a spell, a list of spells, or a "spells" list.'] };
+  const spells = [], errors = [], seen = new Map();
+  list.forEach((raw, i) => {
+    const where = `Entry ${i + 1}`;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errors.push(`${where}: not a spell object.`); return; }
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    if (!name) { errors.push(`${where}: has no name.`); return; }
+    const sp = Object.assign({}, SPELL_FIELD_DEFAULTS, raw, { name });
+    const bad = [];
+    for (const [k, def] of Object.entries(SPELL_FIELD_DEFAULTS)) {
+      if (typeof def === 'number') {
+        if (sp[k] === '' || sp[k] == null) { sp[k] = 0; continue; }
+        const n = Number(sp[k]);
+        if (Number.isFinite(n)) sp[k] = n; else bad.push(`${k} should be a number`);
+      } else if (typeof def === 'boolean') sp[k] = sp[k] === true || sp[k] === 'true' || sp[k] === 1 || sp[k] === '1';
+      else if (Array.isArray(def)) { if (!Array.isArray(sp[k])) sp[k] = []; }
+      else if (sp[k] == null) sp[k] = '';
+      else sp[k] = String(sp[k]);
+    }
+    for (const [k, ok] of Object.entries(SPELL_IMPORT_CHOICES))
+      if (!ok.includes(sp[k])) bad.push(`${k} "${sp[k]}" should be one of ${ok.filter(Boolean).join(', ')}`);
+    if (bad.length) { errors.push(`${name}: ${bad.join('; ')}.`); return; }
+    const key = _spellNameKey(name);
+    if (seen.has(key)) { errors.push(`${name}: listed more than once in the file; the last one is used.`); spells[seen.get(key)] = sp; return; }
+    seen.set(key, spells.length);
+    spells.push(sp);
+  });
+  return { spells, errors };
+}
+// Pure merge: existing list + incoming -> { merged, added, replaced, skipped } (names). Order is kept; new ones go last.
+function _mergeSpells(existing, incoming, replaceExisting) {
+  const merged = existing.map(x => x);
+  const added = [], replaced = [], skipped = [];
+  for (const sp of incoming) {
+    const i = merged.findIndex(x => _spellNameKey(x.name) === _spellNameKey(sp.name));
+    if (i === -1) { merged.push(sp); added.push(sp.name); }
+    else if (replaceExisting) { merged[i] = sp; replaced.push(sp.name); }
+    else skipped.push(sp.name);
+  }
+  return { merged, added, replaced, skipped };
+}
+async function importSpellsFile(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); }
+  catch (e) { alert(`"${file.name}" isn't valid JSON: ${e.message}`); return; }
+  const { spells, errors } = _spellsFromImport(data);
+  if (!spells.length) { alert(`No spells imported from "${file.name}".\n\n${errors.join('\n')}`); return; }
+  const clashes = spells.filter(sp => SPELLS.some(x => _spellNameKey(x.name) === _spellNameKey(sp.name)));
+  let replace = false;
+  if (clashes.length) replace = confirm(`${clashes.length === 1 ? 'This spell is' : 'These spells are'} already in your list: ${clashes.map(x => x.name).join(', ')}.\n\n` +
+    `OK: replace ${clashes.length === 1 ? 'it' : 'them'} with the file's version.\nCancel: keep yours and add only the new spells.`);
+  const res = _mergeSpells(SPELLS, spells, replace);
+  const note = errors.length ? `\n\nSkipped or corrected:\n${errors.join('\n')}` : '';
+  if (!res.added.length && !res.replaced.length) { alert(`Nothing to import: you already have ${res.skipped.join(', ')}.${note}`); return; }
+  replaceArrayContents(SPELLS, res.merged);
+  buildSpellManagerTable();
+  const parts = [];
+  if (res.added.length) parts.push(`added ${res.added.join(', ')}`);
+  if (res.replaced.length) parts.push(`replaced ${res.replaced.join(', ')}`);
+  if (res.skipped.length) parts.push(`kept your ${res.skipped.join(', ')}`);
+  const { error } = await writeConfigToSupabase();
+  if (error) setConfigStatus(`Spells imported here (${parts.join('; ')}) but saving failed: ${error.message}`, false);
+  else setConfigStatus(`Spells imported and saved: ${parts.join('; ')}.`, true);
+  if (errors.length) alert(`Imported from "${file.name}": ${parts.join('; ')}.${note}`);
 }
 
 function deleteSpell(index) {
@@ -9160,7 +9263,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261212a';
+const VERSION = 'v0.1.20261213a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10913,6 +11016,11 @@ async function _expireSpellEffects() {
         await setCondition(t.id, 'buff:' + r.buff, false);
         if (![...getConditions(t.id)].some(c => c.startsWith('buff:'))) await setCondition(t.id, 'buffed', false);
       }
+      if (r.burnup && t.entity_type === 'item') { // the fire has run its course: the item has burned away
+        logCombat(`${t.label} burns away.`, 'hit');
+        await removeToken(t.id);
+        break;
+      }
       logCombat(`${r.s}${r.c ? ' (' + r.c + ')' : ''} fades from ${t.label}.`, 'roll');
     }
   }
@@ -12639,6 +12747,7 @@ async function pickUpItem(itemTokenId, grabberRef) {
   const item = mapTokens[itemTokenId];
   if (!item || item.entity_type !== 'item') return;
   if (_isFixedLight(item.label)) { showToast(`A ${item.label} can't be picked up.`, 'warn'); return; }
+  if (_itemIsBurning(item)) { showToast(`The ${item.label} is on fire.`, 'warn'); return; }
   const marker = (Array.isArray(item.conditions) ? item.conditions : []).find(c => c.startsWith('item:'));
   let payload = null; try { payload = marker ? JSON.parse(marker.slice(5)) : null; } catch (e) {}
   const name   = item.label || payload?.record?.name || 'item';
@@ -12990,7 +13099,13 @@ function renderItemPanel(item) {
   const range = mapScalePPF > 0 ? 5 : 8; // 5 ft, or 8% on an uncalibrated map
   const cands = _adjacentControllableChars(item, range);
   const btnStyle = 'display:block;width:100%;margin-top:6px;padding:7px 10px;border-radius:4px;border:1px solid var(--gold);background:rgba(201,168,76,0.12);color:var(--gold2);cursor:pointer;font-family:var(--ui-font);font-size:0.8rem;';
-  const btns = cands.length
+  const burning = _itemIsBurning(item);
+  const burnLeft = _fxParse(item.conditions).find(r => r.burnup);
+  const fireHtml = burning
+    ? `<div style="font-size:0.78rem;color:#ff6a3d;margin:6px 0;">🔥 On fire${burnLeft ? ` — burns away in ${_paEsc(_fxTimeLeft(burnLeft.e))}` : ''}. It can't be picked up while it burns.</div>`
+      + (isGM() ? `<button style="display:block;width:100%;margin-top:6px;padding:7px 10px;border-radius:4px;border:1px solid #4a90c2;background:rgba(74,144,194,0.15);color:#9fd0f0;cursor:pointer;font-family:var(--ui-font);font-size:0.8rem;" onclick="douseItem('${item.id}')">💧 Douse</button>` : '')
+    : '';
+  const btns = burning ? '' : cands.length
     ? cands.map(c => {
         const isChar = c.entity_type === 'character';
         const ref = isChar ? 'char::' + c.entity_id : 'creature::' + c.id;
@@ -13013,6 +13128,7 @@ function renderItemPanel(item) {
     </div>
     <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:2px;">On the ground.</div>
     ${wtStr ? `<div style="font-size:0.72rem;color:var(--text);margin-bottom:6px;">${wtStr}</div>` : ''}
+    ${fireHtml}
     ${btns}`;
 }
 // Fraction of a token's legs that are injured — feeds the movement penalty.
@@ -14373,7 +14489,8 @@ async function _resolveSpellObstacle(casterEnt, spell, aoePoint) {
 // what's drawn/highlighted while aiming and what actually gets hit on
 // release can never drift apart. Returns [] if there's nothing to compute
 // against yet (no map, no aim point).
-function _aoeAffectedTokens(casterCid, spell, aimXPct, aimYPct) {
+// Creatures and characters caught by the area; with opts.items, the item tokens lying in it instead (see _igniteTargets).
+function _aoeAffectedTokens(casterCid, spell, aimXPct, aimYPct, opts) {
   const { radius, angle, length, width } = _parseAoeGeometry(spell);
   const shape = spell.aoeShape;
   const casterToken = _pathFindToken(casterCid);
@@ -14390,6 +14507,7 @@ function _aoeAffectedTokens(casterCid, spell, aimXPct, aimYPct) {
   return Object.values(mapTokens).filter(t => {
     if (t.id === casterToken.id && !spell._grenade) return false; // a grenade catches its own thrower too
     if (!t.entity_type || !t.entity_id) return false;
+    if ((t.entity_type === 'item') !== !!opts?.items) return false; // an item on the ground has no save to make
     const tFt = toFt(t.x_pct, t.y_pct);
     if (shape === 'Sector') {
       const dist = Math.hypot(tFt.x - casterFt.x, tFt.y - casterFt.y);
@@ -14418,12 +14536,12 @@ async function _resolveSpellAoe(casterEnt, spell, aoePoint) {
   if (!casterToken || mapScalePPF <= 0 || !aoePoint) { showToast('No map/scale to resolve the area.', 'error'); return; }
 
   const targets = _aoeAffectedTokens(casterEnt.ref, spell, aoePoint.xPct, aoePoint.yPct);
+  // An explosion radiates from the clicked point (Circle); a cone or beam radiates from the caster.
+  const center = spell.aoeShape === 'Circle' ? { xPct: aoePoint.xPct, yPct: aoePoint.yPct } : { xPct: casterToken.x_pct, yPct: casterToken.y_pct };
+  await _igniteAoe(casterEnt, spell, { xPct: aoePoint.xPct, yPct: aoePoint.yPct }, center); // the ground catches fire whether or not anyone is caught
 
   if (!targets.length) { showToast(`${spell.name} catches no one.`, 'warn'); return; }
   logCombat(`${spell.name} catches ${targets.length} in the area.`, 'roll');
-
-  // An explosion radiates from the clicked point (Circle); a cone or beam radiates from the caster.
-  const center = spell.aoeShape === 'Circle' ? { xPct: aoePoint.xPct, yPct: aoePoint.yPct } : { xPct: casterToken.x_pct, yPct: casterToken.y_pct };
   await _resolveAoeFlagged(casterEnt, spell, targets, center);
 }
 
@@ -14560,6 +14678,63 @@ const BLAST = {
 };
 function _weightFactor(weight) { return Math.min(BLAST.maxLightBonus, BLAST.refWeight / weight); }
 function _isBlastSpell(spell) { return !!(spell && spell.targetType === 'Area' && (spell.halfOnSave || spell.blowback > 0)); }
+
+// ═══ FIRE ON THE GROUND ══════════════════════════════════════════════════════
+// A spell with an igniteRadius (feet, e.g. Fireball) sets flammable items lying on the map alight when it goes off: every
+// item token inside the spell's area AND within igniteRadius of its centre (the hottest part of a blast, where the damage
+// is close to full). A burning item:
+//   - carries the 'burning' condition (🔥 beside its label) and lights IGNITE.lightFt around itself like a campfire;
+//   - carries a timed effect (✨ badge, "Fireball - N rounds left"); when the game clock passes it the item has burned
+//     away and its token is removed. Without a running game clock it just burns until the GM douses it;
+//   - can't be picked up while it burns; the GM can Douse it from the item panel (the item survives).
+// Only the GM's client writes item tokens (players cannot), so a player's cast asks the GM's client to do it
+// (the 'aoe-ignite' broadcast). Light sources (torches, campfires...) are already lit and are left alone.
+const IGNITE = { burnSeconds: 60, lightFt: 15 }; // 60 s = 20 combat rounds
+const FLAMMABLE_ITEM_WORDS = /\b(oil|rope|bedroll|blanket|sack|backpack|pouch|scroll|book|paper|parchment|map|rations|cloth|robe|cloak|tent|quiver|arrows?|bolts?|bows?|crossbow|staff|club|greatclub|pole|spear|javelin|net|whip|sling|wood|wooden|barrel|crate|chest|basket|writing kit|healer's kit|lance|pike|glaive|halberd|trident|shield, (small|large))\b/i;
+function _isFlammableItem(name) { return !!name && !_lightEntryFor(name) && FLAMMABLE_ITEM_WORDS.test(name); }
+function _itemIsBurning(token) { return !!token && Array.isArray(token.conditions) && token.conditions.includes('burning'); }
+// The item tokens a spell would set alight if its area were centred on `center` (aimed from the caster as cast).
+function _igniteTargets(casterCid, spell, aim, center) {
+  const r = Number(spell?.igniteRadius) || 0;
+  if (!(r > 0) || !aim || !center || mapScalePPF <= 0) return [];
+  return _aoeAffectedTokens(casterCid, spell, aim.xPct, aim.yPct, { items: true })
+    .filter(t => _isFlammableItem(t.label) && !_itemIsBurning(t) && (_pctDistFt(center.xPct, center.yPct, t.x_pct, t.y_pct) ?? Infinity) <= r);
+}
+// GM's client: set the items alight. Returns the labels that caught fire.
+async function _igniteItems(casterEnt, spell, aim, center) {
+  const lit = [];
+  for (const t of _igniteTargets(casterEnt?.ref, spell, aim, center)) {
+    const changes = [['burning', true]];
+    if (_gameClockOk) changes.push(['fx:' + JSON.stringify({ s: spell.name, c: casterEnt?.name || '', ct: casterEnt?.tokenId || null,
+      e: gameSeconds + IGNITE.burnSeconds, k: 'timed', cond: 'burning', burnup: 1 }), true]);
+    await setConditions(t.id, changes);
+    lit.push(t.label);
+  }
+  if (lit.length) logCombat(`${spell.name} sets ${lit.join(', ')} alight.`, 'hit');
+  return lit;
+}
+// Any client: ignite here if this is the GM, otherwise hand it to the GM's client.
+async function _igniteAoe(casterEnt, spell, aim, center) {
+  if (!(Number(spell?.igniteRadius) > 0)) return;
+  if (isGM()) { await _igniteItems(casterEnt, spell, aim, center); return; }
+  mapChannel?.send({ type: 'broadcast', event: 'aoe-ignite', payload: { spellName: spell.name, casterCid: casterEnt.ref, aim, center } });
+}
+function _aoeReceiveIgnite(payload) {
+  if (!isGM() || !payload) return;
+  const spell = SPELLS.find(s => s.name === payload.spellName);
+  const casterEnt = getEntity(payload.casterCid);
+  if (spell && casterEnt) _igniteItems(casterEnt, spell, payload.aim, payload.center);
+}
+// GM: put the fire out. The item survives, and its burn-away timer goes with the flames.
+async function douseItem(tokenId) {
+  const t = mapTokens[tokenId];
+  if (!t || !isGM() || !_itemIsBurning(t)) return;
+  const changes = [['burning', false]];
+  for (const r of _fxParse(getConditions(tokenId))) if (r.burnup) changes.push([r.marker, false]);
+  await setConditions(tokenId, changes);
+  logCombat(`${t.label} is doused.`, 'roll');
+  if (typeof renderItemPanel === 'function') renderItemPanel(mapTokens[tokenId] || t);
+}
 
 function _blastTokenWeight(ent, token) {
   let w = 0;
@@ -18637,6 +18812,8 @@ function subscribeMapRealtime() {
     .on('broadcast', { event: 'aoe-resolve-start' }, ({ payload }) => {
       _aoeReceiveResolveStart(payload);
     })
+    // A player's spell set the ground alight (see _igniteAoe) - only the GM's client can write item tokens.
+    .on('broadcast', { event: 'aoe-ignite' }, ({ payload }) => { _aoeReceiveIgnite(payload); })
     // The GM finished resolving an AOE this client cast remotely — let the
     // original await in _resolveAoeFlagged/_resolveSpellAoe complete.
     .on('broadcast', { event: 'aoe-resolve-done' }, ({ payload }) => {
@@ -26840,6 +27017,7 @@ function _lightEmitters() {
     let ft = 0;
     if (t.entity_type === 'item') {
       ft = _lightFeetFor(t.label);
+      if (_itemIsBurning(t)) ft = Math.max(ft, IGNITE.lightFt); // set alight by a spell (see IGNITE)
     } else if (t.entity_type === 'character' || t.entity_type === 'creature') {
       const held = getEntity(_refForToken(t))?.held || {};
       ft = Math.max(_lightFeetFor(held.right), _lightFeetFor(held.left));
