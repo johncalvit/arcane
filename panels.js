@@ -1540,6 +1540,9 @@ function _dlgRender(body) {
     .concat(plan.map(ch => `<option value="${_paEsc(ch.key)}">${_paEsc(ch.label)}</option>`)).join('');
   const selStyle = 'font-size:0.75rem;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:4px 6px;font-family:var(--ui-font);';
 
+  // A dead combatant can be taken out of the round from here (the GM's call, so only the GM sees it).
+  const offerDrop = conds.has('dead') && !c.dropped && isGM();
+
   body.innerHTML = `
     <h3 style="margin:0 0 2px;">${_paEsc(c.name)} — Round ${round}</h3>
     <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:8px;">${_paEsc(summary)}</div>
@@ -1559,7 +1562,8 @@ function _dlgRender(body) {
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
       <button class="at-btn" data-dact="close">Close</button>
-      <button class="at-btn primary" data-dact="end-turn">✓ End Turn</button>
+      <button class="at-btn${offerDrop ? '' : ' primary'}" data-dact="end-turn">✓ End Turn</button>
+      ${offerDrop ? '<button class="at-btn primary" data-dact="end-turn-drop" title="Skip them for the rest of the fight - the token stays on the map">✓ End Turn &amp; Drop</button>' : ''}
     </div>`;
 
   body.dataset.mode = 'combat';
@@ -2475,6 +2479,10 @@ async function _dlgAct(d, id, body) {
     case 'end-turn':
       atAcceptAction(id);
       atCloseModal();
+      break;
+    case 'end-turn-drop':
+      atCloseModal();
+      atSetDropped(id, true); // also ends the turn when it is theirs; anyone else's turn is left alone
       break;
     case 'close':
       atCloseModal();

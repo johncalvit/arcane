@@ -1826,6 +1826,30 @@ test('Combat', 'dropping the combatant whose turn it is ends their turn; droppin
   } finally { atCombatants = savedC; atActiveIdx = savedIdx; atCombatActive = savedActive; }
 });
 
+test('Combat', 'the GM can End Turn & Drop a dead combatant from the action dialog', async T => {
+  const savedC = atCombatants, savedIdx = atActiveIdx, savedActive = atCombatActive;
+  const box = document.createElement('div');
+  try {
+    atCombatants = [{ id: 'char::a', name: 'A', initiative: 20, slots: _newSlots() }, { id: 'char::b', name: 'B', initiative: 10, slots: _newSlots() }];
+    atActiveIdx = 0; atCombatActive = true;
+    let advanced = 0, gm = true;
+    const conds = new Set(['dead']);
+    T.stub('isGM', () => gm);
+    T.stub('atNext', async () => { advanced++; });
+    T.stub('renderAtList', () => {}); T.stub('atCloseModal', () => {});
+    T.stub('getEntity', () => ({ type: 'creature', id: 'a', ref: 'char::a', name: 'A', conditions: conds, held: {}, attrs: {}, stats: {}, damage: {}, skills: {}, bodyType: 'Humanoid' }));
+    const has = () => { _dlgCombatantId = 'char::a'; _dlgRender(box); return !!box.querySelector('[data-dact="end-turn-drop"]'); };
+    T.ok(has(), 'offered to the GM for the dead');
+    gm = false; T.ok(!has(), 'not to players'); gm = true;
+    conds.clear(); T.ok(!has(), 'not for the living'); conds.add('dead');
+    has();
+    await _dlgClick({ target: box.querySelector('[data-dact="end-turn-drop"]') });
+    T.ok(atCombatants[0].dropped, 'dropped');
+    T.eq(advanced, 1, 'and the turn moved on, once');
+    T.ok(!has(), 'not offered once dropped');
+  } finally { atCombatants = savedC; atActiveIdx = savedIdx; atCombatActive = savedActive; }
+});
+
 test('Map', "the 'map not calibrated' warning waits until the map's saved scale has been read", async T => {
   const saved = { ppf: mapScalePPF, ready: _mapScaleReadyFor, warned: _lightScaleWarnedMap, mid: activeMapId, w: mapImgW, h: mapImgH };
   let tmpSvg = null;
