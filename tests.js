@@ -2322,3 +2322,18 @@ test('Shields', 'area spells: only a shield that stops the damage type is offere
   await _applyAoeFailure({ attrs: {} }, spell, ent, { id: 'me' }, { nullify: ['shock'] });
   T.ok(dealt > 0 && conds === 1);
 });
+
+test('Spell Book', 'the type filter narrows the list and combines with the class filter', async T => {
+  const saved = [spellBookFilter, spellBookType, statValues.Quintessence];
+  try {
+    statValues.Quintessence = 3;
+    const shown = () => document.getElementById('spellbook-list').innerText;
+    spellBookFilter = 'All'; spellBookType = 'Control'; buildSpellBookPanel();
+    T.ok(shown().includes('Mystic Shield') && !shown().includes('Blink'));
+    spellBookFilter = 'Deific'; buildSpellBookPanel();
+    T.ok(shown().includes('Divine Shield') && !shown().includes('Mystic Shield'));
+    const sel = document.getElementById('spellbook-type');
+    sel.value = 'All'; sel.onchange({ target: sel });
+    T.eq(spellBookType, 'All');
+  } finally { [spellBookFilter, spellBookType, statValues.Quintessence] = saved; }
+});
