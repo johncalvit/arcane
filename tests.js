@@ -2196,3 +2196,70 @@ test('Fire', 'a burning item cannot be picked up; the GM can douse it and it sur
   T.ok(!conds.includes('burning') && !conds.some(c => c.startsWith('fx:')), 'fire and its burn-away timer are both gone: ' + conds.join(', '));
   T.eq(_itemPayload(mapTokens.rope).record.fireDamage, 'charred');
 });
+
+// ── Teleport spells ──────────────────────────────────────────────────────────
+test('Teleport', 'the four spells exist, and only Blink and Fiendish Dodge are defenses', async T => {
+  const tp = DEFAULT_SPELLS.filter(s => s.teleportFt);
+  T.eq(tp.map(s => s.name).sort(), ['Blink', 'Dimension Step', 'Far Step', 'Fiendish Dodge']);
+  T.eq(tp.filter(s => s.reaction).map(s => s.name).sort(), ['Blink', 'Fiendish Dodge']);
+  T.eq(tp.filter(s => !s.teleportSight).map(s => s.name), ['Far Step']);
+});
+test('Teleport', 'a destination must be in range and in sight; a defense click is pulled back to range', async T => {
+  T.map(); T.token('me', 10, 10);
+  const sp = { name: 'Blink', teleportFt: 30, teleportSight: true };
+  const pctFt = ft => ft * mapScalePPF / mapImgW * 100;
+  T.eq(_teleportAim(mapTokens.me, sp, 10 + pctFt(20), 10).ok, true);
+  T.ok(/Out of range/.test(_teleportAim(mapTokens.me, sp, 10 + pctFt(40), 10).why));
+  const c = _teleportAim(mapTokens.me, sp, 10 + pctFt(40), 10, { clamp: true });
+  T.ok(c.ok && Math.abs(_tpFt(10, 10, c.xPct, c.yPct) - 30) < 0.1, 'clamped to 30 ft');
+  T.stub('_sentinelLineOfSight', () => false);
+  T.ok(/line of sight/.test(_teleportAim(mapTokens.me, sp, 10 + pctFt(5), 10).why));
+  T.stub('_tpExplored', () => false);
+  const far = { name: 'Far Step', teleportFt: 500, teleportSight: false };
+  T.ok(/already seen/.test(_teleportAim(mapTokens.me, far, 10 + pctFt(5), 10).why), 'players: explored ground only');
+  T.ok(_teleportAim(mapTokens.me, far, 10 + pctFt(5), 10, { isGm: true }).ok, 'the GM may pick anywhere');
+});
+test('Teleport', 'a defense is offered only with the action unspent, the Quintessence, and able to act', async T => {
+  const savedC = atCombatants;
+  try {
+    T.map(); T.token('me', 10, 10);
+    let afford = 10;
+    T.stub('getEntity', () => ({ type: 'creature', ref: 'creature::me', name: 'Me', conditions: new Set(), attrs: {}, stats: {}, skills: {} }));
+    T.stub('_knownSpellsFor', () => DEFAULT_SPELLS.filter(s => s.teleportFt));
+    T.stub('_totalCastableResource', () => afford);
+    T.stub('_spellSuccessRoll', () => 40);
+    const names = () => _teleportDefenses(mapTokens.me).map(o => o.teleport).sort();
+    atCombatants = [{ id: _tokenCid(mapTokens.me), slots: _newSlots() }];
+    T.eq(names(), ['Blink', 'Fiendish Dodge']);
+    atCombatants[0].slots.move = { label: 'Move', startRound: _atSharedRound(), durationRounds: 1 };
+    T.eq(names().length, 2, 'having moved does not spend the action');
+    atCombatants[0].slots.right = { label: 'Slash', startRound: _atSharedRound(), durationRounds: 1 };
+    T.eq(names(), [], 'action already used');
+    atCombatants[0].slots.right = null; afford = 1;
+    T.eq(names(), ['Fiendish Dodge'], 'only what they can pay for');
+    mapTokens.me.conditions = ['stunned']; T.eq(names(), [], 'stunned');
+  } finally { atCombatants = savedC; }
+});
+test('Teleport', 'a failed defensive cast miscasts and does not move; a good one pays and jumps', async T => {
+  const savedC = atCombatants;
+  try {
+    T.map(); T.token('me', 10, 10); atCombatants = [{ id: _tokenCid(mapTokens.me), slots: _newSlots() }];
+    const log = [];
+    let roll = false;
+    T.stub('getEntity', () => ({ type: 'creature', ref: 'creature::me', name: 'Me' }));
+    T.stub('_tpRollCast', async () => roll);
+    T.stub('atSetSlot', async (c, slot) => { log.push('slot ' + slot); });
+    T.stub('_resolveSpellMiscast', async () => { log.push('miscast'); });
+    T.stub('_paySpellCost', async () => { log.push('pay'); });
+    T.stub('startTeleportPick', async () => { log.push('jump'); return true; });
+    T.stub('logCombat', () => {}); T.stub('refreshUI', () => {});
+    T.eq(await resolveTeleportDefense(mapTokens.me, 'Blink'), false);
+    T.eq(log.splice(0), ['slot full', 'miscast']);
+    roll = true;
+    T.eq(await resolveTeleportDefense(mapTokens.me, 'Blink'), true);
+    T.eq(log.splice(0), ['slot full', 'pay', 'jump']);
+    roll = null;
+    T.eq(await resolveTeleportDefense(mapTokens.me, 'Blink'), false);
+    T.eq(log, [], 'a cancelled roll costs nothing');
+  } finally { atCombatants = savedC; }
+});

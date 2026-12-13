@@ -2015,6 +2015,9 @@
           </div>
           <div class="field"><label>Blowback (ft, Area explosions)</label><input type="text" id="spf-blowback" placeholder="e.g. 20 - how far a 150 lb person is thrown at the centre; blank = none"></div>
           <div class="field"><label>Ignite Radius (ft, Area)</label><input type="text" id="spf-igniteradius" placeholder="e.g. 5 - items this close to the centre make a heat save (paper burns, wood catches, metal melts); blank = none"></div>
+          <div class="field"><label>Teleport Distance (ft)</label><input type="text" id="spf-teleport" placeholder="e.g. 30 - moves the caster; Target Type: Self. blank = none"></div>
+          <div class="field"><label>Teleport Needs Sight</label><select id="spf-teleportsight"><option value="1">Yes - walls block it</option><option value="0">No - anywhere already explored</option></select></div>
+          <div class="field"><label>Usable as a Defense (teleports)</label><select id="spf-reaction"><option value="0">No</option><option value="1">Yes - cast against an attack</option></select></div>
           <div class="field"><label>Obstacle HP (Creation spells)</label><input type="text" id="spf-obstaclehp" placeholder="e.g. 200 — a Line obstacle this durable, blocking vision+movement, until destroyed or unmaintained"></div>
           <div class="field"><label>Restore Toughness</label><input type="text" id="spf-toughness" placeholder="0"></div>
           <div class="field"><label>Restore Stamina</label><input type="text" id="spf-stamina" placeholder="0"></div>
@@ -6293,6 +6296,22 @@ let editingConsumableIndex = null;
 // that formula (a save) rather than the caster rolling a hitFormula attack;
 // see _resolveSpellAoe.
 const DEFAULT_SPELLS = [
+  { name:"Blink", range:"Self", castingTime:0, cost:2, maintained:false,
+    difficultyStat:"Logic", difficultyValue:12, magicClass:"Arcane", targetType:"Self", spellType:"Summon/Transport",
+    damageMax:0, teleportFt:30, teleportSight:true, reaction:true,
+    description:"Vanish and reappear up to 30 feet away, somewhere you can see. Can be cast as a defense if you still have your action: a success leaves the attack finding empty air." },
+  { name:"Dimension Step", range:"Self", castingTime:0, cost:4, maintained:false,
+    difficultyStat:"Logic", difficultyValue:14, magicClass:"Arcane", targetType:"Self", spellType:"Summon/Transport",
+    damageMax:0, teleportFt:100, teleportSight:true, reaction:false,
+    description:"Step through to a spot up to 100 feet away that you can see." },
+  { name:"Far Step", range:"Self", castingTime:0, cost:8, maintained:false,
+    difficultyStat:"Logic", difficultyValue:16, magicClass:"Arcane", targetType:"Self", spellType:"Summon/Transport",
+    damageMax:0, teleportFt:500, teleportSight:false, reaction:false,
+    description:"Jump up to 500 feet to somewhere you have seen before, walls or no walls. Arriving inside something solid hurts." },
+  { name:"Fiendish Dodge", range:"Self", castingTime:0, cost:1, maintained:false,
+    difficultyStat:"Knowledge", difficultyValue:12, magicClass:"Demonic", targetType:"Self", spellType:"Summon/Transport",
+    damageMax:0, teleportFt:3, teleportSight:true, reaction:true,
+    description:"A fiend yanks you 3 feet aside. Cast it as a defense if you still have your action: a success leaves the attack finding empty air." },
   { name:"Fire Rose", range:"15 feet", castingTime:2, cost:2, maintained:false,
     difficultyStat:"Knowledge", difficultyValue:14, magicClass:"Demonic", targetType:"Area",
     aoeShape:"Sector", aoeSize:"45°, 15 ft radius", spellType:"Attack",
@@ -7881,6 +7900,9 @@ function openSpellForm(index) {
   document.getElementById('spf-halfonsave').value      = row && row.halfOnSave ? '1' : '0';
   document.getElementById('spf-blowback').value        = row && row.blowback ? row.blowback : '';
   document.getElementById('spf-igniteradius').value    = row && row.igniteRadius ? row.igniteRadius : '';
+  document.getElementById('spf-teleport').value        = row && row.teleportFt ? row.teleportFt : '';
+  document.getElementById('spf-teleportsight').value   = row && row.teleportSight === false ? '0' : '1';
+  document.getElementById('spf-reaction').value        = row && row.reaction ? '1' : '0';
   document.getElementById('spf-obstaclehp').value      = row && row.obstacleHp ? row.obstacleHp : '';
   document.getElementById('spf-toughness').value       = row ? row.restoreToughness : '';
   document.getElementById('spf-stamina').value         = row ? row.restoreStamina : '';
@@ -7929,6 +7951,9 @@ function saveSpell() {
     halfOnSave: document.getElementById('spf-halfonsave').value === '1',
     blowback: parseFloat(document.getElementById('spf-blowback').value) || 0,
     igniteRadius: parseFloat(document.getElementById('spf-igniteradius').value) || 0,
+    teleportFt: parseFloat(document.getElementById('spf-teleport').value) || 0,
+    teleportSight: document.getElementById('spf-teleportsight').value !== '0',
+    reaction: document.getElementById('spf-reaction').value === '1',
     obstacleHp: parseFloat(document.getElementById('spf-obstaclehp').value) || 0,
     restoreToughness: parseFloat(document.getElementById('spf-toughness').value) || 0,
     restoreStamina: parseFloat(document.getElementById('spf-stamina').value) || 0,
@@ -7965,7 +7990,7 @@ const SPELL_FIELD_DEFAULTS = {
   difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
   targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
   damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
-  halfOnSave: false, blowback: 0, igniteRadius: 0, obstacleHp: 0,
+  halfOnSave: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, obstacleHp: 0,
   restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
   buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
 };
@@ -9224,6 +9249,7 @@ function gatherConfigData() {
     techniqueExtras: TECHNIQUE_EXTRAS_VERSION,
     humanoidNaturals: 2,
     arcaneBlast: 1,
+    teleportSpells: 1,
     arcaneGrenade: 1,
     webContent: 1,
     monkContent: 1,
@@ -9275,7 +9301,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261213f';
+const VERSION = 'v0.1.20261213g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10400,6 +10426,12 @@ function applyConfigData(data) {
   if (data.spells && data.spells.length && data.arcaneBlast !== 1) {
     const ab = DEFAULT_SPELLS.find(s => s.name === 'Arcane Blast');
     if (ab && !data.spells.some(s => s.name === ab.name)) data.spells = [...data.spells, { ...ab }];
+  }
+  // Configs saved before the teleport spells: add them once (a GM who later deletes them keeps them gone).
+  if (data.spells && data.spells.length && data.teleportSpells !== 1) {
+    const add = DEFAULT_SPELLS.filter(d => d.teleportFt && !data.spells.some(s => s.name === d.name)).map(d => ({ ...d }));
+    data.spells = [...data.spells, ...add];
+    replaceArrayContents(SPELLS, data.spells);
   }
   // Configs saved before humanoid natural weapons: add Hand Claws and Kick once (a GM who later deletes them keeps them gone).
   if (data.meleeWeapons && data.meleeWeapons.length && data.humanoidNaturals !== 2)
@@ -15838,6 +15870,8 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
           await _resolveSpellAoe(casterEnt, spell, aoePoint);
         } else {
           await _applySpellEffectToTarget(spell, targetRef, { casterEnt });
+          // A teleport picks its destination once this roll is off the screen.
+          if (_isTeleport(spell)) _tpRollerClosed().then(() => startTeleportPick(casterCid, spell));
           if (spell.maintained) await _startMaintaining(casterEnt, spell, targetRef);
           const targetEnt = getEntity(targetRef);
           const selfCast = targetRef === casterCid;
@@ -17885,10 +17919,17 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
     // Opens the hit roller once the defense is decided. `chosen` = 'LOCAL' (I
     // control the defender → pick in the roller as before) or a {label,reduction}
     // (or null for No Defense) already chosen by the remote defender.
+    const dodgeOpts = defOpts.filter(o => o.teleport);
     const openWith = (chosen) => {
+      if (chosen && chosen.dodged) { // teleported away: nothing is left to hit, so no roll can land
+        if (damageContext?.catchState) damageContext.catchState.mode = null;
+        openRoller({ label: actionLabel, min: 1, max: 100, target: 0, critMax: 0,
+          targetLabel: `${locSubtitle} · def: ${chosen.label} - gone!`, locContext: locCtx, damageContext, onComplete });
+        return;
+      }
       if (chosen === 'LOCAL') {
         openRoller({ label: actionLabel, min: 1, max: 100, target: locThreshold,
-          targetLabel: locSubtitle, defenseOptions: defOpts, strayContext, locContext: locCtx, damageContext, onComplete });
+          targetLabel: locSubtitle, defenseOptions: defOpts.filter(o => !o.teleport), strayContext, locContext: locCtx, damageContext, onComplete });
         return;
       }
       const red = chosen && chosen.reduction ? chosen.reduction : 0;
@@ -17904,6 +17945,12 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
     // Reactive defense: if someone ELSE controls the target, ask them to choose.
     if (targetTok && _defenseNeedsPrompt(targetTok) && defenseOptions.length && locThreshold != null) {
       _requestRemoteDefense(targetTok, defOpts, locThreshold, openWith);
+    } else if (targetTok && dodgeOpts.length) {
+      askTeleportDefense(targetTok, dodgeOpts).then(async o => {
+        if (!o) return openWith('LOCAL');
+        const dodged = await resolveTeleportDefense(targetTok, o.teleport);
+        openWith(dodged ? { label: o.label, reduction: 0, dodged: true } : null);
+      });
     } else {
       openWith('LOCAL');
     }
@@ -17990,7 +18037,7 @@ function _requestRemoteDefense(target, options, threshold, cb) {
   _rollerBroadcast('defense-request', {
     reqId, targetTokenId: target.id, targetName: target.label || '', attackerName: _rollerWho(), threshold,
     options: options.map(o => ({ label: o.label, reduction: o.reduction,
-      prone: /Go Prone/i.test(o.label), stamina: o.stamina || 0, preSelected: !!o.preSelected })),
+      prone: /Go Prone/i.test(o.label), stamina: o.stamina || 0, preSelected: !!o.preSelected, teleport: o.teleport || null })),
   });
 }
 // A defense picked by someone else's screen: nothing for "No Defense". Catch / Return to Sender take nothing off the
@@ -18039,6 +18086,15 @@ function _applyDefenseSlotCost(target, label) {
 // answered (the GM picking on a slow/absent player's behalf, from the
 // waiting screen below, rather than from a separate _showDefensePicker).
 async function _answerDefense(target, reqId, o) {
+  if (o.teleport) {
+    _rollerBroadcast('defense-busy', { reqId }); // closes the other controller's picker while the spell is cast
+    _hideDefenseWaiting();
+    const dodged = await resolveTeleportDefense(target, o.teleport);
+    const chosen = dodged ? { label: o.label, reduction: 0, dodged: true } : null;
+    _rollerBroadcast('defense-response', { reqId, label: o.label, reduction: 0, dodged });
+    if (_pendingDefense && _pendingDefense.reqId === reqId) _resolveDefenseLocal(reqId, chosen);
+    return;
+  }
   if (o.prone)   await setCondition(target.id, 'prone', true);
   if (o.stamina) await _deductStamina(_tokenCid(target), o.stamina);
   _applyDefenseSlotCost(target, o.label);
@@ -19148,9 +19204,10 @@ function subscribeMapRealtime() {
       if (!payload) return;
       _closeDefensePicker(payload.reqId); // if the OTHER controller had it open, dismiss it
       if (_pendingDefense && _pendingDefense.reqId === payload.reqId) {
-        _resolveDefenseLocal(payload.reqId, _chosenDefense(payload.label, payload.reduction));
+        _resolveDefenseLocal(payload.reqId, payload.dodged ? { label: payload.label, reduction: 0, dodged: true } : _chosenDefense(payload.label, payload.reduction));
       }
     })
+    .on('broadcast', { event: 'defense-busy' }, ({ payload }) => { if (payload) _closeDefensePicker(payload.reqId); })
     .on('broadcast', { event: 'combat-log' }, ({ payload }) => { _logReceive(payload); })
     .on('broadcast', { event: 'combat-log-clear' }, () => { _combatLog = []; renderCombatLog(); })
     // Another client changed a character/creature (damage, held items...): apply the same patch to our cache.
@@ -21078,6 +21135,9 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
     }
   }
 
+  // Reaction teleports (Blink, Fiendish Dodge...): cast instead of any other defense.
+  defenseOptions.push(..._teleportDefenses(target));
+
   // Cover against missiles: the defender is partly behind a wall, an arrow slit or a crenellation. It takes that share off
   // the to-hit (worked out from the actual target number when the attack is rolled - see _coverageOptions) and it is
   // chosen INSTEAD of any other defense: no shield, no prone, no evade on top. Only the target decides it.
@@ -22954,7 +23014,8 @@ function _returnToActionsAfterCastEsc() {
 }
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (attackMode) {
+    if (_tpPick) { _teleportPickDone(false); e.stopPropagation(); }
+    else if (attackMode) {
       const wasCast = attackActionLabel === 'Cast'; // an Individual-target spell
       exitAttackMode(); e.stopPropagation();
       if (wasCast) _returnToActionsAfterCastEsc();
@@ -25727,6 +25788,7 @@ initMapInteraction = function() {
   vp.addEventListener('mousedown', e => {
     if (calMouseDown(e))       { e.stopImmediatePropagation(); return; }
     if (measureMouseDown(e))   { e.stopImmediatePropagation(); return; }
+    if (teleportMouseDown(e))  { e.stopImmediatePropagation(); return; }
     if (aoeMouseDown(e))       { e.stopImmediatePropagation(); return; }
     // Always returns false now — it only records the press so
     // targetAimMouseUp can tell a click from the start of a map-pan drag;
@@ -28363,5 +28425,6 @@ async function _deleteMapPin(pinId) {
 <div id="modal-campaign" style="display:none;"></div>
 <script>document.write('<script src="panels.js?v=' + encodeURIComponent(VERSION) + '"><\/script>');</script>
 <script>document.write('<script src="stealth.js?v=' + encodeURIComponent(VERSION) + '"><\/script>');</script>
+<script>document.write('<script src="teleport.js?v=' + encodeURIComponent(VERSION) + '"><\/script>');</script>
 </body>
 </html>
