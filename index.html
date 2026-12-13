@@ -7939,9 +7939,9 @@ function saveSpell() {
     description: document.getElementById('spf-description').value.trim(),
   };
   if (editingSpellIndex !== null) {
-    SPELLS[editingSpellIndex] = row;
+    SPELLS[editingSpellIndex] = _cleanSpell(row);
   } else {
-    SPELLS.push(row);
+    SPELLS.push(_cleanSpell(row));
   }
   writeConfigToDisk();
   closeSpellForm();
@@ -7990,7 +7990,7 @@ function buildSpellManagerTable() {
     const i = SPELLS.indexOf(row); // the real index, whatever the filter hides
     const cost = row.maintained ? `${row.cost}/round` : `${row.cost}`;
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${row.name}</td><td>${row.magicClass}</td><td>${row.spellType}</td><td>${row.targetType}</td><td>${row.range}</td><td style="display:none;">${row.castingTime === 0 ? 'Instant' : row.castingTime + 'r'}</td><td>${cost}</td><td>${row.memoryCost || 0}</td><td>${row.difficultyStat} ${row.difficultyValue}</td>
+    tr.innerHTML = `<td>${_paEsc(row.name)}</td><td>${_paEsc(row.magicClass)}</td><td>${_paEsc(row.spellType)}</td><td>${_paEsc(row.targetType)}</td><td>${_paEsc(row.range)}</td><td style="display:none;">${row.castingTime === 0 ? 'Instant' : row.castingTime + 'r'}</td><td>${cost}</td><td>${row.memoryCost || 0}</td><td>${row.difficultyStat} ${row.difficultyValue}</td>
       <td><button class="btn" style="padding:4px 10px;font-size:0.78rem;" onclick="openSpellForm(${i})">Edit</button>
       <button class="remove-btn" onclick="deleteSpell(${i})">✕</button></td>`;
     tbody.appendChild(tr);
@@ -9144,7 +9144,19 @@ function replaceObjectContents(target, source) {
   Object.assign(target, source);
 }
 
+// Spell text is shown all over the app, partly as HTML, and spells can arrive in files from other people. So it is made
+// inert where it enters the list: the characters that could start a tag, leave a quoted attribute or a quoted script
+// string are swapped for look-alikes. Apostrophes stay (names match on them).
+function _cleanSpellText(v) {
+  if (Array.isArray(v)) return v.map(_cleanSpellText);
+  if (typeof v !== 'string') return v;
+  return v.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”').replace(/\\/g, '/').replace(/&(?=[#\w])/g, '＆');
+}
+function _cleanSpell(spell) {
+  return Object.fromEntries(Object.entries(spell || {}).map(([k, v]) => [k, _cleanSpellText(v)]));
+}
 function replaceArrayContents(target, source) {
+  if (target === SPELLS) source = source.map(_cleanSpell); // every load and import comes through here
   target.length = 0;
   source.forEach(item => target.push(item));
 }
@@ -9160,7 +9172,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261212a';
+const VERSION = 'v0.1.20261213b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -13643,7 +13655,7 @@ function _openSpellPickerModal(combatantId) {
     const capNote = _spellSuccessCap(ent, spell) < 95 ? ` · armor caps casting at ${_spellSuccessCap(ent, spell)}%` : '';
     row.title = notBuilt ? `${spell.targetType}-target spells aren't built yet`
                           : `${spell.range} · ${spell.difficultyStat} ${spell.difficultyValue} · builds ~${Math.round(_spellPerRoundBonus(ent, spell))}%/round the longer you concentrate${capNote}${offClass ? ` · outside your class: double Quintessence cost` : ''}`;
-    row.innerHTML = `<span>${_paEsc(spell.name)} <span style="font-size:0.68rem;color:var(--text-dim);">(${spell.magicClass} · ${spell.targetType})</span></span>
+    row.innerHTML = `<span>${_paEsc(spell.name)} <span style="font-size:0.68rem;color:var(--text-dim);">(${_paEsc(spell.magicClass)} · ${_paEsc(spell.targetType)})</span></span>
       <span style="font-size:0.72rem;white-space:nowrap;">${round1Pct}%${_castUnhurried() ? '' : ' rd1'} · ${costLabel}</span>`;
     row.onclick = async () => {
       if (notBuilt) return;
