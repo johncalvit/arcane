@@ -2343,7 +2343,7 @@ test('Spell Book', 'every reaction spell is type Defense, and nothing else is', 
   T.eq(DEFAULT_SPELLS.filter(s => s.reaction).length, 6);
 });
 
-test('Shields', 'picking a shield rolls the cast at once; a dodge still waits for the click', async T => {
+test('Shields', 'picking a shield or a dodge rolls the cast at once', async T => {
   let stops = 0;
   T.stub('_rollerBeginStop', () => { stops++; });
   T.stub('_rollerBroadcast', () => {});
@@ -2352,7 +2352,7 @@ test('Shields', 'picking a shield rolls the cast at once; a dodge still waits fo
   try {
     _rollerManualOn = false;
     T.stub('_rollerQuick', () => false);
-    for (const [name, want] of [['Mystic Shield', 1], ['Blink', 0]]) {
+    for (const [name, want] of [['Mystic Shield', 1], ['Blink', 1]]) {
       stops = 0;
       const p = _tpRollCast(ent, DEFAULT_SPELLS.find(s => s.name === name));
       T.eq(stops, want, name);
