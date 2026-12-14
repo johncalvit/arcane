@@ -179,6 +179,8 @@ function _tpRollCast(ent, spell) {
     openRoller({ label: `Defense: ${spell.name} — ${ent.name}`, target, targetLabel: 'cast it in time, or miscast',
       onComplete: n => { result = n <= 5 || (n < 96 && n <= target); } });
     _rollerCloseCbs.push(() => resolve(result));
+    // Picking a shield is the commitment: the die rolls at once, with no click to stop it (typed rolls still wait).
+    if (_isShield(spell) && _roller && _roller.phase === 'spinning') _rollerBeginStop();
   });
 }
 // Area spells and blasts: a shield can't stop one landing, but it still nullifies its damage types.

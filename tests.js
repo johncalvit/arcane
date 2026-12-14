@@ -2342,3 +2342,21 @@ test('Spell Book', 'every reaction spell is type Defense, and nothing else is', 
   T.eq(DEFAULT_SPELLS.filter(s => s.spellType === 'Defense').map(s => s.name).sort(), DEFAULT_SPELLS.filter(s => s.reaction).map(s => s.name).sort());
   T.eq(DEFAULT_SPELLS.filter(s => s.reaction).length, 6);
 });
+
+test('Shields', 'picking a shield rolls the cast at once; a dodge still waits for the click', async T => {
+  let stops = 0;
+  T.stub('_rollerBeginStop', () => { stops++; });
+  T.stub('_rollerBroadcast', () => {});
+  const ent = { name: 'Me', attrs: { Logic: 14 }, skills: {}, level: 1, stats: {} };
+  const manual = _rollerManualOn, quick = _rollerQuick;
+  try {
+    _rollerManualOn = false;
+    T.stub('_rollerQuick', () => false);
+    for (const [name, want] of [['Mystic Shield', 1], ['Blink', 0]]) {
+      stops = 0;
+      const p = _tpRollCast(ent, DEFAULT_SPELLS.find(s => s.name === name));
+      T.eq(stops, want, name);
+      cancelRoller(); await p;
+    }
+  } finally { _rollerManualOn = manual; }
+});
