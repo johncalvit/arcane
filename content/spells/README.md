@@ -35,7 +35,7 @@ Fields worth knowing for area spells:
 ## Files
 
 - `fireball.json`: the D&D classic adapted to Arcane. A 20 ft burst of Burn damage up to 14, a save halves it, damage fades toward the edge, and items within 5 ft of the centre make a heat save by material.
-- `starter-spells.json`: six classic D&D spells adapted to Arcane, importable in one go. Light, Chromatic Orb and Misty Step were left out as near-duplicates of Mage Light, Storm Arc and Blink.
+- `starter-spells.json`: six spells, importable in one go. Light, Chromatic Orb and Misty Step were left out as near-duplicates of Mage Light, Storm Arc and Blink.
   - Mage Hand and Minor Illusion: utility spells the GM adjudicates.
   - Sorcerous Burst: the cheap cantrip bolt, up to d6 Shock at 120 ft for 1 Quintessence.
   - Witch Bolt: a d8 Shock bolt that locks on after a hit (Lock On).
