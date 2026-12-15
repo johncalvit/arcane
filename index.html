@@ -2015,6 +2015,9 @@
           <div class="field"><label>Half Damage on Save (Area)</label>
             <select id="spf-halfonsave"><option value="0">No - a save negates it</option><option value="1">Yes - a save halves it (explosions)</option></select>
           </div>
+          <div class="field"><label>Lock On (single-target attacks)</label>
+            <select id="spf-lockon"><option value="0">No</option><option value="1">Yes - after a hit it strikes again automatically on each of the caster's later turns (maintained)</option></select>
+          </div>
           <div class="field"><label>Save Each Turn (condition spells)</label>
             <select id="spf-saverepeats"><option value="0">No - the condition lasts its course</option><option value="1">Yes - the target retries the save at the end of each of its turns</option></select>
           </div>
@@ -7987,6 +7990,7 @@ function openSpellForm(index) {
   document.getElementById('spf-drainattribute').value  = row ? (row.drainAttribute || '') : '';
   document.getElementById('spf-halfonsave').value      = row && row.halfOnSave ? '1' : '0';
   document.getElementById('spf-saverepeats').value     = row && row.saveRepeats ? '1' : '0';
+  document.getElementById('spf-lockon').value          = row && row.lockOn ? '1' : '0';
   document.getElementById('spf-blowback').value        = row && row.blowback ? row.blowback : '';
   document.getElementById('spf-igniteradius').value    = row && row.igniteRadius ? row.igniteRadius : '';
   document.getElementById('spf-teleport').value        = row && row.teleportFt ? row.teleportFt : '';
@@ -8042,6 +8046,7 @@ function saveSpell() {
     drainAttribute: document.getElementById('spf-drainattribute').value.trim(),
     halfOnSave: document.getElementById('spf-halfonsave').value === '1',
     saveRepeats: document.getElementById('spf-saverepeats').value === '1',
+    lockOn: document.getElementById('spf-lockon').value === '1',
     blowback: parseFloat(document.getElementById('spf-blowback').value) || 0,
     igniteRadius: parseFloat(document.getElementById('spf-igniteradius').value) || 0,
     teleportFt: parseFloat(document.getElementById('spf-teleport').value) || 0,
@@ -8086,7 +8091,7 @@ const SPELL_FIELD_DEFAULTS = {
   difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
   targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
   damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
-  halfOnSave: false, saveRepeats: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
+  halfOnSave: false, saveRepeats: false, lockOn: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
   restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
   buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
 };
@@ -15348,6 +15353,66 @@ async function _resaveAtTurnEnd(combatantId) {
   return true;
 }
 
+// ═══ LOCK ON (spell.lockOn) ══════════════════════════════════════════════════
+// A single-target attack spell that locks on (Witch Bolt): once it hits, the caster holds the spell on that target as a
+// maintained spell (paying its cost each round like any other), and at the end of each of the caster's LATER turns it
+// strikes the same target again automatically - no casting roll, no hit roll, the same damage, a random hit location.
+// A hidden lockon:<json> marker on the caster records the spell, the target token and the round of the hit. The lock
+// breaks when the caster stops maintaining it (by choice, knocked out, out of Quintessence - the existing maintenance
+// rules), when the target is out of the spell's range, or when the target is dead.
+function _lockOnMarker(tokenId) {
+  const marker = [...getConditions(tokenId)].find(c => c.startsWith('lockon:'));
+  if (!marker) return null;
+  try { return Object.assign({ marker }, JSON.parse(marker.slice(7))); } catch (e) { return null; }
+}
+// Runs on the attacker's client when a Lock On spell hits.
+async function _lockOnStart(ctx) {
+  const casterEnt = getEntity(ctx.attackerCombatantId);
+  const targetTok = mapTokens[ctx.targetTokenId];
+  if (!casterEnt?.tokenId || !targetTok) return;
+  await _startMaintaining(casterEnt, ctx.spell, _tokenCid(targetTok));
+  const old = _lockOnMarker(casterEnt.tokenId);
+  const changes = [['lockon:' + JSON.stringify({ s: ctx.spell.name, t: targetTok.id, r: _atSharedRound() }), true]];
+  if (old) changes.unshift([old.marker, false]);
+  await setConditions(casterEnt.tokenId, changes);
+  logCombat(`${ctx.spell.name} locks onto ${getEntity(_tokenCid(targetTok))?.name || targetTok.label}.`, 'hit');
+}
+// GM, as a combatant's turn ends: if they hold a lock, it strikes (from their second turn on).
+async function _lockOnAtTurnEnd(combatantId) {
+  if (!isGM()) return;
+  const casterTok = _pathFindToken(combatantId);
+  const lock = casterTok && _lockOnMarker(casterTok.id);
+  if (!lock) return;
+  const info = _maintainedSpellInfo(combatantId);
+  const spell = info && info.spell.name === lock.s ? info.spell : null;
+  const targetTok = mapTokens[lock.t];
+  const dropLock = async () => setCondition(casterTok.id, lock.marker, false);
+  if (!spell || !targetTok) { await dropLock(); return; } // the hold already ended
+  if (lock.r >= _atSharedRound()) return; // the turn it hit: the cast itself was this turn's strike
+  const casterEnt = getEntity(combatantId), targetEnt = getEntity(_tokenCid(targetTok));
+  const rangeFt = _parseSpellRangeFt(spell.range);
+  const distFt = _pctDistFt(casterTok.x_pct, casterTok.y_pct, targetTok.x_pct, targetTok.y_pct);
+  const gone = !targetEnt || targetEnt.conditions?.has('dead');
+  if (gone || (rangeFt > 0 && distFt != null && distFt > rangeFt)) {
+    logCombat(`${spell.name}'s lock on ${targetEnt?.name || targetTok.label} breaks${gone ? '' : ' - out of range'}.`, 'roll');
+    await atStopMaintaining(combatantId, { silent: true });
+    await dropLock();
+    return;
+  }
+  const atkPower = casterEnt?.attrs?.Power || 1;
+  const dmgCap = spell.damageMax || (spell.damageStat ? Math.round(casterEnt?.attrs?.[spell.damageStat] || 0) : 10);
+  const row = targetTok.entity_type === 'character' ? playCharCache[targetTok.entity_id] : sessionCreatureCache[targetTok.entity_id];
+  const bodyType = row?.body_type || 'Humanoid';
+  const hitPart = rollHitLocation(bodyType);
+  const partLabel = getHitLocData(bodyType).parts[hitPart]?.label || hitPart;
+  logCombat(`${spell.name} strikes ${targetEnt.name} again (${casterEnt?.name || 'locked on'}): ${partLabel}.`, 'hit');
+  await _applyDamageAfterHit({
+    targetEntityType: targetTok.entity_type, targetEntityId: targetTok.entity_id, targetTokenId: targetTok.id,
+    atkPower, weaponRow: { damageMax: dmgCap, maxPowerMod: dmgCap / Math.max(1, atkPower) }, actionLabel: spell.name,
+    attackerCombatantId: combatantId, damageCategory: spell.damageCategory || undefined, spell, lockOnTick: true,
+  }, hitPart, partLabel, null);
+}
+
 function _aoeResolveSaveTarget(spell, ent) {
   const saveVal = calcHitValue(spell.saveFormula, ent.attrs);
   return saveVal != null ? Math.max(1, Math.min(99, saveVal)) : 50;
@@ -16617,6 +16682,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
   const { targetEntityType, targetEntityId, targetTokenId,
           atkPower, weaponRow, actionLabel } = ctx;
   if (!weaponRow) return;
+  if (ctx.spell?.lockOn && !ctx.lockOnTick) await _lockOnStart(ctx); // a Lock On spell that hits holds on (see LOCK ON)
 
   // Armor on the hit location — body-type-aware (see ARMOR_SLOTS): a
   // Quadruped's foreleg/hindleg/tail hits map to ITS OWN slots, not a
@@ -16999,6 +17065,7 @@ async function atNext() {
   // End of the current combatant's turn: any Save Each Turn retries they are owed come first (see _resaveAtTurnEnd).
   const ending = sorted[atActiveIdx];
   if (ending && !_atSkipped(ending) && !(await _resaveAtTurnEnd(ending.id))) return;
+  if (ending && !_atSkipped(ending)) await _lockOnAtTurnEnd(ending.id); // a locked-on bolt strikes again (see LOCK ON)
   // Dropped combatants (see atSetDropped — Dead/Unconscious, token stays on
   // the map but skipped in the round) never become active; keep advancing
   // past them. ranEndOfRound guards the once-per-round block below so

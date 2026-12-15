@@ -2489,12 +2489,13 @@ test('Combat', 'attack chips show the real damage range: 1 to the cap, plus flat
 });
 
 // ── Starter spells (content/spells/starter-spells.json) ──────────────────────
-test('Starter spells', 'the file imports cleanly: nine spells, each castable the way it is meant to be', async T => {
+test('Starter spells', 'the file imports cleanly: six spells, each castable the way it is meant to be', async T => {
   const res = await fetch('content/spells/starter-spells.json');
   T.ok(res.ok, 'starter-spells.json not found');
   const { spells, errors } = _spellsFromImport(await res.json());
   T.eq(errors, []);
-  T.eq(spells.map(s => s.name), ['Light', 'Mage Hand', 'Minor Illusion', 'Sorcerous Burst', 'Chromatic Orb', 'Witch Bolt', 'Sleep', 'Hold Person', 'Misty Step']);
+  T.eq(spells.map(s => s.name), ['Mage Hand', 'Minor Illusion', 'Sorcerous Burst', 'Witch Bolt', 'Sleep', 'Hold Person']);
+  for (const gone of ['Light', 'Chromatic Orb', 'Misty Step']) T.ok(!spells.some(s => s.name === gone), gone + ' was dropped (near-duplicate)');
   const by = Object.fromEntries(spells.map(s => [s.name, s]));
   for (const s of spells) {
     T.ok(s.targetType !== 'Item', s.name + ' would be greyed out (Item spells are not built)');
@@ -2502,7 +2503,7 @@ test('Starter spells', 'the file imports cleanly: nine spells, each castable the
     if (s.setsCondition) T.ok(CONDITION_DEFS.some(d => d.key === s.setsCondition), s.name + ' condition ' + s.setsCondition);
     T.ok(s.cost > 0 && s.difficultyValue > 0 && s.description.length > 40, s.name + ' basics');
   }
-  for (const n of ['Sorcerous Burst', 'Chromatic Orb', 'Witch Bolt']) {
+  for (const n of ['Sorcerous Burst', 'Witch Bolt']) {
     const s = by[n];
     T.ok(s.spellType === 'Attack' && s.targetType === 'Individual' && s.hitFormula && s.damageMax > 0 && s.damageCategory, n + ' is a bolt that does damage');
   }
@@ -2515,9 +2516,9 @@ test('Starter spells', 'the file imports cleanly: nine spells, each castable the
   const hold = by['Hold Person'];
   T.ok(hold.targetType === 'Individual' && !hold.hitFormula && _spellTargetSaves(hold), 'Hold Person: one target, who saves');
   T.ok(hold.maintained && hold.saveRepeats && !hold.durationN, 'held while maintained, retried each turn');
-  T.ok(_isTeleport(by['Misty Step']) && by['Misty Step'].teleportFt === 30 && by['Misty Step'].teleportSight, 'Misty Step teleports 30 ft to a seen spot');
-  T.eq([_fxSpellSeconds(by['Light']), _fxSpellSeconds(by['Sleep'])], [3600, 60]);
-  T.eq(by['Light'].setsCondition, 'magelight');
+  T.eq(_fxSpellSeconds(by['Sleep']), 60);
+  T.ok(by['Sorcerous Burst'].cost === 1 && by['Sorcerous Burst'].damageMax === 6, 'the cheap cantrip');
+  T.ok(by['Witch Bolt'].lockOn && by['Witch Bolt'].maintained && !by['Sorcerous Burst'].lockOn, 'Witch Bolt locks on');
 });
 
 // ── Saves for one target, and Save Each Turn ─────────────────────────────────
@@ -2593,3 +2594,67 @@ test('Save each turn', 'at the end of the target\'s turn the GM opens its retry;
     if (!had) SPELLS.splice(SPELLS.indexOf(hold), 1);
   }
 });
+
+// ── Lock On (Witch Bolt) ─────────────────────────────────────────────────────
+test('Lock on', 'a hit locks on: the caster maintains the spell and remembers the target and round', async T => {
+  const bolt = { name: 'Witch Bolt', targetType: 'Individual', spellType: 'Attack', range: '60 feet', damageCategory: 'shock', damageMax: 8, hitFormula: 'Day Vision + Logic', maintained: true, lockOn: true, cost: 2 };
+  T.map(); T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q); T.stub('drawSentinelRanges', () => {});
+  T.stub('_atSharedRound', () => 4);
+  const started = [];
+  T.stub('_startMaintaining', async (c, sp, ref) => { started.push([c.ref, sp.name, ref]); });
+  T.token('caster', 10, 10); T.token('orc', 40, 10);
+  T.stub('getEntity', ref => ({ ref, name: ref, tokenId: ref.split('::')[1], attrs: { Power: 10 }, conditions: new Set() }));
+  await _lockOnStart({ attackerCombatantId: 'creature::caster', targetTokenId: 'orc', spell: bolt });
+  T.eq(started, [['creature::caster', 'Witch Bolt', 'creature::orc']]);
+  const lock = _lockOnMarker('caster');
+  T.eq([lock.s, lock.t, lock.r], ['Witch Bolt', 'orc', 4]);
+});
+test('Lock on', 'it strikes automatically from the caster\'s next turn, not on the turn it hit', async T => {
+  const bolt = { name: 'Witch Bolt', targetType: 'Individual', spellType: 'Attack', range: '60 feet', damageCategory: 'shock', damageMax: 8, hitFormula: 'Day Vision + Logic', maintained: true, lockOn: true, cost: 2 };
+  T.map(); T.fakeWrites();
+  T.stub('isGM', () => true);
+  let round = 4;
+  T.stub('_atSharedRound', () => round);
+  T.stub('_maintainedSpellInfo', ref => ref === 'creature::caster' ? { spell: bolt, targetRef: 'creature::orc' } : null);
+  T.stub('getEntity', ref => ({ ref, name: ref, attrs: { Power: 10 }, conditions: new Set() }));
+  const hits = [];
+  T.stub('_applyDamageAfterHit', async (ctx, part, label, roll) => { hits.push({ ctx, part, roll }); });
+  T.token('caster', 10, 10, 'creature', null, ['lockon:' + JSON.stringify({ s: 'Witch Bolt', t: 'orc', r: 4 })]);
+  T.token('orc', 40, 10); // 30 ft away
+  await _lockOnAtTurnEnd('creature::caster');
+  T.eq(hits.length, 0, 'the casting turn already struck');
+  round = 5;
+  await _lockOnAtTurnEnd('creature::caster');
+  T.eq(hits.length, 1, 'automatic hit');
+  const h = hits[0];
+  T.eq([h.ctx.targetTokenId, h.ctx.damageCategory, h.ctx.weaponRow.damageMax, h.ctx.lockOnTick, h.roll], ['orc', 'shock', 8, true, null]);
+  T.ok(Object.keys(getHitLocData('Humanoid').parts).includes(h.part), 'a real hit location');
+});
+test('Lock on', 'the lock breaks out of range or when the hold has ended', async T => {
+  const bolt = { name: 'Witch Bolt', targetType: 'Individual', spellType: 'Attack', range: '60 feet', damageCategory: 'shock', damageMax: 8, hitFormula: 'Day Vision + Logic', maintained: true, lockOn: true, cost: 2 };
+  T.map(); const rec = T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q); T.stub('drawSentinelRanges', () => {});
+  T.stub('isGM', () => true); T.stub('_atSharedRound', () => 9);
+  let maintaining = true;
+  T.stub('_maintainedSpellInfo', ref => maintaining && ref === 'creature::caster' ? { spell: bolt, targetRef: 'creature::orc' } : null);
+  T.stub('getEntity', ref => ({ ref, name: ref, attrs: { Power: 10 }, conditions: new Set() }));
+  const stopped = [], hits = [];
+  T.stub('atStopMaintaining', async ref => { stopped.push(ref); });
+  T.stub('_applyDamageAfterHit', async ctx => { hits.push(ctx); });
+  const marker = 'lockon:' + JSON.stringify({ s: 'Witch Bolt', t: 'orc', r: 4 });
+  T.token('caster', 10, 10, 'creature', null, [marker]);
+  T.token('orc', 80, 10); // 70 ft: out of 60 ft range
+  await _lockOnAtTurnEnd('creature::caster');
+  T.eq([hits.length, stopped], [0, ['creature::caster']]);
+  T.ok(!_lockOnMarker('caster'), 'lock dropped');
+  T.ok(rec.log.some(t => /out of range/.test(t)), rec.log.join(' | '));
+  maintaining = false;
+  T.token('caster2', 10, 20, 'creature', null, [marker.replace('"orc"', '"orc"')]);
+  T.stub('_maintainedSpellInfo', () => null);
+  await _lockOnAtTurnEnd('creature::caster2');
+  T.eq(hits.length, 0); T.ok(!_lockOnMarker('caster2'), 'a lock with no hold behind it is dropped');
+});
+
