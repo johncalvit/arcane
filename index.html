@@ -9392,7 +9392,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215a';
+const VERSION = 'v0.1.20261215b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12199,7 +12199,49 @@ function backToMyCharacter() {
 }
 
 // Re-render the left panel in place after any entity data change.
+// ─── EXHAUSTION WARNING ─────────────────────────────────────────────────────
+// Players rarely notice Stamina running out. When their own character drops to a quarter of Stamina (and again at a
+// tenth) they get a toast, and a banner stays up while it is low. At 0 they collapse, as _checkDownedState already does.
+const EXHAUSTION_WARN_FRAC = 0.25, EXHAUSTION_CRIT_FRAC = 0.10;
+function _exhaustionLevel(cur, max) {
+  if (!(max > 0) || cur <= 0) return 0; // none left is a collapse, not a warning
+  const f = cur / max;
+  return f <= EXHAUSTION_CRIT_FRAC ? 2 : f <= EXHAUSTION_WARN_FRAC ? 1 : 0;
+}
+var _exhaustionSeen = 0;
+function _exhaustionWatch() {
+  let level = 0, cur = 0, max = 0;
+  try {
+    const playing = document.getElementById('play-mode')?.classList.contains('active');
+    const ent = playing && currentCharacterId ? getEntity('char::' + currentCharacterId) : null;
+    if (ent && ent.baseAttrs && ent.damage && !ent.conditions?.has('dead') && !ent.conditions?.has('unconscious')) {
+      max = Math.max(1, Math.round(ent.baseAttrs.Stamina ?? 10));
+      cur = Math.max(0, max - (ent.damage.stamina || 0));
+      level = _exhaustionLevel(cur, max);
+    }
+  } catch (e) {}
+  let el = document.getElementById('exhaustion-warning');
+  if (!level) { if (el) el.style.display = 'none'; _exhaustionSeen = 0; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'exhaustion-warning';
+    el.style.cssText = 'position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:2100;padding:6px 16px;border-radius:6px;'
+      + 'font-family:var(--ui-font);font-size:0.82rem;font-weight:bold;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,0.5);';
+    document.body.appendChild(el);
+  }
+  const text = level === 2 ? `Nearly collapsing! Stamina ${cur}/${max} - rest now or you will drop.`
+    : `Getting exhausted. Stamina ${cur}/${max} - ease off or rest.`;
+  el.textContent = '\u26A0 ' + text;
+  el.style.background = level === 2 ? 'rgba(120,20,20,0.96)' : 'rgba(110,80,10,0.96)';
+  el.style.color = level === 2 ? '#ffdddd' : '#ffe9a8';
+  el.style.border = '1px solid ' + (level === 2 ? '#e05555' : 'var(--gold)');
+  el.style.display = 'block';
+  if (level > _exhaustionSeen) showToast('\u26A0 ' + text, level === 2 ? 'error' : 'warn');
+  _exhaustionSeen = level;
+}
+
 function refreshUI() {
+  _exhaustionWatch();
   _updateAllTokenRings();
   if (_reachSelId && typeof drawSentinelRanges === 'function') drawSentinelRanges(); // a weapon change alters the reach
   scheduleLights(); // a held item changing (picking up/dropping a Torch) moves a light with it
