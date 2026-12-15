@@ -26,6 +26,7 @@ Fields worth knowing for area spells:
 | `saveFormula` | the save everyone caught rolls (all area spells use `Power + Speed + Physical Coordination`) |
 | `halfOnSave` | `true` makes it an explosion: a save halves the damage and damage fades to half at the edge |
 | `blowback` | feet a 150 lb body is thrown at the centre (0 = no push) |
+| `targetBudget` / `clusterFt` | Pick several targets: the caster clicks creatures until their current Toughness adds up to `targetBudget` (a formula on the caster, e.g. `2 * Logic`), each within the spell's range and, with `clusterFt`, within that many feet of the first pick. The effect lands with no save |
 | `lockOn` | `true` (single-target attacks): after a hit the caster maintains the spell, and at the end of each of the caster's later turns it strikes the same target again automatically. The lock breaks if the caster stops, the target leaves the spell's range or dies |
 | `saveRepeats` | `true`: a target that failed the save retries the same save at the end of each of its turns, and a success ends the condition (and the caster's maintenance of it). Works with area spells and single-target save spells |
 | `igniteRadius` | feet from the centre within which items on the ground make a heat save. Their material decides the odds and the result: paper burns to ash, cloth and wood catch fire, glass shatters, soft metal melts, steel warps (0 = none; see the Fire on the ground table in PLAY_MODE_QUICK_START.md) |
@@ -37,5 +38,5 @@ Fields worth knowing for area spells:
   - Mage Hand and Minor Illusion: utility spells the GM adjudicates.
   - Sorcerous Burst: the cheap cantrip bolt, up to d6 Shock at 120 ft for 1 Quintessence.
   - Witch Bolt: a d8 Shock bolt that locks on after a hit (Lock On).
-  - Sleep: a 5 ft radius circle, save or Unconscious for a minute.
+  - Sleep: the caster picks targets whose current Toughness adds up to 2 × Logic, all within 20 ft of the first. No save; they fall Asleep for a minute and wake when hurt.
   - Hold Person: one target, save or Paralyzed while the caster maintains it. The target retries the save at the end of each of its turns.

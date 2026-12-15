@@ -609,6 +609,8 @@
   }
   .token-fx-badge:hover { filter: brightness(1.4); }
   @keyframes fx-caster-pulse { 0%,100% { filter: drop-shadow(0 0 2px #c8a0ff); } 50% { filter: drop-shadow(0 0 12px #e8c8ff) drop-shadow(0 0 6px #c060e0); } }
+  /* Picked for a Target Budget spell (Sleep) while the caster is still choosing. */
+  .map-token.multi-picked .token-ring { border-color: #b9a8ff !important; box-shadow: 0 0 0 3px rgba(185,168,255,0.55), 0 0 14px rgba(185,168,255,0.8); }
   .map-token.fx-caster-pulse .token-ring { animation: fx-caster-pulse 0.8s ease-in-out infinite; border-color: #e8c8ff; }
   #fx-callout { position: fixed; z-index: 3100; width: 250px; background: var(--bg2); border: 1px solid var(--gold); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 18px rgba(0,0,0,0.6); }
   #fx-callout .fx-title { font-size: 0.7rem; color: var(--gold); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
@@ -2015,6 +2017,8 @@
           <div class="field"><label>Half Damage on Save (Area)</label>
             <select id="spf-halfonsave"><option value="0">No - a save negates it</option><option value="1">Yes - a save halves it (explosions)</option></select>
           </div>
+          <div class="field"><label>Target Budget (pick several targets)</label><input type="text" id="spf-targetbudget" placeholder="e.g. 2 * Logic - the caster clicks targets until their current Toughness adds up to this; blank = one target"></div>
+          <div class="field"><label>Cluster (ft, with Target Budget)</label><input type="text" id="spf-clusterft" placeholder="e.g. 20 - every pick within this many feet of the first; blank = anywhere in range"></div>
           <div class="field"><label>Lock On (single-target attacks)</label>
             <select id="spf-lockon"><option value="0">No</option><option value="1">Yes - after a hit it strikes again automatically on each of the caster's later turns (maintained)</option></select>
           </div>
@@ -7991,6 +7995,8 @@ function openSpellForm(index) {
   document.getElementById('spf-halfonsave').value      = row && row.halfOnSave ? '1' : '0';
   document.getElementById('spf-saverepeats').value     = row && row.saveRepeats ? '1' : '0';
   document.getElementById('spf-lockon').value          = row && row.lockOn ? '1' : '0';
+  document.getElementById('spf-targetbudget').value    = row ? (row.targetBudget || '') : '';
+  document.getElementById('spf-clusterft').value       = row && row.clusterFt ? row.clusterFt : '';
   document.getElementById('spf-blowback').value        = row && row.blowback ? row.blowback : '';
   document.getElementById('spf-igniteradius').value    = row && row.igniteRadius ? row.igniteRadius : '';
   document.getElementById('spf-teleport').value        = row && row.teleportFt ? row.teleportFt : '';
@@ -8047,6 +8053,8 @@ function saveSpell() {
     halfOnSave: document.getElementById('spf-halfonsave').value === '1',
     saveRepeats: document.getElementById('spf-saverepeats').value === '1',
     lockOn: document.getElementById('spf-lockon').value === '1',
+    targetBudget: document.getElementById('spf-targetbudget').value.trim(),
+    clusterFt: parseFloat(document.getElementById('spf-clusterft').value) || 0,
     blowback: parseFloat(document.getElementById('spf-blowback').value) || 0,
     igniteRadius: parseFloat(document.getElementById('spf-igniteradius').value) || 0,
     teleportFt: parseFloat(document.getElementById('spf-teleport').value) || 0,
@@ -8091,7 +8099,7 @@ const SPELL_FIELD_DEFAULTS = {
   difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
   targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
   damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
-  halfOnSave: false, saveRepeats: false, lockOn: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
+  halfOnSave: false, saveRepeats: false, lockOn: false, targetBudget: '', clusterFt: 0, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
   restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
   buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
 };
@@ -11354,6 +11362,8 @@ const CONDITION_DEFS = [
     desc:'Cannot act or move.' },
   { key:'blinded',     label:'Blinded',     icon:'🚫', color:'#ff5555',
     desc:'Cannot see; attack penalties apply.' },
+  { key:'asleep',      label:'Asleep',      icon:'😴', color:'#9a8fd0',
+    desc:'Magically asleep (Sleep): Unconscious until they take any damage or the spell wears off. Setting Asleep also sets Unconscious; clearing it wakes them.' },
   { key:'unconscious', label:'Unconscious', icon:'💤', svg:'dizzy', color:'#888888',
     desc:'Unconscious or asleep; cannot act. If downed by 0 Toughness in combat, has a small automatic chance each round (roll under Toughness%) to stabilize at 1 Toughness on their own.' },
   { key:'dead',        label:'Dead',        icon:'☠', color:'#cc2222',
@@ -11448,6 +11458,25 @@ function _dropStunIfDown(set) {
   for (const c of [...set]) if (c.startsWith("stunsince:")) set.delete(c);
 }
 
+// Asleep rides on Unconscious, so everything that stops an unconscious creature acting stops a sleeper too: setting
+// Asleep sets Unconscious, and clearing it (waking, the spell wearing off, the GM) clears Unconscious again - unless
+// the sleeper is really down at 0 Toughness by then.
+function _linkAsleep(tokenId, current, asleep) {
+  if (asleep) { current.add('unconscious'); return; }
+  const t = mapTokens[tokenId], ent = t && t.entity_type !== 'item' ? getEntity(_tokenCid(t)) : null;
+  const tMax = Math.max(1, Math.round(ent?.baseAttrs?.Toughness ?? 10));
+  if (!ent || (ent.damage?.toughness || 0) < tMax) current.delete('unconscious');
+}
+// Any Toughness damage wakes a sleeper (see _linkAsleep). Called after the damage is written.
+async function _wakeOnHurt(ref) {
+  const ent = getEntity(ref), tid = ent?.tokenId;
+  if (!tid || !getConditions(tid).has('asleep')) return;
+  const changes = [['asleep', false]];
+  for (const fx of _fxParse(getConditions(tid))) if (fx.cond === 'asleep') changes.push([fx.marker, false]);
+  await setConditions(tid, changes);
+  logCombat(`${ent.name} wakes up!`, 'roll');
+}
+
 async function setCondition(tokenId, condition, active, opts) {
   // Held/Holding are RELATIONAL — each side names the other (heldby:<cid> on
   // the target, holding on the grabber). Clearing either badge directly (e.g.
@@ -11467,6 +11496,7 @@ async function setCondition(tokenId, condition, active, opts) {
   const current = new Set(Array.isArray(t.conditions) ? t.conditions : []);
   if (active) { current.add(condition); if (condition === 'burning') _burnAwayWeb(current); }
   else        current.delete(condition);
+  if (condition === 'asleep') _linkAsleep(tokenId, current, !!active);
   // Clearing a visible condition also sweeps its hidden sub-markers, so e.g.
   // clearing Slow restores full speed and clearing Stun resets its save counter.
   if (!active) {
@@ -11514,6 +11544,8 @@ async function setConditions(tokenId, changes) {
     const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
   }
+  const asleepChange = changes.filter(c => c[0] === 'asleep').pop();
+  if (asleepChange) _linkAsleep(tokenId, current, !!asleepChange[1]);
   _dropStunIfDown(current);
   const newConds = [...current];
   t.conditions = newConds;
@@ -12326,6 +12358,7 @@ async function applyDamage(entityType, entityId, toughnessDmg, staminaDmg) {
     blood:        newBlood,
     quintessence: ent.damage.quintessence || 0, // damage is written wholesale, not merged — preserve it
   }});
+  if (toughnessDmg > 0) await _wakeOnHurt(ref); // a magical sleeper wakes when hurt (see _linkAsleep)
 }
 
 async function recoverStamina(entityType, entityId, amount) {
@@ -14154,6 +14187,104 @@ async function atCompleteCast(casterCid, spellName) {
     return;
   }
   enterAttackMode(casterCid, spell.name, 'Cast', _spellIsRanged(spell), _parseSpellRangeFt(spell.range));
+  if (spell.targetBudget) _multiPickStart(casterCid, spell);
+}
+
+// ═══ TARGET BUDGET (spell.targetBudget, e.g. Sleep) ══════════════════════════
+// Instead of one target, the caster clicks several, D&D-Sleep style: each target costs its CURRENT Toughness (Toughness
+// minus damage taken, so a wounded foe is cheaper) and the picks may not add up to more than the budget, a formula on
+// the caster (e.g. "2 * Logic"). Every pick must be within the spell's range of the caster and, with clusterFt, within
+// that many feet of the first pick. Clicking a pick again removes it. Creatures already unconscious, asleep or dead,
+// the caster and items can't be picked. A banner keeps the tally (numbers for the GM; a player sees only what fits,
+// not a monster's Toughness) with Cast and Cancel. The casting roll follows; on success the spell's effect lands on
+// every pick with no save (the budget is the limit).
+let _multiPick = null;          // { casterCid, spell, budget, picks: [tokenId] } while picking
+let _castPickedTargets = null;  // the picks, handed from Cast to _resolveSpellCast's success branch
+function _spellBudget(casterEnt, spell) { return Math.max(0, calcHitValue(spell.targetBudget, casterEnt?.attrs || {}) || 0); }
+function _budgetCost(ent) {
+  const tMax = Math.max(1, Math.round(ent?.baseAttrs?.Toughness ?? 10));
+  return Math.max(0, tMax - (ent?.damage?.toughness || 0));
+}
+function _multiPickUsed() {
+  return (_multiPick?.picks || []).reduce((sum, id) => sum + _budgetCost(getEntity(_tokenCid(mapTokens[id]))), 0);
+}
+function _multiPickStart(casterCid, spell) {
+  _castPickedTargets = null;
+  _multiPick = { casterCid, spell, budget: _spellBudget(getEntity(casterCid), spell), picks: [] };
+  _renderMultiPickBanner();
+}
+function _multiPickEnd() {
+  if (!_multiPick) return;
+  for (const id of _multiPick.picks) document.getElementById('token-' + id)?.classList.remove('multi-picked');
+  _multiPick = null;
+  document.getElementById('multi-pick-banner')?.remove();
+}
+async function _multiPickToggle(token) {
+  const mp = _multiPick;
+  if (!mp) return;
+  const casterTok = _pathFindToken(mp.casterCid);
+  if (casterTok && token.id === casterTok.id) { showToast(`${mp.spell.name} is for others.`, 'warn'); return; }
+  const i = mp.picks.indexOf(token.id);
+  if (i !== -1) { // un-pick; drop anyone now too far from the new first pick
+    mp.picks.splice(i, 1);
+    document.getElementById('token-' + token.id)?.classList.remove('multi-picked');
+    const anchor = mp.picks[0] && mapTokens[mp.picks[0]];
+    if (anchor && mp.spell.clusterFt > 0) mp.picks = mp.picks.filter(id => {
+      const ok = (_pctDistFt(anchor.x_pct, anchor.y_pct, mapTokens[id].x_pct, mapTokens[id].y_pct) ?? 0) <= mp.spell.clusterFt;
+      if (!ok) document.getElementById('token-' + id)?.classList.remove('multi-picked');
+      return ok;
+    });
+    _renderMultiPickBanner();
+    return;
+  }
+  const ref = _tokenCid(token);
+  if (token.entity_type === 'character') await ensureEntityLoaded(ref);
+  const ent = getEntity(ref);
+  if (!ent) return;
+  if (['asleep', 'unconscious', 'dead'].some(c => ent.conditions?.has(c))) { showToast(`${ent.name} is already out.`, 'warn'); return; }
+  const anchor = mp.picks[0] && mapTokens[mp.picks[0]];
+  if (anchor && mp.spell.clusterFt > 0 && (_pctDistFt(anchor.x_pct, anchor.y_pct, token.x_pct, token.y_pct) ?? 0) > mp.spell.clusterFt) {
+    showToast(`Too far from the first target: every target must be within ${mp.spell.clusterFt} ft of it.`, 'warn'); return;
+  }
+  const cost = _budgetCost(ent), left = mp.budget - _multiPickUsed();
+  if (cost > left) { showToast(isGM() ? `${ent.name} needs ${cost}; only ${left} left.` : `${ent.name} is too strong for what is left.`, 'warn'); return; }
+  mp.picks.push(token.id);
+  document.getElementById('token-' + token.id)?.classList.add('multi-picked');
+  _renderMultiPickBanner();
+}
+function _renderMultiPickBanner() {
+  const mp = _multiPick;
+  if (!mp) return;
+  let el = document.getElementById('multi-pick-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'multi-pick-banner';
+    el.style.cssText = `position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2200;background:var(--bg2);
+      border:1px solid var(--gold);border-radius:8px;padding:10px 18px;font-family:var(--ui-font);font-size:0.8rem;
+      color:var(--text);text-align:center;box-shadow:0 4px 16px rgba(0,0,0,0.5);max-width:92vw;`;
+    document.body.appendChild(el);
+  }
+  const used = _multiPickUsed();
+  const names = mp.picks.map(id => _paEsc(getEntity(_tokenCid(mapTokens[id]))?.name || mapTokens[id]?.label || '?')).join(', ');
+  const tally = isGM() ? `${used} of ${mp.budget} Toughness used` : `${mp.picks.length} picked`;
+  const btn = 'padding:5px 14px;border-radius:5px;cursor:pointer;font-family:var(--ui-font);font-size:0.75rem;margin:0 3px;';
+  el.innerHTML = `<div style="color:var(--gold2);font-weight:bold;margin-bottom:4px;">${_paEsc(mp.spell.name)}: click targets (click again to remove)${mp.spell.clusterFt ? `, all within ${mp.spell.clusterFt} ft of the first` : ''}</div>
+    <div style="color:var(--text-dim);margin-bottom:6px;">${tally}${names ? ': ' + names : ''}</div>
+    <button onclick="_multiPickCast()" ${mp.picks.length ? '' : 'disabled'} style="${btn}border:1px solid var(--gold);background:rgba(201,168,76,0.15);color:var(--text);">Cast (${mp.picks.length})</button>
+    <button onclick="_multiPickCancel()" style="${btn}border:1px solid var(--border);background:var(--bg3);color:var(--text-dim);">Cancel</button>`;
+}
+function _multiPickCast() {
+  const mp = _multiPick;
+  if (!mp || !mp.picks.length) return;
+  const refs = mp.picks.map(id => _tokenCid(mapTokens[id])).filter(Boolean);
+  const casterCid = mp.casterCid, spellName = mp.spell.name;
+  exitAttackMode();
+  _castPickedTargets = refs;
+  _resolveSpellCast(casterCid, spellName, refs[0]);
+}
+function _multiPickCancel() { // same as Esc: back to the action list with the spell still forming
+  exitAttackMode();
+  _returnToActionsAfterCastEsc();
 }
 
 // Range increment for an attack SPELL's to-hit penalty, in feet: the caster's
@@ -16169,6 +16300,13 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
           logCombat(`${casterEnt.name} casts ${spell.name}${costNote}.`, 'good');
           if (spell.maintained) await _startMaintaining(casterEnt, spell, null);
           await _resolveSpellAoe(casterEnt, spell, aoePoint);
+        } else if (spell.targetBudget && _castPickedTargets) {
+          // A Target Budget spell (Sleep): the effect lands on every pick, no save - the budget was the limit.
+          const refs = _castPickedTargets; _castPickedTargets = null;
+          for (const ref of refs) await _applySpellEffectToTarget(spell, ref, { casterEnt });
+          const names = refs.map(r => getEntity(r)?.name || '?').join(', ');
+          logCombat(`${casterEnt.name} casts ${spell.name} on ${names}${costNote}.`, 'good');
+          showToast(`${spell.name} cast on ${refs.length} target${refs.length === 1 ? '' : 's'}!${costNote}`, 'good');
         } else if (_spellTargetSaves(spell) && targetRef !== casterCid) {
           // One target that gets a save (Hold Person): the same save flow as an area spell, for a single token - the
           // player rolls their own, the GM rolls for creatures, and Don't resist still works.
@@ -16188,6 +16326,7 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
           showToast(`${spell.name} cast successfully!${costNote}`, 'good');
         }
       } else {
+        _castPickedTargets = null;
         showToast(`${spell.name} fizzles.`, 'warn');
         await _resolveSpellMiscast(casterEnt, spell);
       }
@@ -16575,6 +16714,7 @@ async function applyToughnessDamage(ent, amount) {
   let newBlood = ent.damage.blood || 0;
   if (newTough > tMax) { newBlood += newTough - tMax; newTough = tMax; }
   await updateEntity(ent.ref, { damage: Object.assign({}, ent.damage, { toughness: newTough, blood: newBlood }) });
+  if (amount > 0) await _wakeOnHurt(ent.ref);
 }
 
 // Regenerating's per-round heal — the inverse of applyToughnessDamage/
@@ -20867,6 +21007,7 @@ function enterAttackMode(combatantId, weaponName, actionLabel, isRanged, rangeFt
 }
 
 function exitAttackMode() {
+  _multiPickEnd();
   attackMode        = false;
   attackAimed       = false;
   attackHeavy       = null;
@@ -20967,6 +21108,7 @@ function attackTokenClick(tokenId) {
   // Ground items aren't attack targets. A Grab doubles as "pick it up" (a
   // character can scoop a targeted item into inventory + hand); anything else
   // just cancels rather than resolving a bogus attack.
+  if (target.entity_type === 'item' && _multiPick) { showToast('Pick creatures, not items.', 'warn'); return true; }
   if (target.entity_type === 'item') {
     if (/grab/i.test(attackActionLabel || '')) pickUpItem(target.id, attackCombatantId); // char or creature
     else showToast('That is a ground item — use Grab to pick it up.');
@@ -21016,6 +21158,7 @@ function attackTokenClick(tokenId) {
         return true;
       }
     }
+    if (_multiPick) { _multiPickToggle(target); return true; } // a Target Budget spell: add or remove, then Cast
     exitAttackMode();
     _resolveSpellCast(casterCid, spellName, _tokenCid(target));
     return true;

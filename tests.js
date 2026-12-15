@@ -2507,12 +2507,12 @@ test('Starter spells', 'the file imports cleanly: six spells, each castable the 
     const s = by[n];
     T.ok(s.spellType === 'Attack' && s.targetType === 'Individual' && s.hitFormula && s.damageMax > 0 && s.damageCategory, n + ' is a bolt that does damage');
   }
-  for (const n of ['Sleep', 'Hold Person']) {
-    const s = by[n];
-    T.ok(s.spellType === 'Control' && s.saveFormula && !s.damageMax && !s.damageStat, n + ' is a save-or-condition, no damage');
-    T.ok(calcHitValue(s.saveFormula, { Logic: 12, Intuition: 11, Knowledge: 10 }) > 0, n + ' save formula reads');
-  }
-  T.eq(_parseAoeGeometry(by['Sleep']).radius, 5);
+  const sleep = by['Sleep'];
+  T.ok(sleep.targetType === 'Individual' && !sleep.saveFormula && !sleep.damageMax && sleep.setsCondition === 'asleep', 'Sleep: picked targets, no save, Asleep');
+  T.eq([sleep.targetBudget, sleep.clusterFt, _spellBudget({ attrs: { Logic: 12 } }, sleep)], ['2 * Logic', 20, 24]);
+  const holdS = by['Hold Person'];
+  T.ok(holdS.spellType === 'Control' && holdS.saveFormula && !holdS.damageMax && !holdS.damageStat, 'Hold Person is a save-or-condition, no damage');
+  T.ok(calcHitValue(holdS.saveFormula, { Logic: 12, Intuition: 11, Knowledge: 10 }) > 0, 'Hold Person save formula reads');
   const hold = by['Hold Person'];
   T.ok(hold.targetType === 'Individual' && !hold.hitFormula && _spellTargetSaves(hold), 'Hold Person: one target, who saves');
   T.ok(hold.maintained && hold.saveRepeats && !hold.durationN, 'held while maintained, retried each turn');
@@ -2656,5 +2656,80 @@ test('Lock on', 'the lock breaks out of range or when the hold has ended', async
   T.stub('_maintainedSpellInfo', () => null);
   await _lockOnAtTurnEnd('creature::caster2');
   T.eq(hits.length, 0); T.ok(!_lockOnMarker('caster2'), 'a lock with no hold behind it is dropped');
+});
+
+// ── Target Budget picking and Asleep (Sleep) ─────────────────────────────────
+test('Sleep', 'a target costs its current Toughness: a wounded foe is cheaper', async T => {
+  T.eq(_budgetCost({ baseAttrs: { Toughness: 10 }, damage: { toughness: 0 } }), 10);
+  T.eq(_budgetCost({ baseAttrs: { Toughness: 10 }, damage: { toughness: 7 } }), 3);
+  T.eq(_spellBudget({ attrs: { Logic: 10 } }, { targetBudget: '2 * Logic' }), 20);
+});
+test('Sleep', 'picking: within budget, within the cluster, not the caster or the already-out; a second click removes', async T => {
+  const sleep = { name: 'Sleep', targetType: 'Individual', spellType: 'Control', range: '60 feet', setsCondition: 'asleep', targetBudget: '2 * Logic', clusterFt: 20, durationN: 1, durationUnit: 'minute' };
+  T.map(); const rec = T.fakeWrites();
+  T.stub('isGM', () => true);
+  const tough = { caster: 10, gob1: 9, gob2: 9, man: 10, far: 9, out: 9 };
+  T.stub('getEntity', ref => {
+    const id = ref.split('::')[1];
+    return { ref, name: id, tokenId: id, attrs: { Logic: 10 }, baseAttrs: { Toughness: tough[id] }, damage: { toughness: 0 },
+             conditions: new Set(id === 'out' ? ['unconscious'] : []) };
+  });
+  T.token('caster', 10, 10); T.token('gob1', 50, 50); T.token('gob2', 55, 50); T.token('man', 60, 50); T.token('far', 80, 50); T.token('out', 52, 50);
+  _multiPickStart('creature::caster', sleep);
+  try {
+    T.eq(_multiPick.budget, 20);
+    await _multiPickToggle(mapTokens.caster);
+    await _multiPickToggle(mapTokens.out);
+    await _multiPickToggle(mapTokens.gob1);
+    await _multiPickToggle(mapTokens.far);   // 30 ft from the first pick
+    await _multiPickToggle(mapTokens.gob2);  // 9 + 9 = 18
+    await _multiPickToggle(mapTokens.man);   // 10 more would be 28 > 20
+    T.eq(_multiPick.picks, ['gob1', 'gob2']);
+    T.eq(_multiPickUsed(), 18);
+    T.ok(rec.toasts.some(t => /for others/.test(t)) && rec.toasts.some(t => /already out/.test(t)) && rec.toasts.some(t => /within 20 ft/.test(t)) && rec.toasts.some(t => /needs 10; only 2 left/.test(t)), rec.toasts.join(' | '));
+    await _multiPickToggle(mapTokens.gob1);  // un-pick: 9 back
+    T.eq(_multiPick.picks, ['gob2']);
+    await _multiPickToggle(mapTokens.man);   // 9 + 10 = 19 fits now
+    T.eq(_multiPick.picks, ['gob2', 'man']);
+    T.ok(document.getElementById('multi-pick-banner'), 'banner shown');
+    const cast = [];
+    T.stub('_resolveSpellCast', (c, n, ref) => { cast.push([c, n, ref]); });
+    _multiPickCast();
+    T.eq(cast, [['creature::caster', 'Sleep', 'creature::gob2']]);
+    T.eq(_castPickedTargets, ['creature::gob2', 'creature::man']);
+    T.ok(!_multiPick && !document.getElementById('multi-pick-banner'), 'picking ended');
+  } finally { _multiPickEnd(); _castPickedTargets = null; }
+});
+test('Sleep', 'Asleep rides on Unconscious; clearing it wakes them unless they are truly down', async T => {
+  T.map(); T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q); T.stub('drawSentinelRanges', () => {});
+  let dmg = 0;
+  T.stub('getEntity', ref => ({ ref, name: 'orc', tokenId: 'orc', baseAttrs: { Toughness: 10 }, damage: { toughness: dmg }, conditions: getConditions('orc') }));
+  T.token('orc', 50, 50);
+  await setConditions('orc', [['asleep', true]]);
+  T.ok(getConditions('orc').has('asleep') && getConditions('orc').has('unconscious'), 'asleep means unconscious');
+  await setCondition('orc', 'asleep', false);
+  T.ok(!getConditions('orc').has('unconscious'), 'woken');
+  await setConditions('orc', [['asleep', true]]);
+  dmg = 10; // knocked to 0 Toughness while asleep
+  await setCondition('orc', 'asleep', false);
+  T.ok(!getConditions('orc').has('asleep') && getConditions('orc').has('unconscious'), 'still down for real');
+});
+test('Sleep', 'any Toughness damage wakes a sleeper, and its spell timer goes with the sleep', async T => {
+  T.map(); const rec = T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q); T.stub('drawSentinelRanges', () => {});
+  const row = { damage: { toughness: 0, stamina: 0, blood: 0 } };
+  T.stub('getEntity', ref => ({ ref, name: 'orc', tokenId: 'orc', baseAttrs: { Toughness: 10 }, damage: row.damage, conditions: getConditions('orc') }));
+  T.stub('updateEntity', async (ref, patch) => { Object.assign(row, patch); return true; });
+  const fx = 'fx:' + JSON.stringify({ s: 'Sleep', e: 999, k: 'timed', cond: 'asleep' });
+  T.token('orc', 50, 50, 'creature', null, ['asleep', 'unconscious', fx]);
+  await applyDamage('creature', 'orc', 0, 3); // stamina only: still asleep
+  T.ok(getConditions('orc').has('asleep'), 'stamina loss does not wake');
+  await applyDamage('creature', 'orc', 2, 0);
+  const c = getConditions('orc');
+  T.ok(!c.has('asleep') && !c.has('unconscious') && !_fxParse(c).length, 'awake, timer gone: ' + [...c].join(', '));
+  T.ok(rec.log.some(t => /wakes up/.test(t)), rec.log.join(' | '));
 });
 
