@@ -2433,3 +2433,22 @@ test('Play', 'a panel width is remembered and restored within its limits', async
     if (savedKey === null) localStorage.removeItem('gt_panel_w_right'); else localStorage.setItem('gt_panel_w_right', savedKey);
   }
 });
+
+test('Play', 'the exhaustion warning is put away when combat ends and returns only if Stamina gets worse', async T => {
+  const playEl = document.getElementById('play-mode'), had = playEl.classList.contains('active');
+  const savedId = currentCharacterId, savedAct = atCombatActive, savedGM = isGM;
+  try {
+    playEl.classList.add('active'); currentCharacterId = 'c1';
+    window.isGM = () => true;
+    let dmg = 0;
+    T.stub('getEntity', () => ({ baseAttrs: { Stamina: 40 }, damage: { stamina: dmg }, conditions: new Set() }));
+    T.stub('showToast', () => {});
+    const banner = () => document.getElementById('exhaustion-warning')?.style.display;
+    atCombatActive = true; _exhaustionSeen = 0; _exhaustionDismissedAt = 0; _exhaustionCombatWas = false;
+    dmg = 36; _exhaustionWatch(); T.eq(banner(), 'block');
+    atCombatActive = false; _exhaustionWatch();
+    T.eq(banner(), 'none', 'cleared when combat ends');
+    _exhaustionWatch(); T.eq(banner(), 'none', 'and stays cleared');
+    dmg = 38; _exhaustionWatch(); T.eq(banner(), 'block', 'a worse level brings it back');
+  } finally { playEl.classList.toggle('active', had); currentCharacterId = savedId; atCombatActive = savedAct; window.isGM = savedGM; _exhaustionSeen = 0; _exhaustionDismissedAt = 0; _exhaustionCombatWas = false; _exhaustionWatch(); }
+});

@@ -9392,7 +9392,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215d';
+const VERSION = 'v0.1.20261215e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12208,8 +12208,14 @@ function _exhaustionLevel(cur, max) {
   return cur <= EXHAUSTION_CRIT_POINTS ? 2 : cur / max <= EXHAUSTION_WARN_FRAC ? 1 : 0;
 }
 var _exhaustionSeen = 0;
+// When combat ends the warning is put away; it comes back only if Stamina falls to a worse level than it had then.
+var _exhaustionCombatWas = false, _exhaustionDismissedAt = 0;
 function _exhaustionWatch() {
   let level = 0, cur = 0, max = 0;
+  let combat = false;
+  try { combat = !!_atIsCombatActive(); } catch (e) {}
+  if (_exhaustionCombatWas && !combat) _exhaustionDismissedAt = _exhaustionSeen;
+  _exhaustionCombatWas = combat;
   try {
     const playing = document.getElementById('play-mode')?.classList.contains('active');
     const ent = playing && currentCharacterId ? getEntity('char::' + currentCharacterId) : null;
@@ -12220,7 +12226,9 @@ function _exhaustionWatch() {
     }
   } catch (e) {}
   let el = document.getElementById('exhaustion-warning');
-  if (!level) { if (el) el.style.display = 'none'; _exhaustionSeen = 0; return; }
+  if (!level) { if (el) el.style.display = 'none'; _exhaustionSeen = 0; _exhaustionDismissedAt = 0; return; }
+  if (level <= _exhaustionDismissedAt) { if (el) el.style.display = 'none'; _exhaustionSeen = level; return; } // put away when combat ended
+  _exhaustionDismissedAt = 0;
   if (!el) {
     el = document.createElement('div');
     el.id = 'exhaustion-warning';
@@ -17610,6 +17618,7 @@ function _atActiveObscured(ac) {
 }
 
 function _atUpdateBlink() {
+  if (typeof _exhaustionWatch === 'function') _exhaustionWatch(); // combat starting or ending
   if (_atBlinkTokenId) {
     const el = document.getElementById('token-' + _atBlinkTokenId);
     if (el) el.classList.remove('token-blink');
