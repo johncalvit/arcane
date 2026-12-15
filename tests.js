@@ -2452,3 +2452,24 @@ test('Play', 'the exhaustion warning is put away when combat ends and returns on
     dmg = 38; _exhaustionWatch(); T.eq(banner(), 'block', 'a worse level brings it back');
   } finally { playEl.classList.toggle('active', had); currentCharacterId = savedId; atCombatActive = savedAct; window.isGM = savedGM; _exhaustionSeen = 0; _exhaustionDismissedAt = 0; _exhaustionCombatWas = false; _exhaustionWatch(); }
 });
+
+test('Combat', 'the GM follows the turn: the view centers and the info opens once per new active combatant, whatever the Profile says', async T => {
+  const savedAct = atCombatActive, savedKey = _gmFollowKey;
+  try {
+    const pans = [], infos = [];
+    T.stub('isGM', () => true);
+    T.stub('_prefGet', () => false); // centering switched off in the GM's Profile
+    T.stub('_panToToken', id => pans.push(id));
+    T.stub('showTokenInfo', id => { infos.push(id); });
+    let active = { id: 'creature::a' }, tokenFor = { 'creature::a': 't1', 'creature::b': 't2' };
+    T.stub('_atSharedActive', () => active);
+    T.stub('_atFindTokenId', cid => tokenFor[cid]);
+    atCombatActive = true; _gmFollowKey = null;
+    _atUpdateBlink(); _atUpdateBlink();
+    T.eq([pans, infos], [['t1'], ['t1']], 'once for the first turn');
+    active = { id: 'creature::b' }; _atUpdateBlink();
+    T.eq([pans, infos], [['t1', 't2'], ['t1', 't2']], 'again when the turn passes');
+    atCombatActive = false; _atUpdateBlink();
+    T.eq(_gmFollowKey, null, 'reset when combat ends');
+  } finally { atCombatActive = savedAct; _gmFollowKey = savedKey; }
+});

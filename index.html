@@ -8362,7 +8362,7 @@ function openProfileModal() {
       <label style="font-size:0.85rem;cursor:pointer;display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="pref-quick" ${_prefGet('quick_roll') ? 'checked' : ''} style="margin-top:3px;">
         <span>Quick roll by default<br><span style="font-size:0.72rem;color:var(--text-dim);">The number appears after a short pause instead of the spinning roller.</span></span></label>
       <label style="font-size:0.85rem;cursor:pointer;display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="pref-center" ${_prefGet('center_active') ? 'checked' : ''} style="margin-top:3px;">
-        <span>Center the map on the active character in combat<br><span style="font-size:0.72rem;color:var(--text-dim);">When it is someone's turn the view slides to them. Off keeps the map where you put it.</span></span></label>
+        <span>Center the map on the active character in combat<br><span style="font-size:0.72rem;color:var(--text-dim);">When it is someone's turn the view slides to them. Off keeps the map where you put it. (The GM always follows the turn.)</span></span></label>
     </div>
     <div id="profile-status" style="font-size:0.75rem;color:var(--gold2);min-height:1em;"></div>
     <div style="display:flex;gap:10px;justify-content:center;"><button class="btn" id="profile-save">Save</button><button class="btn danger" onclick="document.getElementById('profile-modal').remove()">Close</button></div>`;
@@ -9392,7 +9392,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215e';
+const VERSION = 'v0.1.20261215f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -17617,6 +17617,7 @@ function _atActiveObscured(ac) {
   return _fogVisState(t) !== 'full';
 }
 
+var _gmFollowKey = null; // 'combatantId|round' the GM's view last followed
 function _atUpdateBlink() {
   if (typeof _exhaustionWatch === 'function') _exhaustionWatch(); // combat starting or ending
   if (_atBlinkTokenId) {
@@ -17624,10 +17625,20 @@ function _atUpdateBlink() {
     if (el) el.classList.remove('token-blink');
     _atBlinkTokenId = null;
   }
-  if (!_atIsCombatActive()) return;
+  if (!_atIsCombatActive()) { _gmFollowKey = null; return; }
   const active = _atSharedActive();
   if (!active) return;
   const tokenId = _atFindTokenId(active.id);
+  // The GM always follows the turn: when it passes to someone new the map centers on them and their info fills the
+  // left panel (a Profile choice does not switch this off). Players keep their own Profile choice, below.
+  if (isGM()) {
+    const key = active.id + '|' + atRound;
+    const fresh = key !== _gmFollowKey;
+    _gmFollowKey = key;
+    if (tokenId && fresh) { _panToToken(tokenId); showTokenInfo(tokenId); }
+    if (tokenId) { const el = document.getElementById('token-' + tokenId); if (el) { el.classList.add('token-blink'); _atBlinkTokenId = tokenId; } }
+    return;
+  }
   if (tokenId) {
     const el = document.getElementById('token-' + tokenId);
     if (el) { el.classList.add('token-blink'); _atBlinkTokenId = tokenId; }
