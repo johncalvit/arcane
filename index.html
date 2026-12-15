@@ -4516,9 +4516,61 @@ function _ownedArmorPieces() {
     gap: parseFloat(tr.dataset.gap) || 0, noise: parseFloat(tr.dataset.noise) || 0,
     visionMod: parseFloat(tr.dataset.visionmod) || 0, hearingMod: parseFloat(tr.dataset.hearingmod) || 0,
     dexMod: parseFloat(tr.dataset.dexmod) || 0, coordMod: parseFloat(tr.dataset.coordmod) || 0,
-    impedance: parseFloat(tr.dataset.impedance) || 0,
+    impedance: parseFloat(tr.dataset.impedance) || 0, tpl: tr.dataset.tpl || '',
     weight: parseFloat(tr.dataset.weight) || 0, cost: parseFloat(tr.dataset.cost) || 0,
   }));
+}
+
+// ─── GENERIC ARMOR BECOMES A SLOT PIECE ─────────────────────────────────────
+// A generic piece (slot null) worn by a Humanoid becomes that body area's own piece the moment it is equipped:
+// "Steel Plate (Generic)" on the torso is "Steel Plate (Torso)", weighs what a torso piece of its size weighs, and is
+// what a looter takes. It keeps its price and (in `tpl`) the name of the template it came from, so enchantments and
+// impedance still find it. Other body types (dragons, birds...) wear generic armor as before. A generic that an
+// older save had equipped in several slots is split into one piece per slot.
+const ARMOR_SLOT_SHORT = { head: 'Head', torso: 'Torso', rarm: 'R Arm', larm: 'L Arm', rleg: 'R Leg', lleg: 'L Leg' };
+function _genericPieceForSlot(p, slotKey) {
+  const areaWeights = Object.keys(ARMOR_AREA_WEIGHTS).length ? ARMOR_AREA_WEIGHTS : DEFAULT_ARMOR_AREA_WEIGHTS;
+  const mat = ARMOR_TYPE_DATA[p.material] || DEFAULT_ARMOR_TYPE_DATA[p.material];
+  const weight = mat ? (areaWeights[slotKey] || 0) * (Number(p.size) || 0) * (mat.weightPerMod || 0) : p.weight;
+  const base = String(p.name).replace(/ \(Generic\)$/, '');
+  return { ...p, slot: slotKey, tpl: p.tpl || p.name, name: `${base} (${ARMOR_SLOT_SHORT[slotKey] || slotKey})`, weight };
+}
+// owned: [piece], equipped: { slot: pieceId }. Returns { owned, equipped } when something changed, else null.
+function _convertGenericArmor(owned, equipped, bodyType) {
+  if ((bodyType || 'Humanoid') !== 'Humanoid') return null;
+  const list = (owned || []).slice(), eq = { ...(equipped || {}) }, orig = {};
+  let changed = false;
+  for (const slot of _armorSlotsFor('Humanoid').map(s => s.key)) {
+    const id = eq[slot];
+    const idx = id ? list.findIndex(o => o.id === id) : -1;
+    if (idx < 0) continue;
+    const p = list[idx];
+    if (!p.slot) { orig[id] = p; list[idx] = _genericPieceForSlot(p, slot); changed = true; }
+    else if (orig[id] && p.slot !== slot) { // the same generic in a second slot: its own copy, no charge
+      const nid = id + '~' + slot;
+      if (!list.some(o => o.id === nid)) list.push({ ..._genericPieceForSlot(orig[id], slot), id: nid });
+      eq[slot] = nid; changed = true;
+    }
+  }
+  return changed ? { owned: list, equipped: eq } : null;
+}
+// The same for a saved entity's `stats` (looting and spawning read these without the builder).
+function _genericToSlotStats(stats, bodyType) {
+  if (!stats) return stats;
+  const r = _convertGenericArmor(Array.isArray(stats.ArmorOwned) ? stats.ArmorOwned : [], stats.ArmorEquipped || {}, bodyType);
+  return r ? { ...stats, ArmorOwned: r.owned, ArmorEquipped: r.equipped } : stats;
+}
+// A body-slot dropdown in the builder changed: convert whatever generic piece is now worn, then carry on.
+function _armorSlotChanged() {
+  const bt = document.getElementById('sel-bodytype')?.value || 'Humanoid';
+  const r = _convertGenericArmor(_ownedArmorPieces(), getEquippedArmorIds(), bt);
+  if (r) {
+    document.getElementById('armor-owned-list').innerHTML = '';
+    r.owned.forEach(o => _appendArmorRow(o));
+    buildArmorFields();
+    for (const [slot, id] of Object.entries(r.equipped)) { const el = document.getElementById('armor-' + slot); if (el) el.value = id; }
+  }
+  recalc();
 }
 
 function addEquip() {
@@ -4572,6 +4624,7 @@ function _appendArmorRow(o) {
   tr.dataset.noise = o.noise || 0; tr.dataset.visionmod = o.visionMod || 0; tr.dataset.hearingmod = o.hearingMod || 0;
   tr.dataset.dexmod = o.dexMod || 0; tr.dataset.coordmod = o.coordMod || 0;
   tr.dataset.impedance = o.impedance || 0; // frozen with the instance, like noise/vision/hearing
+  tr.dataset.tpl = o.tpl || ''; // the template a converted generic piece came from
   tr.dataset.weight = o.weight || 0; tr.dataset.cost = o.cost || 0;
   tr.innerHTML = `<td>${_paEsc(o.name)}</td><td>${o.slot ? _paEsc(o.slot) : 'any'}</td><td>${_paEsc(o.material)}</td><td>${o.size}</td><td>${Math.round((o.weight || 0) * 10) / 10}</td><td>${formatMoney(o.cost)}</td>
     <td class="lo-actions">${_loActions(true)}</td>`;
@@ -5126,7 +5179,7 @@ function buildArmorFields() {
     return `
     <div class="field">
       <label>${area.label}</label>
-      <select id="armor-${area.key}" onchange="recalc()" style="width:100%;">
+      <select id="armor-${area.key}" onchange="_armorSlotChanged()" style="width:100%;">
         <option value="">— None —</option>
         ${options}
       </select>
@@ -5184,7 +5237,7 @@ function _equippedArmorInstances() {
 // it costs. (An owned instance does carry a frozen copy, used only as a fallback
 // when the template is gone or predates the field.)
 function _pieceImpedance(inst) {
-  const tpl = ARMOR_PIECES.find(p => p.name === inst.name);
+  const tpl = ARMOR_PIECES.find(p => p.name === (inst.tpl || inst.name));
   if (tpl && tpl.impedance !== undefined) return Number(tpl.impedance) || 0;
   return Number(inst.impedance) || 0;
 }
@@ -7391,7 +7444,7 @@ function createEnchantedWeapon() {
   recalc();
 }
 function _armorPieceEnchantName(inst) {
-  const tpl = ARMOR_PIECES.find(p => p.name === inst.name);
+  const tpl = ARMOR_PIECES.find(p => p.name === (inst.tpl || inst.name));
   return (tpl ? tpl.enchant : inst.enchant) || '';
 }
 function _enchantPct(ench) { return Math.max(1, Math.min(99, Math.round(ench.successPct || 0))); }
@@ -9339,7 +9392,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261214b';
+const VERSION = 'v0.1.20261215a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10679,12 +10732,13 @@ function applyCharacterData(data) {
   // names in the plain `armor` column, which exists only for the DR lookups
   // that never needed to know about pieces at all).
   characterWorn = (data.stats?.Worn && typeof data.stats.Worn === 'object') ? { ...data.stats.Worn } : {};
-  const ownedArmor = Array.isArray(data.stats?.ArmorOwned) ? data.stats.ArmorOwned : [];
+  const armorStats = _genericToSlotStats(data.stats, data.bodyType || 'Humanoid') || {};
+  const ownedArmor = Array.isArray(armorStats.ArmorOwned) ? armorStats.ArmorOwned : [];
   // Always replace the list: a character with no armor must not keep the one loaded before it (and then save it).
   document.getElementById('armor-owned-list').innerHTML = '';
   ownedArmor.forEach(o => _appendArmorRow(o));
   buildArmorFields();
-  const equippedArmor = data.stats?.ArmorEquipped;
+  const equippedArmor = armorStats.ArmorEquipped;
   if (equippedArmor) {
     for (const area of _builderArmorSlots()) {
       const el = document.getElementById('armor-'+area.key);
@@ -12941,8 +12995,9 @@ function _lootItems(bodyRef, looterRef) {
   for (const o of out) o.held = heldNames.includes(o.name);
   // Armor pieces (characters only: creatures are not on the owned-armor system), for a looter who can carry them.
   if (String(looterRef || '').startsWith('char::')) {
-    const worn = Object.values(row.stats?.ArmorEquipped || {});
-    for (const a of (Array.isArray(row.stats?.ArmorOwned) ? row.stats.ArmorOwned : []))
+    const bodyStats = _genericToSlotStats(row.stats, row.body_type) || {};
+    const worn = Object.values(bodyStats.ArmorEquipped || {});
+    for (const a of (Array.isArray(bodyStats.ArmorOwned) ? bodyStats.ArmorOwned : []))
       out.push({ name: a.name + ' (size ' + a.size + ')', kind: 'armor', pieceId: a.id, qty: 1, wt: Number(a.weight) || 0, worn: worn.includes(a.id) });
   }
   return out;
@@ -12983,12 +13038,13 @@ function _lootRender() {
 // An armor piece moves with its own record (size, material, enchantment...) from the body's owned list to the looter's,
 // and comes off the body's worn slots. It lands in the looter's pack, not worn.
 async function _lootTakeArmor(st, it, bodyRow, looterRow) {
-  const owned = Array.isArray(bodyRow.stats?.ArmorOwned) ? bodyRow.stats.ArmorOwned : [];
+  const bodyStats = _genericToSlotStats(bodyRow.stats, bodyRow.body_type) || {};
+  const owned = Array.isArray(bodyStats.ArmorOwned) ? bodyStats.ArmorOwned : [];
   const piece = owned.find(o => o.id === it.pieceId);
   if (!piece) { showToast(`${it.name} is no longer there.`, 'warn'); return false; }
   const bodyBefore = { stats: bodyRow.stats };
-  const wornNow = Object.fromEntries(Object.entries(bodyRow.stats?.ArmorEquipped || {}).filter(([, v]) => v !== piece.id));
-  if (!(await updateEntity(st.bodyRef, { stats: Object.assign({}, bodyRow.stats || {}, { ArmorOwned: owned.filter(o => o !== piece), ArmorEquipped: wornNow }) }))) return false;
+  const wornNow = Object.fromEntries(Object.entries(bodyStats.ArmorEquipped || {}).filter(([, v]) => v !== piece.id));
+  if (!(await updateEntity(st.bodyRef, { stats: Object.assign({}, bodyStats, { ArmorOwned: owned.filter(o => o !== piece), ArmorEquipped: wornNow }) }))) return false;
   const mine = Array.isArray(looterRow.stats?.ArmorOwned) ? looterRow.stats.ArmorOwned : [];
   if (!(await updateEntity(st.looterRef, { stats: Object.assign({}, looterRow.stats || {}, { ArmorOwned: [...mine, piece] }) }))) {
     await updateEntity(st.bodyRef, bodyBefore); // put it back
@@ -26091,7 +26147,7 @@ async function spawnTemplate(templateId, templateName, avatarPath) {
     build:       tmpl.build      || 'Average',
     social:      tmpl.social     || 'Balanced',
     mental:      tmpl.mental     || 'Balanced',
-    stats:       tmpl.stats      || {},
+    stats:       _genericToSlotStats(tmpl.stats, tmpl.body_type) || {},
     skills:      tmpl.skills     || {},
     held_items:  tmpl.held_items || {},
     armor:       tmpl.armor      || {},
@@ -26113,7 +26169,7 @@ async function spawnTemplate(templateId, templateName, avatarPath) {
     species: tmpl.species||'', body_type: tmpl.body_type||'Humanoid', label,
     sex: tmpl.sex||'', age: tmpl.age||'Adult', height: tmpl.height||'Average',
     build: tmpl.build||'Average', social: tmpl.social||'Balanced', mental: tmpl.mental||'Balanced',
-    stats: tmpl.stats||{}, skills: tmpl.skills||{}, held_items: tmpl.held_items||{}, armor: tmpl.armor||{},
+    stats: _genericToSlotStats(tmpl.stats, tmpl.body_type)||{}, skills: tmpl.skills||{}, held_items: tmpl.held_items||{}, armor: tmpl.armor||{},
     weapons: tmpl.weapons||[], equipment: tmpl.equipment||[], figure_url: tmpl.figure_url||'' };
 
   let avatar_url = '';

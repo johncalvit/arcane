@@ -2360,3 +2360,36 @@ test('Shields', 'picking a shield or a dodge rolls the cast at once', async T =>
     }
   } finally { _rollerManualOn = manual; }
 });
+
+test('Armor', 'a generic piece worn by a humanoid becomes that slot\'s piece; other body types keep it generic', async T => {
+  const gen = { id: 'g1', name: 'Steel Plate (Generic)', slot: null, material: 'Steel Plate', size: 10, gap: 5, weight: 13, cost: 500 };
+  const r = _convertGenericArmor([gen], { torso: 'g1' }, 'Humanoid');
+  const p = r.owned[0];
+  T.eq([p.name, p.slot, p.tpl, p.cost, r.equipped.torso], ['Steel Plate (Torso)', 'torso', 'Steel Plate (Generic)', 500, 'g1']);
+  T.eq(Math.round(p.weight * 10), Math.round(3 * 10 * (ARMOR_TYPE_DATA['Steel Plate'] || DEFAULT_ARMOR_TYPE_DATA['Steel Plate']).weightPerMod * 10));
+  T.eq(_convertGenericArmor([gen], { body: 'g1' }, 'Dragon'), null);
+  T.eq(_convertGenericArmor(r.owned, r.equipped, 'Humanoid'), null, 'converting twice changes nothing');
+});
+test('Armor', 'one generic worn in several slots (older saves) becomes one piece per slot, and keeps its enchantment', async T => {
+  const gen = { id: 'g1', name: "Thieves' Enchanted Boots", slot: null, material: 'Leather/Hide', size: 10, gap: 5, weight: 1, cost: 0 };
+  const r = _convertGenericArmor([gen], { rleg: 'g1', lleg: 'g1' }, 'Humanoid');
+  T.eq(r.owned.map(o => o.name).sort(), ["Thieves' Enchanted Boots (L Leg)", "Thieves' Enchanted Boots (R Leg)"]);
+  T.eq(new Set(Object.values(r.equipped)).size, 2);
+  T.eq(r.owned.every(o => _armorPieceEnchantName(o) === 'Silent Step'), true);
+  const stats = _genericToSlotStats({ ArmorOwned: [gen], ArmorEquipped: { rleg: 'g1' }, Other: 1 }, 'Humanoid');
+  T.eq([stats.Other, stats.ArmorOwned[0].slot], [1, 'rleg']);
+});
+test('Armor', 'wearing a generic piece in the builder converts it in place', async T => {
+  const list = document.getElementById('armor-owned-list');
+  const saved = list.innerHTML, bt = document.getElementById('sel-bodytype').value;
+  try {
+    document.getElementById('sel-bodytype').value = 'Humanoid';
+    list.innerHTML = '';
+    _appendArmorRow({ id: 'g1', name: 'Iron Plate (Generic)', slot: null, material: 'Iron Plate', size: Math.round(calcAttributes()._targetAdj), gap: 5, weight: 1, cost: 100 });
+    buildArmorFields();
+    document.getElementById('armor-torso').value = 'g1';
+    _armorSlotChanged();
+    const rows = _ownedArmorPieces();
+    T.eq([rows.length, rows[0].name, rows[0].slot, document.getElementById('armor-torso').value], [1, 'Iron Plate (Torso)', 'torso', 'g1']);
+  } finally { list.innerHTML = saved; document.getElementById('sel-bodytype').value = bt; buildArmorFields(); recalc(); }
+});
