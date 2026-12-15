@@ -2017,6 +2017,9 @@
           <div class="field"><label>Half Damage on Save (Area)</label>
             <select id="spf-halfonsave"><option value="0">No - a save negates it</option><option value="1">Yes - a save halves it (explosions)</option></select>
           </div>
+          <div class="field"><label>Casting Roll</label>
+            <select id="spf-nocastroll"><option value="0">Yes - roll to cast (odds build with each round of focus)</option><option value="1">No - always takes hold, no roll</option></select>
+          </div>
           <div class="field"><label>Target Budget (pick several targets)</label><input type="text" id="spf-targetbudget" placeholder="e.g. 2 * Logic - the caster clicks targets until their current Toughness adds up to this; blank = one target"></div>
           <div class="field"><label>Cluster (ft, with Target Budget)</label><input type="text" id="spf-clusterft" placeholder="e.g. 20 - every pick within this many feet of the first; blank = anywhere in range"></div>
           <div class="field"><label>Lock On (single-target attacks)</label>
@@ -7996,6 +7999,7 @@ function openSpellForm(index) {
   document.getElementById('spf-saverepeats').value     = row && row.saveRepeats ? '1' : '0';
   document.getElementById('spf-lockon').value          = row && row.lockOn ? '1' : '0';
   document.getElementById('spf-targetbudget').value    = row ? (row.targetBudget || '') : '';
+  document.getElementById('spf-nocastroll').value      = row && row.noCastRoll ? '1' : '0';
   document.getElementById('spf-clusterft').value       = row && row.clusterFt ? row.clusterFt : '';
   document.getElementById('spf-blowback').value        = row && row.blowback ? row.blowback : '';
   document.getElementById('spf-igniteradius').value    = row && row.igniteRadius ? row.igniteRadius : '';
@@ -8054,6 +8058,7 @@ function saveSpell() {
     saveRepeats: document.getElementById('spf-saverepeats').value === '1',
     lockOn: document.getElementById('spf-lockon').value === '1',
     targetBudget: document.getElementById('spf-targetbudget').value.trim(),
+    noCastRoll: document.getElementById('spf-nocastroll').value === '1',
     clusterFt: parseFloat(document.getElementById('spf-clusterft').value) || 0,
     blowback: parseFloat(document.getElementById('spf-blowback').value) || 0,
     igniteRadius: parseFloat(document.getElementById('spf-igniteradius').value) || 0,
@@ -8099,7 +8104,7 @@ const SPELL_FIELD_DEFAULTS = {
   difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
   targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
   damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
-  halfOnSave: false, saveRepeats: false, lockOn: false, targetBudget: '', clusterFt: 0, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
+  halfOnSave: false, saveRepeats: false, lockOn: false, targetBudget: '', clusterFt: 0, noCastRoll: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
   restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
   buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
 };
@@ -13784,6 +13789,7 @@ function _spellIsDamaging(spell) {
 }
 // The odds actually shown/rolled for a cast right now (best odds out of combat, round-based in combat).
 function _castOdds(ent, spell, roundsWaited) {
+  if (spell?.noCastRoll) return 100; // always takes hold (see _resolveSpellCast)
   return _castUnhurried() ? _spellSuccessCap(ent, spell) : _spellSuccessRoll(ent, spell, roundsWaited);
 }
 function _spellSuccessRoll(ent, spell, roundsWaited) {
@@ -16271,7 +16277,7 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
     return;
   }
 
-  openRoller({
+  const castRoll = {
     label: _ench ? `${_ench.item}: ${spell.name} — ${casterEnt.name}` : `Cast: ${spell.name} — ${casterEnt.name}`,
     target: castThreshold, targetLabel: _ench ? `enchanted item · fixed ${castThreshold}% · a failure can miscast`
       : `${spell.difficultyStat} check · ${unhurried ? 'unhurried, best odds' : roundsWaited + ' rd focus'}${_impedanceNote(casterEnt, spell)}`,
@@ -16332,7 +16338,11 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
       }
       refreshUI();
     },
-  });
+  };
+  // No Casting Roll (spell.noCastRoll, e.g. Sleep): the spell always takes hold - straight to the success branch, no
+  // roller, no fizzle or miscast. An enchanted item still uses its own fixed odds.
+  if (spell.noCastRoll && !_ench) { await castRoll.onComplete(1); return; }
+  openRoller(castRoll);
 }
 
 // Attack-type spell with a Hit Formula: one roll now covers BOTH whether the

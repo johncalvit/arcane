@@ -2510,6 +2510,7 @@ test('Starter spells', 'the file imports cleanly: six spells, each castable the 
   const sleep = by['Sleep'];
   T.ok(sleep.targetType === 'Individual' && !sleep.saveFormula && !sleep.damageMax && sleep.setsCondition === 'asleep', 'Sleep: picked targets, no save, Asleep');
   T.eq([sleep.targetBudget, sleep.clusterFt, _spellBudget({ attrs: { Logic: 12 } }, sleep)], ['2 * Logic', 20, 24]);
+  T.ok(sleep.noCastRoll && _castOdds({ attrs: {} }, sleep, 1) === 100, 'Sleep always takes hold');
   const holdS = by['Hold Person'];
   T.ok(holdS.spellType === 'Control' && holdS.saveFormula && !holdS.damageMax && !holdS.damageStat, 'Hold Person is a save-or-condition, no damage');
   T.ok(calcHitValue(holdS.saveFormula, { Logic: 12, Intuition: 11, Knowledge: 10 }) > 0, 'Hold Person save formula reads');
@@ -2731,5 +2732,29 @@ test('Sleep', 'any Toughness damage wakes a sleeper, and its spell timer goes wi
   const c = getConditions('orc');
   T.ok(!c.has('asleep') && !c.has('unconscious') && !_fxParse(c).length, 'awake, timer gone: ' + [...c].join(', '));
   T.ok(rec.log.some(t => /wakes up/.test(t)), rec.log.join(' | '));
+});
+test('Sleep', 'No Casting Roll: no roller opens, the cost is paid and every pick falls asleep', async T => {
+  const sleep = { name: 'Sleep', targetType: 'Individual', spellType: 'Control', range: '60 feet', setsCondition: 'asleep', targetBudget: '2 * Logic', clusterFt: 20, noCastRoll: true, cost: 3 };
+  T.map(); const rec = T.fakeWrites();
+  const had = SPELLS.some(x => x.name === 'Sleep');
+  const saved = had ? SPELLS.find(x => x.name === 'Sleep') : null;
+  if (had) SPELLS.splice(SPELLS.indexOf(saved), 1);
+  SPELLS.push(sleep);
+  try {
+    T.stub('getEntity', ref => ({ ref, name: ref.split('::')[1], attrs: { Logic: 10 }, conditions: new Set() }));
+    let rolled = 0, paid = 0; const landed = [];
+    T.stub('openRoller', () => { rolled++; });
+    T.stub('_paySpellCost', async () => { paid++; return { quint: 3 }; });
+    T.stub('_applySpellEffectToTarget', async (sp, ref) => { landed.push(ref); });
+    T.token('caster', 10, 10); T.token('gob1', 50, 50); T.token('gob2', 55, 50);
+    _castPickedTargets = ['creature::gob1', 'creature::gob2'];
+    await _resolveSpellCast('creature::caster', 'Sleep', 'creature::gob1');
+    T.eq([rolled, paid, landed], [0, 1, ['creature::gob1', 'creature::gob2']]);
+    T.ok(rec.log.some(t => /casts Sleep on gob1, gob2/.test(t)), rec.log.join(' | '));
+  } finally {
+    SPELLS.splice(SPELLS.indexOf(sleep), 1);
+    if (saved) SPELLS.push(saved);
+    _castPickedTargets = null;
+  }
 });
 
