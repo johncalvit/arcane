@@ -9392,7 +9392,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215c';
+const VERSION = 'v0.1.20261215d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12200,13 +12200,12 @@ function backToMyCharacter() {
 
 // Re-render the left panel in place after any entity data change.
 // ─── EXHAUSTION WARNING ─────────────────────────────────────────────────────
-// Players rarely notice Stamina running out. When their own character drops to a quarter of Stamina (and again at a
-// tenth) they get a toast, and a banner stays up while it is low. At 0 they collapse, as _checkDownedState already does.
-const EXHAUSTION_WARN_FRAC = 0.25, EXHAUSTION_CRIT_FRAC = 0.10;
+// Players rarely notice Stamina running out. When their own character drops to a tenth of Stamina (and again at 2 or
+// less left) they get a toast, and a banner stays up while it is low. At 0 they collapse, as _checkDownedState does.
+const EXHAUSTION_WARN_FRAC = 0.10, EXHAUSTION_CRIT_POINTS = 2;
 function _exhaustionLevel(cur, max) {
   if (!(max > 0) || cur <= 0) return 0; // none left is a collapse, not a warning
-  const f = cur / max;
-  return f <= EXHAUSTION_CRIT_FRAC ? 2 : f <= EXHAUSTION_WARN_FRAC ? 1 : 0;
+  return cur <= EXHAUSTION_CRIT_POINTS ? 2 : cur / max <= EXHAUSTION_WARN_FRAC ? 1 : 0;
 }
 var _exhaustionSeen = 0;
 function _exhaustionWatch() {

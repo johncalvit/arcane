@@ -2394,20 +2394,20 @@ test('Armor', 'wearing a generic piece in the builder converts it in place', asy
   } finally { list.innerHTML = saved; document.getElementById('sel-bodytype').value = bt; buildArmorFields(); recalc(); }
 });
 
-test('Play', 'the exhaustion warning appears at a quarter of Stamina, turns critical at a tenth, and clears on rest', async T => {
+test('Play', 'the exhaustion warning appears at a tenth of Stamina, turns critical at 2 left, and clears on rest', async T => {
   const playEl = document.getElementById('play-mode'), had = playEl.classList.contains('active');
   const savedId = currentCharacterId;
   try {
-    T.eq([_exhaustionLevel(40, 40), _exhaustionLevel(10, 40), _exhaustionLevel(4, 40), _exhaustionLevel(0, 40)], [0, 1, 2, 0]);
+    T.eq([_exhaustionLevel(40, 40), _exhaustionLevel(10, 40), _exhaustionLevel(4, 40), _exhaustionLevel(3, 40), _exhaustionLevel(2, 40), _exhaustionLevel(0, 40), _exhaustionLevel(1, 10)], [0, 0, 1, 1, 2, 0, 2]);
     playEl.classList.add('active'); currentCharacterId = 'c1';
     let dmg = 0; const toasts = [];
     T.stub('getEntity', () => ({ baseAttrs: { Stamina: 40 }, damage: { stamina: dmg }, conditions: new Set() }));
     T.stub('showToast', (m, k) => toasts.push(k));
     const banner = () => document.getElementById('exhaustion-warning')?.style.display;
     _exhaustionSeen = 0; dmg = 5; _exhaustionWatch(); T.ok(banner() !== 'block');
-    dmg = 31; _exhaustionWatch(); _exhaustionWatch();
+    dmg = 36; _exhaustionWatch(); _exhaustionWatch();
     T.eq([banner(), toasts], ['block', ['warn']]);
-    dmg = 37; _exhaustionWatch();
+    dmg = 38; _exhaustionWatch();
     T.eq(toasts, ['warn', 'error']);
     dmg = 5; _exhaustionWatch();
     T.eq(banner(), 'none');
