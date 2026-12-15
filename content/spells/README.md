@@ -31,3 +31,10 @@ Fields worth knowing for area spells:
 ## Files
 
 - `fireball.json`: the D&D classic adapted to Arcane. A 20 ft burst of Burn damage up to 14, a save halves it, damage fades toward the edge, and items within 5 ft of the centre make a heat save by material.
+- `starter-spells.json`: nine classic D&D spells adapted to Arcane, importable in one go. Each spell's description says what is left out until new features exist.
+  - Light: touch, 15 ft light for an hour.
+  - Mage Hand and Minor Illusion: utility spells the GM adjudicates.
+  - Sorcerous Burst, Chromatic Orb and Witch Bolt: ranged bolts.
+  - Sleep: a 5 ft radius circle, save or Unconscious for a minute.
+  - Hold Person: a one-creature circle, save or Paralyzed for 3 rounds.
+  - Misty Step: teleport 30 ft to a spot the caster can see.

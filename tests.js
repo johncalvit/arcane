@@ -2487,3 +2487,57 @@ test('Combat', 'attack chips show the real damage range: 1 to the cap, plus flat
   T.eq(_dlgDamageRange('char::x', { attrs: { Power: 6 } }, 'Greataxe', row), '1\u20133', 'a weak attacker is held to Power x modifier');
   T.eq(_dlgDamageRange('char::x', ent, 'Grab', { damageMax: 0 }), '');
 });
+
+// ── Starter spells (content/spells/starter-spells.json) ──────────────────────
+test('Starter spells', 'the file imports cleanly: nine spells, each castable the way it is meant to be', async T => {
+  const res = await fetch('content/spells/starter-spells.json');
+  T.ok(res.ok, 'starter-spells.json not found');
+  const { spells, errors } = _spellsFromImport(await res.json());
+  T.eq(errors, []);
+  T.eq(spells.map(s => s.name), ['Light', 'Mage Hand', 'Minor Illusion', 'Sorcerous Burst', 'Chromatic Orb', 'Witch Bolt', 'Sleep', 'Hold Person', 'Misty Step']);
+  const by = Object.fromEntries(spells.map(s => [s.name, s]));
+  for (const s of spells) {
+    T.ok(s.targetType !== 'Item', s.name + ' would be greyed out (Item spells are not built)');
+    if (s.targetType === 'Area') T.ok(_BUILT_AOE_SHAPES.includes(s.aoeShape), s.name + ' shape');
+    if (s.setsCondition) T.ok(CONDITION_DEFS.some(d => d.key === s.setsCondition), s.name + ' condition ' + s.setsCondition);
+    T.ok(s.cost > 0 && s.difficultyValue > 0 && s.description.length > 40, s.name + ' basics');
+  }
+  for (const n of ['Sorcerous Burst', 'Chromatic Orb', 'Witch Bolt']) {
+    const s = by[n];
+    T.ok(s.spellType === 'Attack' && s.targetType === 'Individual' && s.hitFormula && s.damageMax > 0 && s.damageCategory, n + ' is a bolt that does damage');
+  }
+  for (const n of ['Sleep', 'Hold Person']) {
+    const s = by[n];
+    T.ok(s.spellType === 'Control' && s.saveFormula && !s.damageMax && !s.damageStat && !s.maintained, n + ' is a save-or-condition, no damage, timed');
+    T.ok(calcHitValue(s.saveFormula, { Logic: 12, Intuition: 11, Knowledge: 10 }) > 0, n + ' save formula reads');
+  }
+  T.eq(_parseAoeGeometry(by['Hold Person']).radius, 2.5, 'one creature');
+  T.eq(_parseAoeGeometry(by['Sleep']).radius, 5);
+  T.ok(_isTeleport(by['Misty Step']) && by['Misty Step'].teleportFt === 30 && by['Misty Step'].teleportSight, 'Misty Step teleports 30 ft to a seen spot');
+  T.eq([_fxSpellSeconds(by['Light']), _fxSpellSeconds(by['Sleep']), _fxSpellSeconds(by['Hold Person'])], [3600, 60, 3 * COMBAT_ROUND_SECONDS]);
+  T.eq(by['Light'].setsCondition, 'magelight');
+});
+test('Starter spells', 'Hold Person\'s circle catches the creature it is placed on, not the one beside it', async T => {
+  const res = await fetch('content/spells/starter-spells.json');
+  const hold = _spellsFromImport(await res.json()).spells.find(s => s.name === 'Hold Person');
+  T.map();
+  T.token('caster', 10, 10); T.token('orc', 50, 50); T.token('ogre', 58, 50);
+  T.stub('_pathFindToken', () => mapTokens.caster);
+  T.eq(_aoeAffectedTokens('creature::caster', hold, 50, 50).map(t => t.id), ['orc']);
+});
+test('Starter spells', 'a failed save against Hold Person paralyzes for 3 rounds of game clock, then it wears off', async T => {
+  const res = await fetch('content/spells/starter-spells.json');
+  const hold = _spellsFromImport(await res.json()).spells.find(s => s.name === 'Hold Person');
+  T.map(); T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q);
+  T.stub('isGM', () => true); T.stub('drawSentinelRanges', () => {});
+  T.stubObj(window, '_gameClockOk', true); T.stubObj(window, 'gameSeconds', 500);
+  T.token('orc', 50, 50);
+  await _applySpellCondition('orc', hold.setsCondition, { name: 'Zed', tokenId: 'caster' }, hold);
+  T.ok(getConditions('orc').has('paralyzed'), 'paralyzed');
+  T.eq(_fxParse(getConditions('orc'))[0].e, 500 + 3 * COMBAT_ROUND_SECONDS);
+  gameSeconds = 500 + 3 * COMBAT_ROUND_SECONDS;
+  await _expireSpellEffects();
+  T.ok(!getConditions('orc').has('paralyzed'), 'the hold has worn off');
+});
