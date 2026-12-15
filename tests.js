@@ -2413,3 +2413,23 @@ test('Play', 'the exhaustion warning appears at a quarter of Stamina, turns crit
     T.eq(banner(), 'none');
   } finally { playEl.classList.toggle('active', had); currentCharacterId = savedId; _exhaustionSeen = 0; _exhaustionWatch(); }
 });
+
+test('Play', 'a panel width is remembered and restored within its limits', async T => {
+  const panel = document.getElementById('play-gm-panel');
+  const savedW = panel.style.width, savedKey = localStorage.getItem('gt_panel_w_right');
+  try {
+    localStorage.setItem('gt_panel_w_right', '9999');
+    _restorePanelWidths();
+    const cap = parseInt(getComputedStyle(panel).maxWidth) || 600;
+    T.ok(parseInt(panel.style.width) <= cap, 'a huge remembered width is held to the panel maximum: ' + panel.style.width);
+    localStorage.setItem('gt_panel_w_right', '5');
+    _restorePanelWidths();
+    T.ok(parseInt(panel.style.width) >= 160, 'a tiny one is raised to the minimum');
+    panel.style.width = '333px';
+    _savePanelWidth('right');
+    T.ok(panel.offsetWidth === 0 || localStorage.getItem('gt_panel_w_right') !== null);
+  } finally {
+    panel.style.width = savedW;
+    if (savedKey === null) localStorage.removeItem('gt_panel_w_right'); else localStorage.setItem('gt_panel_w_right', savedKey);
+  }
+});

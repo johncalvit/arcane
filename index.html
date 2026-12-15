@@ -9392,7 +9392,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215b';
+const VERSION = 'v0.1.20261215c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -19972,8 +19972,30 @@ document.addEventListener('mousemove', e => {
   panel.style.width = Math.min(maxW, Math.max(minW, _resizeStartW + delta)) + 'px';
 });
 
+// The panel widths are remembered on this device (a width suits one screen), so they need no resizing at each load.
+const PANEL_WIDTH_KEY = side => 'gt_panel_w_' + side;
+function _panelFor(side) { return document.getElementById(side === 'left' ? 'play-char-panel' : 'play-gm-panel'); }
+function _savePanelWidth(side) {
+  const panel = _panelFor(side);
+  const w = panel && panel.offsetWidth;
+  if (w > 0) { try { localStorage.setItem(PANEL_WIDTH_KEY(side), String(w)); } catch (e) {} }
+}
+function _restorePanelWidths() {
+  for (const side of ['left', 'right']) {
+    const panel = _panelFor(side);
+    let w = 0;
+    try { w = parseInt(localStorage.getItem(PANEL_WIDTH_KEY(side)), 10); } catch (e) {}
+    if (!panel || !(w > 0)) continue;
+    const cs = getComputedStyle(panel);
+    const minW = parseInt(cs.minWidth) || 160, maxW = parseInt(cs.maxWidth) || 600;
+    // Never let a remembered width crowd the map out on a smaller window than it was set on.
+    panel.style.width = Math.min(maxW, Math.max(minW, w), Math.max(minW, Math.round(window.innerWidth * 0.4))) + 'px';
+  }
+}
+_restorePanelWidths();
 document.addEventListener('mouseup', () => {
   if (!_resizeSide) return;
+  _savePanelWidth(_resizeSide);
   document.getElementById('resize-' + _resizeSide)?.classList.remove('resizing');
   document.body.style.cursor = '';
   document.body.style.userSelect = '';
