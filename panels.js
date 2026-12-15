@@ -986,6 +986,21 @@ function atOpenActionDialog(combatantId /*, focusKey */) {
   _dlgRender(body);
 }
 
+// The damage an attack can really do, before armor: the weapon roll runs from 1 up to the lesser of the attacker's
+// Power x the row's power modifier and its damage cap, and technique, enchantment and Heavy Blow damage is added flat
+// on top (see _applyDamageAfterHit). Returns 'lo-hi' (or one number when they meet).
+function _dlgDamageRange(combatantId, ent, itemName, r, extra) {
+  const cap = Number(r.damageMax) || 0;
+  if (cap <= 0) return '';
+  const power = (ent && ent.attrs && ent.attrs.Power) || 1;
+  const maxRoll = Math.max(1, power * (r.maxPowerMod ?? 0.5));
+  let flat = Number(extra) || 0;
+  try { flat += (_combatantTechBonus(combatantId, itemName) || {}).damage || 0; } catch (e) {}
+  try { flat += (_weaponEnchantBonus(itemName) || {}).damage || 0; } catch (e) {}
+  const lo = Math.max(0, Math.round(1 + flat)), hi = Math.max(lo, Math.round(Math.min(maxRoll, cap) + flat));
+  return lo === hi ? String(hi) : `${lo}\u2013${hi}`;
+}
+
 function _dlgDurLabel(dur) {
   return dur >= 99 ? '∞' : `${Math.max(1, Math.ceil(dur / 3))}r`;
 }
@@ -1264,7 +1279,7 @@ function _dlgRender(body) {
       if (cur?.label === lbl) return ''; // already shown as the lit chip
       const dur = r.action.toLowerCase().includes('load') || r.action.toLowerCase().includes('nock') ? 3
                 : r.action.toLowerCase().includes('aim') ? 2 : 1;
-      const sub = (r.damageMax ? `dmg ${r.damageMax}` : ranged && r.rangeIncrement ? `${r.rangeIncrement}ft` : '') || `${dur}r`;
+      const sub = (r.damageMax ? `dmg ${_dlgDamageRange(combatantId, ent, itemName, r)}` : ranged && r.rangeIncrement ? `${r.rangeIncrement}ft` : '') || `${dur}r`;
       const defensive = r.action === 'Block' || r.action === 'Parry';
       const kb = (!ranged && typeof _knockbackFor === 'function') ? _knockbackFor(r) : 0;
       // Projectile weapons show the rounds left and can't be used with none (characters only).
@@ -1303,7 +1318,7 @@ function _dlgRender(body) {
           const hLbl = `Heavy ${r.action} (+${h.dmg}) — ${itemName}`;
           if (cur?.label === hLbl) continue;
           heavyChips += _dlgChip({
-            label: `💪 Heavy ${r.action}`, sub: `−${h.stam} Stam · +${h.dmg} dmg`,
+            label: `💪 Heavy ${r.action}`, sub: `−${h.stam} Stam · dmg ${_dlgDamageRange(combatantId, ent, itemName, r, h.dmg)}`,
             disabled: haveStam < h.stam,
             title: `${h.name}: spend ${h.stam} Stamina before you roll (lost even on a miss) for +${h.dmg} damage if the attack hits`,
             data: { dact: 'attack', slot: chKey, label: hLbl, dur: dur * 3,

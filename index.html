@@ -261,6 +261,8 @@
     border-radius: 10px; padding: 20px 24px; min-width: 320px; max-width: 480px;
     max-height: 88vh; overflow-y: auto;
   }
+  /* The action dialog can grow wide, so a long list of spells wraps into rows instead of needing a scroll. */
+  #at-dialog-body.at-modal { max-width: min(960px, 96vw); }
   .at-modal h3 { color: var(--gold2); margin-bottom: 14px; font-size: 0.95rem; }
   .at-action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 14px; }
   .at-action-pick-btn {
@@ -9392,7 +9394,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215f';
+const VERSION = 'v0.1.20261215g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not

@@ -2473,3 +2473,17 @@ test('Combat', 'the GM follows the turn: the view centers and the info opens onc
     T.eq(_gmFollowKey, null, 'reset when combat ends');
   } finally { atCombatActive = savedAct; _gmFollowKey = savedKey; }
 });
+
+test('Combat', 'attack chips show the real damage range: 1 to the cap, plus flat technique and Heavy Blow damage', async T => {
+  const ent = { attrs: { Power: 40 } };
+  const row = { damageMax: 16, maxPowerMod: 0.5 };
+  T.stub('_combatantTechBonus', () => ({ damage: 0 }));
+  T.stub('_weaponEnchantBonus', () => ({ damage: 0 }));
+  T.eq(_dlgDamageRange('char::x', ent, 'Greataxe', row), '1\u201316');
+  T.eq(_dlgDamageRange('char::x', ent, 'Greataxe', row, 6), '7\u201322');
+  T.stub('_combatantTechBonus', () => ({ damage: 2 }));
+  T.eq(_dlgDamageRange('char::x', ent, 'Greataxe', row, 6), '9\u201324');
+  T.stub('_combatantTechBonus', () => ({ damage: 0 }));
+  T.eq(_dlgDamageRange('char::x', { attrs: { Power: 6 } }, 'Greataxe', row), '1\u20133', 'a weak attacker is held to Power x modifier');
+  T.eq(_dlgDamageRange('char::x', ent, 'Grab', { damageMax: 0 }), '');
+});
