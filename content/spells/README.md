@@ -26,6 +26,7 @@ Fields worth knowing for area spells:
 | `saveFormula` | the save everyone caught rolls (all area spells use `Power + Speed + Physical Coordination`) |
 | `halfOnSave` | `true` makes it an explosion: a save halves the damage and damage fades to half at the edge |
 | `blowback` | feet a 150 lb body is thrown at the centre (0 = no push) |
+| `saveRepeats` | `true`: a target that failed the save retries the same save at the end of each of its turns, and a success ends the condition (and the caster's maintenance of it). Works with area spells and single-target save spells |
 | `igniteRadius` | feet from the centre within which items on the ground make a heat save. Their material decides the odds and the result: paper burns to ash, cloth and wood catch fire, glass shatters, soft metal melts, steel warps (0 = none; see the Fire on the ground table in PLAY_MODE_QUICK_START.md) |
 
 ## Files
@@ -36,5 +37,5 @@ Fields worth knowing for area spells:
   - Mage Hand and Minor Illusion: utility spells the GM adjudicates.
   - Sorcerous Burst, Chromatic Orb and Witch Bolt: ranged bolts.
   - Sleep: a 5 ft radius circle, save or Unconscious for a minute.
-  - Hold Person: a one-creature circle, save or Paralyzed for 3 rounds.
+  - Hold Person: one target, save or Paralyzed while the caster maintains it. The target retries the save at the end of each of its turns.
   - Misty Step: teleport 30 ft to a spot the caster can see.

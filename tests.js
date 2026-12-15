@@ -2508,36 +2508,88 @@ test('Starter spells', 'the file imports cleanly: nine spells, each castable the
   }
   for (const n of ['Sleep', 'Hold Person']) {
     const s = by[n];
-    T.ok(s.spellType === 'Control' && s.saveFormula && !s.damageMax && !s.damageStat && !s.maintained, n + ' is a save-or-condition, no damage, timed');
+    T.ok(s.spellType === 'Control' && s.saveFormula && !s.damageMax && !s.damageStat, n + ' is a save-or-condition, no damage');
     T.ok(calcHitValue(s.saveFormula, { Logic: 12, Intuition: 11, Knowledge: 10 }) > 0, n + ' save formula reads');
   }
-  T.eq(_parseAoeGeometry(by['Hold Person']).radius, 2.5, 'one creature');
   T.eq(_parseAoeGeometry(by['Sleep']).radius, 5);
+  const hold = by['Hold Person'];
+  T.ok(hold.targetType === 'Individual' && !hold.hitFormula && _spellTargetSaves(hold), 'Hold Person: one target, who saves');
+  T.ok(hold.maintained && hold.saveRepeats && !hold.durationN, 'held while maintained, retried each turn');
   T.ok(_isTeleport(by['Misty Step']) && by['Misty Step'].teleportFt === 30 && by['Misty Step'].teleportSight, 'Misty Step teleports 30 ft to a seen spot');
-  T.eq([_fxSpellSeconds(by['Light']), _fxSpellSeconds(by['Sleep']), _fxSpellSeconds(by['Hold Person'])], [3600, 60, 3 * COMBAT_ROUND_SECONDS]);
+  T.eq([_fxSpellSeconds(by['Light']), _fxSpellSeconds(by['Sleep'])], [3600, 60]);
   T.eq(by['Light'].setsCondition, 'magelight');
 });
-test('Starter spells', 'Hold Person\'s circle catches the creature it is placed on, not the one beside it', async T => {
-  const res = await fetch('content/spells/starter-spells.json');
-  const hold = _spellsFromImport(await res.json()).spells.find(s => s.name === 'Hold Person');
-  T.map();
-  T.token('caster', 10, 10); T.token('orc', 50, 50); T.token('ogre', 58, 50);
-  T.stub('_pathFindToken', () => mapTokens.caster);
-  T.eq(_aoeAffectedTokens('creature::caster', hold, 50, 50).map(t => t.id), ['orc']);
+
+// ── Saves for one target, and Save Each Turn ─────────────────────────────────
+test('Save each turn', 'only a single-target spell with a save and no hit roll goes to the target\'s save', async T => {
+  const hold = { name: 'Hold Person', targetType: 'Individual', saveFormula: 'Logic + Intuition', hitFormula: '' };
+  T.ok(_spellTargetSaves(hold));
+  T.ok(!_spellTargetSaves(Object.assign({}, hold, { hitFormula: 'Day Vision + Logic' })), 'an attack-roll spell is unchanged');
+  T.ok(!_spellTargetSaves(Object.assign({}, hold, { saveFormula: '' })), 'a buff with no save still lands');
+  T.ok(!_spellTargetSaves(Object.assign({}, hold, { targetType: 'Area' })), 'area spells keep their own path');
 });
-test('Starter spells', 'a failed save against Hold Person paralyzes for 3 rounds of game clock, then it wears off', async T => {
-  const res = await fetch('content/spells/starter-spells.json');
-  const hold = _spellsFromImport(await res.json()).spells.find(s => s.name === 'Hold Person');
+test('Save each turn', 'a failed save marks the condition as retryable; other spells leave no mark', async T => {
+  const hold = { name: 'Hold Person', targetType: 'Individual', spellType: 'Control', saveFormula: 'Logic + Intuition + Knowledge', setsCondition: 'paralyzed', maintained: true, saveRepeats: true, cost: 2 };
   T.map(); T.fakeWrites();
   const q = { update: () => q, eq: async () => ({ error: null }) };
-  T.stubObj(sb, 'from', () => q);
-  T.stub('isGM', () => true); T.stub('drawSentinelRanges', () => {});
-  T.stubObj(window, '_gameClockOk', true); T.stubObj(window, 'gameSeconds', 500);
-  T.token('orc', 50, 50);
-  await _applySpellCondition('orc', hold.setsCondition, { name: 'Zed', tokenId: 'caster' }, hold);
-  T.ok(getConditions('orc').has('paralyzed'), 'paralyzed');
-  T.eq(_fxParse(getConditions('orc'))[0].e, 500 + 3 * COMBAT_ROUND_SECONDS);
-  gameSeconds = 500 + 3 * COMBAT_ROUND_SECONDS;
-  await _expireSpellEffects();
-  T.ok(!getConditions('orc').has('paralyzed'), 'the hold has worn off');
+  T.stubObj(sb, 'from', () => q); T.stub('drawSentinelRanges', () => {});
+  T.token('orc', 50, 50); T.token('elf', 60, 50);
+  await _applySpellCondition('orc', 'paralyzed', { name: 'Zed', tokenId: 'caster' }, hold);
+  T.ok(getConditions('orc').has('paralyzed'));
+  T.eq(_resaveMarkers('orc').map(r => [r.s, r.cond, r.ct]), [['Hold Person', 'paralyzed', 'caster']]);
+  await _applySpellCondition('elf', 'paralyzed', { name: 'Zed', tokenId: 'caster' }, Object.assign({}, hold, { saveRepeats: false }));
+  T.eq(_resaveMarkers('elf'), [], 'no Save Each Turn, no retry');
+});
+test('Save each turn', 'a retry that succeeds breaks the hold and ends the caster\'s maintenance; a failure changes nothing', async T => {
+  const hold = { name: 'Hold Person', targetType: 'Individual', spellType: 'Control', saveFormula: 'Logic + Intuition + Knowledge', setsCondition: 'paralyzed', maintained: true, saveRepeats: true, cost: 2 };
+  T.map(); T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q); T.stub('drawSentinelRanges', () => {});
+  const stopped = [];
+  T.stub('atStopMaintaining', async ref => { stopped.push(ref); });
+  T.stub('_maintainedSpellInfo', ref => ref === 'creature::caster' ? { spell: hold, targetRef: 'creature::orc' } : null);
+  T.token('caster', 10, 10);
+  const marker = 'resave:' + JSON.stringify({ s: 'Hold Person', cond: 'paralyzed', ct: 'caster' });
+  const orc = T.token('orc', 50, 50, 'creature', null, ['paralyzed', marker]);
+  const st = { spell: hold, casterEnt: { name: 'Zed', tokenId: 'caster' }, resave: _resaveMarkers('orc')[0] };
+  T.eq(await _aoeSaveOutcome(st, null, orc, false, null), 'still Paralyzed');
+  T.ok(getConditions('orc').has('paralyzed') && _resaveMarkers('orc').length === 1, 'a failed retry keeps the hold');
+  T.eq(stopped, []);
+  T.eq(await _aoeSaveOutcome(st, null, orc, true, null), 'breaks free of Hold Person');
+  T.ok(!getConditions('orc').has('paralyzed') && !_resaveMarkers('orc').length, 'free, and nothing left to retry');
+  T.eq(stopped, ['creature::caster'], 'the caster stops paying for a hold that has ended');
+});
+test('Save each turn', 'resisting the first save frees the caster too', async T => {
+  const hold = { name: 'Hold Person', targetType: 'Individual', spellType: 'Control', saveFormula: 'Logic + Intuition + Knowledge', setsCondition: 'paralyzed', maintained: true, saveRepeats: true, cost: 2 };
+  T.map(); T.fakeWrites();
+  const stopped = [];
+  T.stub('atStopMaintaining', async ref => { stopped.push(ref); });
+  T.stub('_maintainedSpellInfo', ref => ref === 'creature::caster' ? { spell: hold, targetRef: 'creature::orc' } : null);
+  T.token('caster', 10, 10); const orc = T.token('orc', 50, 50);
+  T.eq(await _aoeSaveOutcome({ spell: hold, casterEnt: { name: 'Zed', tokenId: 'caster' }, resave: null }, null, orc, true, null), '');
+  T.eq(stopped, ['creature::caster']);
+});
+test('Save each turn', 'at the end of the target\'s turn the GM opens its retry; a stale mark is just dropped', async T => {
+  const hold = { name: 'Hold Person', targetType: 'Individual', spellType: 'Control', saveFormula: 'Logic + Intuition + Knowledge', setsCondition: 'paralyzed', maintained: true, saveRepeats: true, cost: 2 };
+  T.map(); T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q); T.stub('drawSentinelRanges', () => {});
+  T.stub('isGM', () => true); T.stub('_renderAoeResolvePanel', () => {}); T.stub('_aoeBroadcastFlags', () => {});
+  const had = SPELLS.some(x => x.name === 'Hold Person');
+  if (!had) SPELLS.push(hold);
+  try {
+    const marker = 'resave:' + JSON.stringify({ s: 'Hold Person', cond: 'paralyzed', ct: 'caster' });
+    T.token('stale', 30, 30, 'creature', null, [marker]); // its paralysis already ended
+    T.eq(await _resaveAtTurnEnd('creature::stale'), true);
+    T.eq(_resaveMarkers('stale'), [], 'dropped');
+    T.token('orc', 50, 50, 'creature', null, ['paralyzed', marker]);
+    const pending = _resaveAtTurnEnd('creature::orc');
+    await new Promise(r => setTimeout(r, 0));
+    T.ok(aoeResolveState && aoeResolveState.resave && aoeResolveState.resave.cond === 'paralyzed', 'retry flow open');
+    T.eq(aoeResolveState.remaining.map(t => t.id), ['orc']);
+    const st = aoeResolveState; aoeResolveState = null; aoeFlaggedIds = new Set(); st.resolve();
+    T.eq(await pending, true);
+  } finally {
+    if (!had) SPELLS.splice(SPELLS.indexOf(hold), 1);
+  }
 });

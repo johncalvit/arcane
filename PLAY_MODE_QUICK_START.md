@@ -56,6 +56,8 @@ A melee critical miss (an attack roll of 96 or more always misses) can go wrong:
 
 **Area spell saves.** When an area spell catches people, each caught token pulses. A player clicks their own pulsing token to roll their own save (the GM's screen applies the result); the GM clicks any other token to roll for it. The panel's **Roll Creatures Automatically** handles monsters in one go, and **Roll for Players Too** covers anyone who is away.
 
+**Single-target saves and Save Each Turn.** A single-target spell with a Save Formula and no Hit Formula (Hold Person) gives its target a save instead of landing automatically. You click the target as you would for an attack. Their token pulses, a player clicks their own token to roll, and the GM rolls for creatures, exactly like an area save. A spell set to **Save Each Turn** (Game Config > Spells) lets a target who failed try the same save again, at the same odds and at no cost, at the end of each of their turns. When the GM presses Next, the retry opens before the next combatant starts. The first success ends the condition and the caster's maintenance of it.
+
 **Fire on the ground.** A spell with an **Ignite Radius** (Game Config > Spells, in feet) scorches the items lying on the map when it goes off, if they are inside its area and that close to its centre. Fireball (see `content/spells/`) uses 5 ft, the heart of the blast where its damage is close to full. Each item makes a heat save (d100, roll under), and what it is made of sets its odds and how it fails:
 
 | Material | Save | Failed save | Badly failed (by 30+, a 96-100, or already damaged) |
