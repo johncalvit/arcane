@@ -2545,3 +2545,24 @@ test('Techniques', 'a saved config is split once, leaving changed values alone',
     T.eq([TECHNIQUES[0].hit, TECHNIQUES[0].damage, TECHNIQUES[1].hit, TECHNIQUES[1].damage], [5, 0, 7, 2]);
   } finally { TECHNIQUES.length = 0; saved.forEach(t => TECHNIQUES.push(t)); }
 });
+test('Spells', 'copying a spell fills a new form and saves a separate entry', async T => {
+  const saved = SPELLS.slice();
+  T.stub('writeConfigToDisk', () => {});
+  const said = [];
+  T.stub('alert', m => said.push(m));
+  try {
+    const src = SPELLS[0];
+    copySpell(0);
+    T.eq(document.getElementById('spell-form-title').textContent, 'Copy Spell');
+    T.eq(document.getElementById('spf-name').value, src.name + ' (copy)');
+    T.eq(SPELLS.length, saved.length, 'nothing added before saving');
+    document.getElementById('spf-name').value = src.name;
+    saveSpell();
+    T.eq([SPELLS.length, said.length], [saved.length, 1], 'a taken name is refused');
+    document.getElementById('spf-name').value = src.name + ' (copy)';
+    saveSpell();
+    T.eq(SPELLS.length, saved.length + 1);
+    T.ok(SPELLS.includes(src), 'the original is untouched');
+    T.eq(SPELLS.find(s => s.name === src.name + ' (copy)').magicClass, src.magicClass);
+  } finally { closeSpellForm(); replaceArrayContents(SPELLS, saved); buildSpellManagerTable(); }
+});

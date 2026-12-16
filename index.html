@@ -7990,10 +7990,11 @@ function fillInDefaultPrices() {
 }
 
 // ─── SPELL MANAGER ───────────────────────────────────────────────────────────
-function openSpellForm(index) {
+function openSpellForm(index, copyFrom) {
   editingSpellIndex = index;
-  const row = index !== null ? SPELLS[index] : null;
-  document.getElementById('spell-form-title').textContent = row ? 'Edit Spell' : 'New Spell';
+  // copyFrom fills the form for a new spell (see copySpell).
+  const row = index !== null ? SPELLS[index] : (copyFrom || null);
+  document.getElementById('spell-form-title').textContent = copyFrom ? 'Copy Spell' : row ? 'Edit Spell' : 'New Spell';
   document.getElementById('spf-name').value            = row ? row.name : '';
   document.getElementById('spf-range').value           = row ? row.range : '';
   document.getElementById('spf-castingtime').value     = row ? row.castingTime : '';
@@ -8040,6 +8041,18 @@ function openSpellForm(index) {
   document.getElementById('spell-form').style.display = 'block';
 }
 
+// Duplicate a spell into the form as a brand-new entry; nothing is added until it is saved.
+function copySpell(index) {
+  const src = SPELLS[index];
+  if (!src) return;
+  const taken = n => SPELLS.some(x => _spellNameKey(x.name) === _spellNameKey(n));
+  let name = `${src.name} (copy)`;
+  for (let n = 2; taken(name); n++) name = `${src.name} (copy ${n})`;
+  openSpellForm(null, Object.assign({}, src, { name }));
+  document.getElementById('spell-form').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  document.getElementById('spf-name').select();
+}
+
 function closeSpellForm() {
   editingSpellIndex = null;
   document.getElementById('spell-form').style.display = 'none';
@@ -8048,6 +8061,11 @@ function closeSpellForm() {
 function saveSpell() {
   const name = document.getElementById('spf-name').value.trim();
   if (!name) { alert('Spell name is required.'); return; }
+  // Spells are looked up by name, so a new or renamed one can't share another's.
+  const own = editingSpellIndex !== null ? SPELLS[editingSpellIndex] : null;
+  if ((!own || _spellNameKey(own.name) !== _spellNameKey(name)) && SPELLS.some(x => x !== own && _spellNameKey(x.name) === _spellNameKey(name))) {
+    alert(`There is already a spell named "${name}".`); return;
+  }
   const row = {
     name,
     range: document.getElementById('spf-range').value.trim(),
@@ -8244,6 +8262,7 @@ function buildSpellManagerTable() {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${_paEsc(row.name)}</td><td>${_paEsc(row.magicClass)}</td><td>${_paEsc(row.spellType)}</td><td>${_paEsc(row.targetType)}</td><td>${_paEsc(row.range)}</td><td style="display:none;">${row.castingTime === 0 ? 'Instant' : row.castingTime + 'r'}</td><td>${cost}</td><td>${row.memoryCost || 0}</td><td>${row.difficultyStat} ${row.difficultyValue}</td>
       <td><button class="btn" style="padding:4px 10px;font-size:0.78rem;" onclick="openSpellForm(${i})">Edit</button>
+      <button class="btn" style="padding:4px 10px;font-size:0.78rem;" onclick="copySpell(${i})">Copy</button>
       <button class="remove-btn" onclick="deleteSpell(${i})">✕</button></td>`;
     tbody.appendChild(tr);
   });
@@ -9437,7 +9456,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261216c';
+const VERSION = 'v0.1.20261216d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
