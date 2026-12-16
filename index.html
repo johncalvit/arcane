@@ -355,6 +355,10 @@
   .pa-view-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; background: transparent; border: 1px solid var(--gold); color: var(--gold2); border-radius: 4px; padding: 3px 10px; font-size: 0.82rem; cursor: pointer; font-family: var(--ui-font); }
   .shop-tab { background: transparent; border: 1px solid var(--border); border-bottom: none; color: var(--text-dim); border-radius: 6px 6px 0 0; padding: 7px 14px; font-size: 0.85rem; cursor: pointer; font-family: var(--ui-font); margin-bottom: -1px; }
   .shop-tab:hover { color: var(--gold2); }
+  /* The shop's category tabs stay under the header while the list scrolls. The page (not .main-content) is what
+     scrolls, so .main-content must not be a scroll container while the Shop is open, or sticky never engages. */
+  #shop-tabs { position: sticky; top: var(--header-h, 38px); z-index: 20; background: var(--bg); padding-top: 6px; }
+  .main-content:has(> #panel-shop.active) { overflow: visible; }
   .shop-tab.active { background: var(--bg); color: var(--gold2); border-color: var(--gold); border-bottom: 1px solid var(--bg); font-weight: bold; }
   .shop-pane { display: none; }
   .shop-pane.active { display: block; }
@@ -8252,10 +8256,17 @@ var _shopTabKey = 'melee';
 function shopTab(key) {
   if (!document.getElementById('body-shop-' + key)) key = 'melee';
   _shopTabKey = key;
+  // The tabs stick just under the header, whose height changes when it wraps on a narrow screen.
+  const header = document.querySelector('header'), tabs = document.getElementById('shop-tabs');
+  if (header && header.offsetHeight) document.documentElement.style.setProperty('--header-h', header.offsetHeight + 'px');
+  const pane = document.getElementById('body-shop-' + key);
+  // Switching tabs from far down a list starts the new one at its top, not wherever the old scroll left off.
+  const wasStuck = !!(header && tabs && tabs.offsetHeight && tabs.getBoundingClientRect().top <= header.offsetHeight + 1);
   ['melee', 'ranged', 'ammo', 'armor', 'equip', 'consum'].forEach(k => {
     document.getElementById('body-shop-' + k)?.classList.toggle('active', k === key);
     document.getElementById('shop-tab-' + k)?.classList.toggle('active', k === key);
   });
+  if (wasStuck && pane) window.scrollBy(0, pane.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom - 10);
 }
 function toggleCollapse(id) {
   document.getElementById('body-'+id).classList.toggle('collapsed');
@@ -9426,7 +9437,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261216b';
+const VERSION = 'v0.1.20261216c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
