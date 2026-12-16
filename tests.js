@@ -2496,3 +2496,16 @@ test('Combat', 'shields block by coverage: base 90 prorated by shield size over 
   T.eq(_shieldBlockValue('Shield, Buckler', 4), 23);
   T.eq(_shieldBlockValue('Greataxe', 6), null, 'not a shield');
 });
+
+test('Combat', 'a shield size set in the weapon editor overrides the built-in one', async T => {
+  const saved = MELEE_WEAPONS.slice();
+  try {
+    MELEE_WEAPONS.push({ weapon: 'Shield, Tower', action: 'Block', coverSize: 6, hitFormula: '', damageMax: 0 });
+    T.eq(_shieldBlockValue('Shield, Tower', 12), 45);
+    const i = MELEE_WEAPONS.findIndex(r => r.weapon === 'Shield, Large' && r.action === 'Block');
+    const old = MELEE_WEAPONS[i];
+    MELEE_WEAPONS[i] = { ...old, coverSize: 5 };
+    T.eq(_shieldBlockValue('Shield, Large', 10), 45, 'edited size wins over the table');
+    MELEE_WEAPONS[i] = old;
+  } finally { MELEE_WEAPONS.length = 0; saved.forEach(r => MELEE_WEAPONS.push(r)); }
+});

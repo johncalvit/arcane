@@ -5859,7 +5859,7 @@ let MELEE_WEAPONS = [...DEFAULT_MELEE_WEAPONS];
 // ── Melee weapon editor: one entry per weapon ───────────────────────────────
 // The saved data is still one MELEE_WEAPONS row per action; the editor gathers a weapon's rows into a draft and
 // writes them back on Save. Fields that are the same for the whole weapon are edited once.
-const _WED_SHARED = ['weaponType', 'price', 'wt', 'quintessence', 'naturalSlot'];
+const _WED_SHARED = ['weaponType', 'price', 'wt', 'quintessence', 'naturalSlot', 'coverSize'];
 const _WED_NUM = ['minReach', 'reach', 'damageMax', 'maxPowerMod', 'minStr', 'gapMult', 'knockback', 'webs', 'drainsBlood'];
 let _wed = null; // { orig: saved name or null, copyOf, name, shared:{}, actions:[row], open: index, dirty }
 
@@ -5900,6 +5900,7 @@ function _wedDraft(rows, orig) {
   const first = rows[0] || {};
   const shared = {};
   for (const key of _WED_SHARED) shared[key] = rows.map(r => r[key]).find(v => v !== undefined && v !== '') ?? '';
+  if (!shared.coverSize && SHIELD_COVER_SIZE[orig || first.weapon]) shared.coverSize = SHIELD_COVER_SIZE[orig || first.weapon]; // the built-in size, until it is set
   return {
     orig, copyOf: null, name: orig || first.weapon || '', shared, open: -1, dirty: false,
     actions: rows.map(r => ({ ...r })),
@@ -6017,6 +6018,7 @@ function _wedWarnings(draft) {
   if (held && !String(sh.weaponType || '').trim()) out.push('No weapon type: level-up techniques won\'t apply to it.');
   if (held && !(parseFloat(sh.price) > 0)) out.push('No price: the Shop will give it away.');
   if (held && !(parseFloat(sh.wt) > 0)) out.push('No weight: it adds nothing to what a character carries.');
+  if (String(sh.weaponType || '').trim() === 'Shield' && !(parseFloat(sh.coverSize) > 0)) out.push('No shield size: it will block with the old attribute formula instead of by coverage.');
   for (const a of draft.actions) {
     const name = String(a.action || '').trim() || 'Unnamed action';
     const num = k => parseFloat(a[k]) || 0;
@@ -6114,6 +6116,7 @@ function _wedRender() {
       ${input('Price (pence)', sh.price, "wedSet('price',this.value)", 'title="100 pence = 1 Crown"')}
       ${input('Weight (lbs)', sh.wt, "wedSet('wt',this.value)")}
       ${input('Quintessence', sh.quintessence, "wedSet('quintessence',this.value)", 'title="How magical the item is. 0 = mundane."')}
+      ${input('Shield size covered', sh.coverSize, "wedSet('coverSize',this.value)", 'title="Shields only: the body size this shield covers completely (Buckler 1, Small 2, Medium 3, Large 4, Huge 5). A bigger body is covered in proportion, so it blocks less. Leave blank for anything that is not a shield."')}
       <label>Natural weapon slot<select class="wed-in" onchange="wedSet('naturalSlot',this.value)">${options(slots, sh.naturalSlot || '')}</select></label>
     </div>
     <h4 style="margin:14px 0 6px;">Close combat</h4>
@@ -6186,6 +6189,8 @@ function _wedCommit(draft) {
       if (!row.stealthOnly) delete row.stealthOnly;
       row.quintessence = quint;
       row.naturalSlot = sh.naturalSlot || '';
+      const cover = parseFloat(sh.coverSize) || 0;
+      if (cover > 0) row.coverSize = cover; else delete row.coverSize;
       rows.push(row);
     }
   }
@@ -9394,7 +9399,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215h';
+const VERSION = 'v0.1.20261215i';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -21159,9 +21164,10 @@ function attackTokenClick(tokenId) {
 // gives 4/7 of it. Techniques (Shield Block I-III) add flat points on top. Attributes and body size do not otherwise scale it.
 const SHIELD_BLOCK_BASE = 90;
 const SHIELD_COVER_SIZE = { 'Shield, Buckler': 1, 'Shield, Small': 2, 'Shield, Medium': 3, 'Shield, Large': 4, 'Shield, Huge': 5 };
-// Block value for a held item, or null when it is not a shield (those keep their own formula).
+// Block value for a held item, or null when it is not a shield (those keep their own formula). A shield's size is the
+// 'Shield size covered' set in the weapon editor; the built-in table is the fallback for shields not edited yet.
 function _shieldBlockValue(itemName, bodySize) {
-  const cover = SHIELD_COVER_SIZE[itemName];
+  const cover = getWeaponRows(itemName).map(r => parseFloat(r.coverSize) || 0).find(v => v > 0) || SHIELD_COVER_SIZE[itemName];
   if (!cover) return null;
   return Math.round(SHIELD_BLOCK_BASE * Math.min(1, cover / Math.max(1, bodySize || 1)));
 }
