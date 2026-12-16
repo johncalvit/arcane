@@ -2509,3 +2509,18 @@ test('Combat', 'a shield size set in the weapon editor overrides the built-in on
     MELEE_WEAPONS[i] = old;
   } finally { MELEE_WEAPONS.length = 0; saved.forEach(r => MELEE_WEAPONS.push(r)); }
 });
+
+test('Play', 'Character Mode leaves GM Config Mode even when Play Mode was entered from it', async T => {
+  const nav = document.getElementById('gm-config-nav'), was = nav.style.display;
+  const calls = [];
+  T.stub('isGM', () => false);
+  T.stub('exitPlayMode', () => calls.push('play'));
+  T.stub('exitConfigMode', () => calls.push('config'));
+  T.stub('updateCharMapBanner', () => {});
+  try {
+    nav.style.display = ''; await openCharacterMode();
+    T.eq(calls, ['play', 'config']);
+    calls.length = 0; nav.style.display = 'none'; await openCharacterMode();
+    T.eq(calls, ['play'], 'nothing extra when Config Mode was not up');
+  } finally { nav.style.display = was; }
+});

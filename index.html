@@ -8458,6 +8458,8 @@ async function openCharacterMode() {
     if (ac && String(ac.id).startsWith('char::')) target = ac.id.slice(6);
   }
   exitPlayMode();
+  // Play Mode may have been entered from GM Config Mode, which is still up underneath: the button asks for the character.
+  if (document.getElementById('gm-config-nav')?.style.display !== 'none') exitConfigMode();
   if (target && target !== currentCharacterId) {
     await loadCharacter(target);
     showToast('Opened ' + (document.getElementById('char-name')?.value || 'the active character') + ', the character in play.', 'info');
@@ -9399,7 +9401,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215i';
+const VERSION = 'v0.1.20261216a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
