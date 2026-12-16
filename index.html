@@ -9394,7 +9394,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261215g';
+const VERSION = 'v0.1.20261215h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -21154,6 +21154,17 @@ function attackTokenClick(tokenId) {
 // gets, instead of re-deriving it. `target` is a map token; `wasRanged` and
 // `rawThreshold` (pre-defense hit threshold, for the Go-Prone half-size
 // option) come from whatever's targeting this defender right now.
+// Shields block by coverage: each shield completely covers a body of its size, and a bigger body is covered in
+// proportion. A shield at least as big as the body gives the full SHIELD_BLOCK_BASE; a size-4 shield on a size-7 body
+// gives 4/7 of it. Techniques (Shield Block I-III) add flat points on top. Attributes and body size do not otherwise scale it.
+const SHIELD_BLOCK_BASE = 90;
+const SHIELD_COVER_SIZE = { 'Shield, Buckler': 1, 'Shield, Small': 2, 'Shield, Medium': 3, 'Shield, Large': 4, 'Shield, Huge': 5 };
+// Block value for a held item, or null when it is not a shield (those keep their own formula).
+function _shieldBlockValue(itemName, bodySize) {
+  const cover = SHIELD_COVER_SIZE[itemName];
+  if (!cover) return null;
+  return Math.round(SHIELD_BLOCK_BASE * Math.min(1, cover / Math.max(1, bodySize || 1)));
+}
 function _buildDefenseOptions(target, wasRanged, rawThreshold) {
   let targetBodyType = 'Humanoid';
   const defenseOptions = [];
@@ -21193,7 +21204,8 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
         const parryB = _combatantTechBonus(defCid, itemName);
         const techPts = r.action === 'Parry' ? parryB.parry : parryB.block;
         const techNames = r.action === 'Parry' ? parryB.parryNames : parryB.blockNames;
-        const reduction = Math.round(defVal * defSize) + techPts;
+        const shieldBase = r.action === 'Block' ? _shieldBlockValue(itemName, defSize) : null;
+        const reduction = (shieldBase ?? Math.round(defVal * defSize)) + techPts;
         const parryNote = techPts ? ` incl. +${techPts} ${techNames.join(', ')}` : '';
         defenseOptions.push({
           label: `${r.action} — ${itemName} (−${reduction}${parryNote})`,
@@ -21268,7 +21280,8 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
               const _pB = _combatantTechBonus(defCid, weaponName);
               const _pts = keyword === 'Parry' ? _pB.parry : _pB.block;
               const _pn  = keyword === 'Parry' ? _pB.parryNames : _pB.blockNames;
-              const reduction = defVal != null ? Math.round(defVal * defSize) + _pts : 0;
+              const _sb = keyword === 'Block' ? _shieldBlockValue(weaponName, defSize) : null;
+              const reduction = _sb != null ? _sb + _pts : defVal != null ? Math.round(defVal * defSize) + _pts : 0;
               best = { label: `${keyword} — ${weaponName} (−${reduction}${_pts ? ` incl. +${_pts} ${_pn.join(', ')}` : ''})`, reduction,
                         onSelect: () => {
                           atSetSlot(defCid, slotKey, `${keyword} — ${weaponName}`, 1, false);
@@ -21322,7 +21335,8 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
         if (!_rowUnlocked(null, r)) continue; // monsters have no techniques
         const defVal = calcHitValue(r.hitFormula, defAttrs);
         if (defVal == null) continue;
-        defenseOptions.push({ label: `${r.action} — ${itemName} (−${Math.round(defVal * defSize)})`, reduction: Math.round(defVal * defSize),
+        const cReduction = (r.action === 'Block' ? _shieldBlockValue(itemName, defSize) : null) ?? Math.round(defVal * defSize);
+        defenseOptions.push({ label: `${r.action} — ${itemName} (−${cReduction})`, reduction: cReduction,
           onSelect: () => {
             atSetSlot(defCid, side, `${r.action} — ${itemName}`, 1, false);
             if (r.action === 'Parry') _maybeRollCastingFocus(defCid);

@@ -2487,3 +2487,12 @@ test('Combat', 'attack chips show the real damage range: 1 to the cap, plus flat
   T.eq(_dlgDamageRange('char::x', { attrs: { Power: 6 } }, 'Greataxe', row), '1\u20133', 'a weak attacker is held to Power x modifier');
   T.eq(_dlgDamageRange('char::x', ent, 'Grab', { damageMax: 0 }), '');
 });
+
+test('Combat', 'shields block by coverage: base 90 prorated by shield size over body size, capped at full', async T => {
+  T.eq(_shieldBlockValue('Shield, Small', 2), 90);
+  T.eq(_shieldBlockValue('Shield, Large', 7), 51);
+  T.eq(_shieldBlockValue('Shield, Large', 6), 60);
+  T.eq(_shieldBlockValue('Shield, Large', 2), 90, 'a shield bigger than the body is capped');
+  T.eq(_shieldBlockValue('Shield, Buckler', 4), 23);
+  T.eq(_shieldBlockValue('Greataxe', 6), null, 'not a shield');
+});
