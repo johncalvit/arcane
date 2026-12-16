@@ -2524,3 +2524,24 @@ test('Play', 'Character Mode leaves GM Config Mode even when Play Mode was enter
     T.eq(calls, ['play'], 'nothing extra when Config Mode was not up');
   } finally { nav.style.display = was; }
 });
+
+test('Techniques', 'Technique gives +5 hit; Lethality raises both damage limits', async T => {
+  const list = _techniquesForTypes(['Axe'], []);
+  const hit = list.find(t => t.id === 'axe-1'), leth = list.find(t => t.id === 'axe-lethality-1');
+  T.eq([hit.hit, hit.damage, leth.maxDmg], [5, 0, 1]);
+  T.stub('_combatantTechBonus', () => ({ damage: 0, maxDmg: 3 }));
+  T.stub('_weaponEnchantBonus', () => ({ damage: 0 }));
+  T.eq(_dlgDamageRange('char::x', { attrs: { Power: 40 } }, 'Greataxe', { damageMax: 16, maxPowerMod: 0.5 }), '1\u201319', 'held back by the weapon');
+  T.eq(_dlgDamageRange('char::x', { attrs: { Power: 10 } }, 'Greataxe', { damageMax: 16, maxPowerMod: 0.5 }), '1\u20138', 'held back by Power');
+});
+test('Techniques', 'a saved config is split once, leaving changed values alone', async T => {
+  const saved = TECHNIQUES.slice();
+  try {
+    TECHNIQUES.length = 0;
+    TECHNIQUES.push({ id: 'axe-1', weaponType: 'Axe', hit: 10, damage: 1 }, { id: 'axe-2', weaponType: 'Axe', hit: 7, damage: 2 },
+      { id: 'monk-block-1', weaponType: 'Unarmed', hit: 0, damage: 0 });
+    _splitTechniqueDamage(); _splitTechniqueDamage();
+    T.eq(TECHNIQUES.map(t => t.id), ['axe-1', 'axe-2', 'monk-block-1', 'axe-lethality-1', 'axe-lethality-2']);
+    T.eq([TECHNIQUES[0].hit, TECHNIQUES[0].damage, TECHNIQUES[1].hit, TECHNIQUES[1].damage], [5, 0, 7, 2]);
+  } finally { TECHNIQUES.length = 0; saved.forEach(t => TECHNIQUES.push(t)); }
+});

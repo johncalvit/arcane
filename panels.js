@@ -993,11 +993,13 @@ function _dlgDamageRange(combatantId, ent, itemName, r, extra) {
   const cap = Number(r.damageMax) || 0;
   if (cap <= 0) return '';
   const power = (ent && ent.attrs && ent.attrs.Power) || 1;
-  const maxRoll = Math.max(1, power * (r.maxPowerMod ?? 0.5));
+  let leth = 0;
+  try { leth = (_combatantTechBonus(combatantId, itemName) || {}).maxDmg || 0; } catch (e) {}
+  const maxRoll = Math.max(1, power * (r.maxPowerMod ?? 0.5)) + leth;
   let flat = Number(extra) || 0;
   try { flat += (_combatantTechBonus(combatantId, itemName) || {}).damage || 0; } catch (e) {}
   try { flat += (_weaponEnchantBonus(itemName) || {}).damage || 0; } catch (e) {}
-  const lo = Math.max(0, Math.round(1 + flat)), hi = Math.max(lo, Math.round(Math.min(maxRoll, cap) + flat));
+  const lo = Math.max(0, Math.round(1 + flat)), hi = Math.max(lo, Math.round(Math.min(maxRoll, cap + leth) + flat));
   return lo === hi ? String(hi) : `${lo}\u2013${hi}`;
 }
 
