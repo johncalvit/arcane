@@ -9456,7 +9456,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261216d';
+const VERSION = 'v0.1.20261216e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11384,7 +11384,7 @@ const CONDITION_DEFS = [
   { key:'parrying',    label:'Parrying',    icon:'⚔', color:'#44bbff',
     desc:'Actively parrying. Parry defense is pre-applied to incoming attacks.' },
   { key:'evading',     label:'Evading',     icon:'💨', color:'#88ff88',
-    desc:'Actively evading. Evade defense is pre-applied to incoming attacks.' },
+    desc:'Ready to dodge: the next Evasion costs no further Stamina.' },
   { key:'lunging',     label:'Lunging',     icon:'🤺', color:'#e0b050',
     desc:'Ready to lunge: a Sentinel does not get its reaction attack as you close in; your attack on it uses up its Sentinel stance. Ends when you attack or the round ends.' },
   { key:'sentinel',    label:'Sentinel',    icon:'👁', color:'#ff8c00',
@@ -18314,9 +18314,8 @@ function _skipDefenseWait() { if (_pendingDefense) _resolveDefenseLocal(_pending
 // {label, reduction, prone, stamina} across the network, so the closures
 // themselves never survive the trip for a player defending their own
 // character. Re-deriving from the label here is what makes the rule apply
-// to that far more common case too: Evade spends both hands' actions (move
-// stays free); a Block/Parry spends only the hand actually holding that
-// weapon, found via _handHoldingWeapon. A no-op if the defender isn't
+// to that far more common case too: a Block/Parry spends only the hand
+// actually holding that weapon, found via _handHoldingWeapon. A no-op if the defender isn't
 // tracked in the Action Tracker at all — same "manage, don't enforce
 // outside combat" precedent atSetSlot itself already follows.
 function _applyDefenseSlotCost(target, label) {
@@ -18327,9 +18326,6 @@ function _applyDefenseSlotCost(target, label) {
     const action = m[1], weaponName = m[2].trim();
     const side = _handHoldingWeapon(cid, weaponName) || 'right';
     atSetSlot(cid, side, `${action} — ${weaponName}`, 1, false);
-  } else if (/^Evade/i.test(label || '')) {
-    atSetSlot(cid, 'right', 'Evade', 1, false);
-    atSetSlot(cid, 'left',  'Evade', 1, false);
   }
 }
 // Applies a chosen defense's side effects (Go Prone / Evade's stamina cost) to
@@ -21293,28 +21289,6 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
     const targetIsProne    = targetConds.has('prone');
     const targetIsBlocking = targetConds.has('blocking');
     const targetIsParrying = targetConds.has('parrying');
-    const targetIsEvading  = targetConds.has('evading');
-    const physCoord = defAttrs.PhysCoord || 0;
-
-    // Evade — unavailable while prone. Buffed to the old Retreat value now that
-    // Retreat is gone; costs 1 stamina so a dodge isn't free. Spends BOTH
-    // hands' actions for the round (a full dodge, not a one-handed one) but
-    // deliberately leaves 'move' alone — you can still reposition after
-    // evading, just not also attack.
-    if (!targetIsProne) {
-      const evadeReduction = Math.round(physCoord * defSize);
-      defenseOptions.push({
-        label: `Evade — dodge (−${evadeReduction}, 1 stam)`,
-        reduction: evadeReduction,
-        stamina: 1,
-        onSelect: () => {
-          _deductStamina(defCid, 1);
-          atSetSlot(defCid, 'right', 'Evade', 1, false);
-          atSetSlot(defCid, 'left',  'Evade', 1, false);
-        },
-      });
-    }
-
     // Go Prone — ranged attacks only, halves effective size
     if (wasRanged && !targetIsProne && rawThreshold != null) {
       const proneReduction = Math.round(rawThreshold / 2);
@@ -21361,13 +21335,9 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
       }
       if (best) best.preSelected = true;
     }
-    if (targetIsEvading && !targetIsProne) {
-      const evadeOpt = defenseOptions.find(o => o.label.startsWith('Evade'));
-      if (evadeOpt) evadeOpt.preSelected = true;
-    }
   }
 
-  // Creature defense options (Evade/Retreat based on PhysCoord)
+  // Creature defense options
   if (target.entity_type === 'creature' && sessionCreatureCache[target.entity_id]) {
     const sc = sessionCreatureCache[target.entity_id];
     const DEFAULT_STATS = { Strength:10, Endurance:10, Agility:10, Memory:10, Intellect:10, Senses:10, Quintessence:0 };
@@ -21380,7 +21350,6 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
       stats: rawStats,
     });
     const defSize = Math.round((defAttrs._heightInches || 66) / 12 * ((BUILD_DATA[sc.build || 'Average'] || {}).TargetAdj || 1));
-    const physCoord = defAttrs.PhysCoord || 0;
     const conds = getConditions(target.id);
     const defCid = _tokenCid(target);
     const defC   = atCombatants.find(c => c.id === defCid);
@@ -21409,22 +21378,13 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
           } });
       }
     }
-    if (!conds.has('prone')) {
-      const evadeReduction = Math.round(physCoord * defSize);
-      defenseOptions.push({ label: `Evade (−${evadeReduction}, 1 stam)`, reduction: evadeReduction,
-        stamina: 1, onSelect: () => {
-          _deductStamina(defCid, 1);
-          atSetSlot(defCid, 'right', 'Evade', 1, false);
-          atSetSlot(defCid, 'left',  'Evade', 1, false);
-        } });
-    }
     if (wasRanged && !conds.has('prone') && rawThreshold != null) {
       const proneReduction = Math.round(rawThreshold / 2);
       defenseOptions.push({ label: `Go Prone — half size (−${proneReduction}) [3 sec]`, reduction: proneReduction, onSelect: () => _setProne(target.id, true) });
     }
   }
 
-  // Reaction spells (teleports and shields): cast instead of any other defense.
+  // Reactions (Evasion, teleports and shield spells): used instead of any other defense.
   defenseOptions.push(..._reactionDefenses(target));
 
   // Cover against missiles: the defender is partly behind a wall, an arrow slit or a crenellation. It takes that share off

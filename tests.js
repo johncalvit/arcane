@@ -2228,7 +2228,7 @@ test('Teleport', 'a defense is offered only with the action unspent, the Quintes
     T.stub('_knownSpellsFor', () => DEFAULT_SPELLS.filter(s => s.teleportFt));
     T.stub('_totalCastableResource', () => afford);
     T.stub('_spellSuccessRoll', () => 40);
-    const names = () => _reactionDefenses(mapTokens.me).map(o => o.react).sort();
+    const names = () => _reactionDefenses(mapTokens.me).map(o => o.react).filter(r => r !== EVASION.react).sort();
     atCombatants = [{ id: _tokenCid(mapTokens.me), slots: _newSlots() }];
     T.eq(names(), ['Blink', 'Fiendish Dodge']);
     atCombatants[0].slots.move = { label: 'Move', startRound: _atSharedRound(), durationRounds: 1 };
@@ -2565,4 +2565,43 @@ test('Spells', 'copying a spell fills a new form and saves a separate entry', as
     T.ok(SPELLS.includes(src), 'the original is untouched');
     T.eq(SPELLS.find(s => s.name === src.name + ' (copy)').magicClass, src.magicClass);
   } finally { closeSpellForm(); replaceArrayContents(SPELLS, saved); buildSpellManagerTable(); }
+});
+test('Evasion', 'takes Coordination + Speed + Intuition, moves up to half Speed, uses the movement but not the action', async T => {
+  const savedC = atCombatants;
+  try {
+    T.map(); T.token('me', 10, 10);
+    const cid = _tokenCid(mapTokens.me);
+    let dmg = 0;
+    T.stub('getEntity', () => ({ type: 'creature', ref: 'creature::me', name: 'Me', attrs: { PhysCoord: 12, Intuition: 9 }, baseAttrs: { Stamina: 10 }, damage: { stamina: dmg } }));
+    T.stub('pathGetSpeed', () => 16);
+    T.stub('_knownSpellsFor', () => []);
+    const picks = [], paid = [];
+    T.stub('startTeleportPick', async (c, sp, o) => { picks.push([sp.teleportFt, o.walk]); return true; });
+    T.stub('_deductStamina', async (c, n) => { paid.push(n); });
+    T.stub('logCombat', () => {}); T.stub('refreshUI', () => {}); T.stub('renderAtList', () => {});
+    atCombatants = [{ id: cid, slots: _newSlots() }];
+    atCombatants[0].slots.right = { label: 'Slash', startRound: atRound, durationRounds: 1 };
+    const opts = _reactionDefenses(mapTokens.me);
+    T.eq(opts.map(o => o.label), ['Evasion — dodge −37, move 8 ft (2 stam)'], 'offered even with the action spent');
+    T.eq(await resolveReaction(mapTokens.me, opts[0].react), { label: 'Evasion', reduction: 37 });
+    T.eq([picks, paid], [[[8, true]], [2]]);
+    T.eq(_moveRemainingFeet(cid), 0, 'all movement used');
+    T.eq(_reactionDefenses(mapTokens.me), [], 'not offered with no movement left');
+    atCombatants = [{ id: cid, slots: _newSlots() }];
+    atCombatants[0].slots.move = { label: 'Move', startRound: atRound, durationRounds: 1, feet: 45 };
+    T.eq(_evasionInfo(mapTokens.me).feet, 3, 'capped by what is left of the movement');
+    dmg = 9; T.eq(_evasionInfo(mapTokens.me), null, 'not enough stamina');
+    mapTokens.me.conditions = ['evading']; T.eq(_evasionInfo(mapTokens.me).stamina, 0, 'a declared Evade already paid');
+    mapTokens.me.conditions = ['prone']; T.eq(_evasionInfo(mapTokens.me), null, 'prone');
+  } finally { atCombatants = savedC; }
+});
+test('Evasion', 'a click beyond reach is pulled back to the dodge distance, and the token moves there', async T => {
+  T.map(); T.token('me', 10, 10);
+  const aim = _evasionAim(mapTokens.me, 8, 60, 10);
+  T.ok(aim.ok);
+  T.eq([Math.round(_pctDistFt(10, 10, aim.xPct, aim.yPct)), aim.yPct], [8, 10]);
+  let moved;
+  T.stub('_moveTokenTo', async (t, x, y) => { moved = [x, y]; });
+  await _evasionMove(_tokenCid(mapTokens.me), aim);
+  T.eq(moved, [aim.xPct, aim.yPct]);
 });

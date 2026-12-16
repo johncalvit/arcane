@@ -88,6 +88,13 @@ async function _teleportMove(casterCid, spell, xPct, yPct) {
   }
 }
 
+async function _evasionMove(cid, aim) {
+  const token = _pathFindToken(cid);
+  if (!token) return;
+  await _moveTokenTo(token, aim.xPct, aim.yPct);
+  if (aim.trap) _hiddenTrigger(aim.trap, token);
+}
+
 // ── Picking the destination on the map ──────────────────────────────────────
 // Resolves true once the caster has moved, false if they give up (Esc) - the spell is spent either way.
 function startTeleportPick(casterCid, spell, opts) {
@@ -95,12 +102,12 @@ function startTeleportPick(casterCid, spell, opts) {
   if (_tpPick) _teleportPickDone(false);
   if (!document.getElementById('play-mode')?.classList.contains('active')) enterPlayMode();
   return new Promise(resolve => {
-    _tpPick = { casterCid, spell, clamp: !!opts?.clamp, resolve };
+    _tpPick = { casterCid, spell, clamp: !!opts?.clamp, walk: !!opts?.walk, resolve };
     let el = document.getElementById('teleport-hint');
     if (!el) { el = document.createElement('div'); el.id = 'teleport-hint'; document.body.appendChild(el); }
     el.style.cssText = 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:1700;background:var(--bg2);border:1px solid var(--gold);'
       + 'border-radius:6px;padding:8px 14px;color:var(--gold2);font-family:var(--ui-font);font-size:0.82rem;display:flex;gap:10px;align-items:center;';
-    el.innerHTML = `<span>🌀 ${_paEsc(spell.name)}: ${opts?.clamp ? 'click the direction to jump' : 'click where to arrive'} (up to ${Number(spell.teleportFt)} ft)</span>`
+    el.innerHTML = `<span>${opts?.walk ? '💨' : '🌀'} ${_paEsc(spell.name)}: ${opts?.walk ? 'click the direction to dodge' : opts?.clamp ? 'click the direction to jump' : 'click where to arrive'} (up to ${Number(spell.teleportFt)} ft)</span>`
       + '<button class="btn-sm btn-text" onclick="_teleportPickDone(false)">Stay put</button>';
     document.getElementById('map-viewport')?.classList.add('attack-mode');
     _tpDrawRange();
@@ -130,13 +137,14 @@ function teleportMouseDown(e) {
   const rect = document.getElementById('map-viewport').getBoundingClientRect();
   const xPct = (e.clientX - rect.left - mapOffsetX) / mapScale / mapImgW * 100;
   const yPct = (e.clientY - rect.top - mapOffsetY) / mapScale / mapImgH * 100;
-  const { casterCid, spell, clamp } = _tpPick;
-  const aim = _teleportAim(_pathFindToken(casterCid), spell, xPct, yPct, { clamp, isGm: isGM() });
+  const { casterCid, spell, clamp, walk } = _tpPick;
+  const aim = walk ? _evasionAim(_pathFindToken(casterCid), Number(spell.teleportFt), xPct, yPct) : _teleportAim(_pathFindToken(casterCid), spell, xPct, yPct, { clamp, isGm: isGM() });
   if (!aim.ok) { showToast(aim.why, 'warn'); return true; }
   const done = _tpPick.resolve;
   _tpPick.resolve = () => {};
   _teleportPickDone(false);
-  _teleportMove(casterCid, spell, aim.xPct, aim.yPct).then(() => done(true), err => { console.error(err); done(false); });
+  const move = walk ? _evasionMove(casterCid, aim) : _teleportMove(casterCid, spell, aim.xPct, aim.yPct);
+  move.then(() => done(true), err => { console.error(err); done(false); });
   return true;
 }
 
@@ -155,14 +163,72 @@ function _shieldNullifies(spell) {
   const alias = { stab: 'pierce', smash: 'crush' };
   return String(spell.nullifies || '').toLowerCase().split(/[,;&]+/).map(w => w.trim()).filter(Boolean).map(w => alias[w] || w);
 }
-// Defense options for a target token: each known reaction spell they can afford right now.
+// ── Evasion: a dodge that moves ──────────────────────────────────────────────
+// Takes Coordination + Speed + Intuition off the attacker's roll, moves the defender up to half a second's running and
+// uses up the rest of this round's movement. Their action is left alone. A declared Evade stance has already paid.
+const EVASION = { react: 'move:evasion', stamina: 2 };
+function _evasionInfo(target) {
+  const cid = target && _tokenCid(target), ent = cid && getEntity(cid);
+  if (!ent) return null;
+  const conds = getConditions(target.id);
+  if (['dead', 'unconscious', 'stunned', 'paralyzed', 'prone', 'webbed', 'held'].some(k => conds.has(k))) return null;
+  if ([...conds].some(k => k.startsWith('borneby:'))) return null;
+  const tracked = atCombatants.some(c => c.id === cid);
+  const left = tracked ? _moveRemainingFeet(cid) : Infinity;
+  if (left < 1) return null;
+  const stamina = conds.has('evading') ? 0 : EVASION.stamina;
+  if (stamina && Math.round(ent.baseAttrs?.Stamina ?? 10) - (ent.damage?.stamina || 0) < stamina) return null;
+  const speed = pathGetSpeed(cid), a = ent.attrs || {};
+  return {
+    cid, ent, stamina, speed, tracked, feet: Math.max(1, Math.round(Math.min(speed / 2, left))),
+    reduction: Math.round((a.PhysCoord || 0) + speed + (a.Intuition || 0)),
+  };
+}
+// Runs on the defender's own client, like a reaction spell.
+async function resolveEvasion(target) {
+  const info = _evasionInfo(target);
+  if (!info) return null;
+  const { cid, ent, stamina, speed, feet, reduction, tracked } = info;
+  if (tracked) _spendAllMovement(cid, speed);
+  if (stamina) await _deductStamina(cid, stamina);
+  logCombat(`${ent.name} evades (−${reduction} to be hit${stamina ? `, −${stamina} Stamina` : ''}).`, 'good');
+  if (mapScalePPF > 0) await startTeleportPick(cid, { name: 'Evasion', teleportFt: feet }, { clamp: true, walk: true });
+  await _cancelStancesOnMove(cid, null, 'dodges');
+  refreshUI();
+  return { label: 'Evasion', reduction };
+}
+function _spendAllMovement(cid, speed) {
+  const c = atCombatants.find(x => x.id === cid);
+  if (!c) return;
+  if (!c.slots) c.slots = _newSlots();
+  const slot = { label: 'Evasion (movement used)', startRound: atRound, durationRounds: 1, locksAll: false, feet: Math.round(speed * MOVE_MAX_SECS) };
+  c.slots.move = slot;
+  mapChannel?.send({ type: 'broadcast', event: 'at-set-slot', payload: { combatantId: cid, slot: 'move', ...slot } });
+  renderAtList();
+}
+// Where a dodge toward a clicked spot ends: cut off at `maxFeet`, by movement walls and by hidden traps.
+function _evasionAim(token, maxFeet, xPct, yPct) {
+  const res = _clipRoute([{ x_pct: token.x_pct, y_pct: token.y_pct }, { x_pct: xPct, y_pct: yPct }],
+    { walls: true, maxFeet, traps: _hiddenTrapsFor(token) });
+  const end = res.points[res.points.length - 1];
+  if (_tpOccupied(token, end.x_pct, end.y_pct)) return { ok: false, why: 'Someone is standing there.' };
+  return { ok: true, xPct: end.x_pct, yPct: end.y_pct, trap: res.trap || null };
+}
+
+// Defense options for a target token: Evasion, then each known reaction spell they can afford right now.
 function _reactionDefenses(target) {
   if (!target) return [];
   const cid = _tokenCid(target), ent = cid && getEntity(cid);
-  if (!ent || !_canReact(cid, target)) return [];
-  return _knownSpellsFor(ent)
+  if (!ent) return [];
+  const evasion = _evasionInfo(target);
+  const evade = evasion ? [{
+    label: `Evasion — dodge −${evasion.reduction}, move ${evasion.feet} ft${evasion.stamina ? ` (${evasion.stamina} stam)` : ''}`,
+    reduction: 0, react: EVASION.react, preSelected: !evasion.stamina,
+  }] : [];
+  if (!_canReact(cid, target)) return evade;
+  return evade.concat(_knownSpellsFor(ent)
     .filter(sp => sp.reaction && (_isShield(sp) || (_isTeleport(sp) && mapScalePPF > 0)) && _totalCastableResource(ent) >= _spellQuintCost(ent, sp))
-    .map(sp => ({ label: `${sp.name} — ${_isShield(sp) ? `shield −${_shieldReduction(ent, sp)}` : 'vanish'} (${_spellSuccessRoll(ent, sp, 1)}% to cast)`, reduction: 0, react: sp.name }));
+    .map(sp => ({ label: `${sp.name} — ${_isShield(sp) ? `shield −${_shieldReduction(ent, sp)}` : 'vanish'} (${_spellSuccessRoll(ent, sp, 1)}% to cast)`, reduction: 0, react: sp.name })));
 }
 // Resolves when the roller currently on screen is closed.
 function _tpRollerClosed() {
@@ -203,6 +269,7 @@ async function _areaShield(token, spell) {
 // The defender's own client runs this. Returns what the attack now faces ({ dodged } or a shield's { reduction,
 // nullify }), or null when nothing protects them.
 async function resolveReaction(target, spellName) {
+  if (spellName === EVASION.react) return resolveEvasion(target);
   const cid = _tokenCid(target), ent = getEntity(cid), spell = SPELLS.find(s => s.name === spellName);
   if (!ent || !spell) return null;
   const ok = await _tpRollCast(ent, spell);
