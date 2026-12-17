@@ -9469,7 +9469,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261216g';
+const VERSION = 'v0.1.20261216h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -21206,9 +21206,11 @@ function attackTokenClick(tokenId) {
       }
     : undefined;
 
+  const parryAttacker = wasRanged ? null : { cid: attackCombatantId, weapon: attackWeaponName };
+
   exitAttackMode();
 
-  const { defenseOptions, targetBodyType } = _buildDefenseOptions(target, wasRanged, rawThreshold);
+  const { defenseOptions, targetBodyType } = _buildDefenseOptions(target, wasRanged, rawThreshold, parryAttacker);
   if (stealthAttack) {
     defenseOptions.length = 0; // unaware: no Block / Parry / Evade
     logCombat(`${_logName(throwerCid)} strikes ${target.label} unseen - a stealth attack: +${STEALTH_ATTACK_HIT} to hit, double damage, no defense.`, 'roll');
@@ -21249,7 +21251,41 @@ function _shieldBlockValue(itemName, bodySize) {
   if (!cover) return null;
   return Math.round(SHIELD_BLOCK_BASE * Math.min(1, cover / Math.max(1, bodySize || 1)));
 }
-function _buildDefenseOptions(target, wasRanged, rawThreshold) {
+// Parry is skill against force, not body size: the weapon's parry formula x PARRY_MULT x leverage, plus techniques.
+// Force = Power x sqrt(weapon weight), x1.5 in a two-handed grip. Leverage is the defender's force over the attacker's,
+// at most 100%; each Technique tier (I-III) with the parrying weapon wins back a quarter of what was lost.
+const PARRY_MULT = 3;
+const PARRY_TWO_HANDED = 1.5;
+const PARRY_PER_TIER = 0.25;
+// Pounds. Claws, bites and bare hands have no listed weight: half the body's size stands in.
+function _parryWeight(itemName, bodySize) {
+  const norm = normalizeWeaponName(itemName || BARE_HANDED);
+  const own = getWeaponRows(norm).map(r => parseFloat(r.wt) || 0).find(v => v > 0);
+  return own || DEFAULT_WEAPONS.find(w => w.name === norm)?.wt || Math.max(1, bodySize || 1) / 2;
+}
+// power: the fighter's Power; twoHanded: the weapon is held in both hands.
+function _parryForce(power, weight, twoHanded) {
+  return Math.max(1, power || 1) * Math.sqrt(weight) * (twoHanded ? PARRY_TWO_HANDED : 1);
+}
+// `attacker` is { cid, weapon } for a melee attack; without one (arrows, thrown weapons, spells) there is nothing to
+// overpower the parry with.
+function _parryLeverage(defCid, defAttrs, weaponName, attacker) {
+  const atk = attacker && getEntity(attacker.cid);
+  if (!atk) return 1;
+  const def = getEntity(defCid);
+  const force = (ent, attrs, name) => _parryForce(attrs?.Power, _parryWeight(name, attrs?._targetAdj),
+    !!ent && _twoHandedGrip(ent) && ent.held?.right === name);
+  const ratio = Math.min(1, force(def, def?.attrs || defAttrs, weaponName) / force(atk, atk.attrs, attacker.weapon));
+  const type = getWeaponType(weaponName), ids = _combatantTechIds(defCid) || [];
+  const tiers = type ? [1, 2, 3].filter(n => ids.includes(_techSlug(type) + '-' + n)).length : 0;
+  return ratio + (1 - ratio) * Math.min(3, tiers) * PARRY_PER_TIER;
+}
+// The to-hit reduction of a parry (before techniques) and the note its button shows when it is being overpowered.
+function _parryValue(defCid, defAttrs, weaponName, formulaValue, attacker) {
+  const lev = _parryLeverage(defCid, defAttrs, weaponName, attacker);
+  return { value: Math.round(formulaValue * PARRY_MULT * lev), note: lev < 0.995 ? `, leverage ${Math.round(lev * 100)}%` : '' };
+}
+function _buildDefenseOptions(target, wasRanged, rawThreshold, attacker) {
   let targetBodyType = 'Humanoid';
   const defenseOptions = [];
   if (target.entity_type === 'character' && playCharCache[target.entity_id]) {
@@ -21289,8 +21325,9 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
         const techPts = r.action === 'Parry' ? parryB.parry : parryB.block;
         const techNames = r.action === 'Parry' ? parryB.parryNames : parryB.blockNames;
         const shieldBase = r.action === 'Block' ? _shieldBlockValue(itemName, defSize) : null;
-        const reduction = (shieldBase ?? Math.round(defVal * defSize)) + techPts;
-        const parryNote = techPts ? ` incl. +${techPts} ${techNames.join(', ')}` : '';
+        const parry = r.action === 'Parry' ? _parryValue(defCid, defAttrs, itemName, defVal, attacker) : null;
+        const reduction = (parry?.value ?? shieldBase ?? Math.round(defVal * defSize)) + techPts;
+        const parryNote = (techPts ? ` incl. +${techPts} ${techNames.join(', ')}` : '') + (parry?.note || '');
         defenseOptions.push({
           label: `${r.action} — ${itemName} (−${reduction}${parryNote})`,
           reduction,
@@ -21343,8 +21380,9 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
               const _pts = keyword === 'Parry' ? _pB.parry : _pB.block;
               const _pn  = keyword === 'Parry' ? _pB.parryNames : _pB.blockNames;
               const _sb = keyword === 'Block' ? _shieldBlockValue(weaponName, defSize) : null;
-              const reduction = _sb != null ? _sb + _pts : defVal != null ? Math.round(defVal * defSize) + _pts : 0;
-              best = { label: `${keyword} — ${weaponName} (−${reduction}${_pts ? ` incl. +${_pts} ${_pn.join(', ')}` : ''})`, reduction,
+              const _pv = keyword === 'Parry' && defVal != null ? _parryValue(defCid, defAttrs, weaponName, defVal, attacker) : null;
+              const reduction = _sb != null ? _sb + _pts : defVal != null ? (_pv?.value ?? Math.round(defVal * defSize)) + _pts : 0;
+              best = { label: `${keyword} — ${weaponName} (−${reduction}${_pts ? ` incl. +${_pts} ${_pn.join(', ')}` : ''}${_pv?.note || ''})`, reduction,
                         onSelect: () => {
                           atSetSlot(defCid, slotKey, `${keyword} — ${weaponName}`, 1, false);
                           if (keyword === 'Parry') _maybeRollCastingFocus(defCid);
@@ -21392,8 +21430,9 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold) {
         if (!_rowUnlocked(null, r)) continue; // monsters have no techniques
         const defVal = calcHitValue(r.hitFormula, defAttrs);
         if (defVal == null) continue;
-        const cReduction = (r.action === 'Block' ? _shieldBlockValue(itemName, defSize) : null) ?? Math.round(defVal * defSize);
-        defenseOptions.push({ label: `${r.action} — ${itemName} (−${cReduction})`, reduction: cReduction,
+        const cParry = r.action === 'Parry' ? _parryValue(defCid, defAttrs, itemName, defVal, attacker) : null;
+        const cReduction = cParry?.value ?? (r.action === 'Block' ? _shieldBlockValue(itemName, defSize) : null) ?? Math.round(defVal * defSize);
+        defenseOptions.push({ label: `${r.action} — ${itemName} (−${cReduction}${cParry?.note || ''})`, reduction: cReduction,
           onSelect: () => {
             atSetSlot(defCid, side, `${r.action} — ${itemName}`, 1, false);
             if (r.action === 'Parry') _maybeRollCastingFocus(defCid);

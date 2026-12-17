@@ -2627,3 +2627,23 @@ test('Characters', 'the owner is named after a character that is not yours', asy
     T.eq(document.getElementById('nav-card-name').textContent, 'Arthur');
   } finally { currentUser = me; currentCampaignGmId = gm; _memberNames = names; _charOwnerId = id; _charOwnerTag = tag; _updateNavCharCard(); }
 });
+test('Parry', 'skill x 3 x leverage: force is Power x root of weight, two hands x1.5, tiers win some back', async T => {
+  const ents = {
+    'char::d': { attrs: { Power: 15, _targetAdj: 6 }, held: { right: 'Sword, Long' } },
+    'creature::a': { attrs: { Power: 30, _targetAdj: 8 }, held: { right: 'Greataxe', left: 'Greataxe' } },
+  };
+  let ids = [];
+  T.stub('getEntity', ref => ents[ref] || null);
+  T.stub('_combatantTechIds', () => ids);
+  T.stub('getWeaponRows', () => []);
+  T.stub('getWeaponType', () => 'Longsword');
+  const axe = { cid: 'creature::a', weapon: 'Greataxe' };
+  const value = attacker => _parryValue('char::d', ents['char::d'].attrs, 'Sword, Long', 30, attacker).value;
+  T.eq(value(null), 90, 'no melee weapon to overpower it');
+  T.eq(value({ cid: 'creature::a', weapon: 'Knife' }), 90, 'never above 100%');
+  const ratio = (15 * Math.sqrt(3.5)) / (30 * Math.sqrt(12) * 1.5);
+  T.eq(value(axe), Math.round(90 * ratio), 'overpowered by a two-handed greataxe');
+  ids = [_techSlug('Longsword') + '-1', _techSlug('Longsword') + '-2', _techSlug('Longsword') + '-3'];
+  T.eq(value(axe), Math.round(90 * (ratio + (1 - ratio) * 0.75)), 'three tiers win back three quarters');
+  T.eq(_parryWeight('Bite', 8), 4, 'natural weapons weigh half the body size');
+});
