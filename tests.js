@@ -2616,3 +2616,14 @@ test('Evasion', 'sits with the other defense buttons; picking it puts the roll a
   await opts[1].onSelect();
   T.eq(got, ['closed', EVASION.react, 37]);
 });
+test('Characters', 'the owner is named after a character that is not yours', async T => {
+  const me = currentUser, gm = currentCampaignGmId, names = _memberNames, id = _charOwnerId, tag = _charOwnerTag;
+  try {
+    currentUser = { id: 'u-me', user_metadata: {} }; currentCampaignGmId = 'u-gm'; _memberNames = { 'u-sam': 'Sam' };
+    T.eq([_ownerTag('u-me', 'Me'), _ownerTag(null, 'x'), _ownerTag('u-sam', 'old'), _ownerTag('u-bo', 'Bo'), _ownerTag('u-gm', '')], ['', '', 'Sam', 'Bo', 'GM']);
+    _charOwnerId = 'u-sam'; _charOwnerTag = 'Sam'; _updateNavCharCard('Arthur');
+    T.eq(document.getElementById('nav-card-name').textContent, 'Arthur (Sam)');
+    _charOwnerId = 'u-me'; _updateNavCharCard('Arthur');
+    T.eq(document.getElementById('nav-card-name').textContent, 'Arthur');
+  } finally { currentUser = me; currentCampaignGmId = gm; _memberNames = names; _charOwnerId = id; _charOwnerTag = tag; _updateNavCharCard(); }
+});

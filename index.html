@@ -8451,11 +8451,20 @@ function openProfileModal() {
 
 // Sidebar card: portrait, name, "Species • Class", "Level N • XP" - refreshed
 // from _updateBuilderTitle (every recalc) and when the portrait changes.
+// Whose a character is, to show after its name: '' for your own (or an unsaved one), otherwise the owner's name.
+function _ownerTag(userId, playerName) {
+  if (!userId || userId === currentUser?.id) return '';
+  if (userId === currentCampaignGmId) return _memberNames[userId] || 'GM';
+  return _memberNames[userId] || playerName || 'another player';
+}
+var _charOwnerTag = ''; // for the loaded character (see loadCharacter)
+function _withOwner(name, tag) { return tag ? `${name} (${tag})` : name; }
 function _updateNavCharCard(name) {
   const $ = id => document.getElementById(id);
   if (!$('nav-card-name')) return;
   if (name === undefined) name = $('char-name')?.value?.trim();
-  $('nav-card-name').textContent = name || 'New Character';
+  const owner = _charOwnerId && _charOwnerId !== currentUser?.id ? _charOwnerTag : '';
+  $('nav-card-name').textContent = _withOwner(name || 'New Character', owner);
   const race = $('sel-race')?.value || '';
   $('nav-card-sub1').textContent = [race, characterClass].filter(Boolean).join(' • ');
   $('nav-card-sub2').textContent = `Level ${characterLevel} • ${characterXP} XP`;
@@ -8524,7 +8533,8 @@ async function openCharacterMode() {
 function _updateBuilderTitle() {
   updateCharMapBanner();
   const name = document.getElementById('char-name')?.value?.trim();
-  const suffix = name ? ` — ${name}` : '';
+  const owner = _charOwnerId && _charOwnerId !== currentUser?.id ? _charOwnerTag : '';
+  const suffix = name ? ` — ${_withOwner(name, owner)}` : '';
   document.title = `Grim Toll${suffix}`;
   const header = document.getElementById('app-title');
   if (header) header.textContent = `Grim Toll${suffix}`;
@@ -9161,7 +9171,7 @@ async function showCharacterListModal() {
 
   let query = sb
     .from('characters')
-    .select('id, name, species, sex, updated_at')
+    .select('id, name, species, sex, updated_at, user_id, player_name:stats->>PlayerName')
     .eq('campaign_id', currentCampaignId)
     .eq('is_template', false)
     .order('updated_at', { ascending: false });
@@ -9179,14 +9189,15 @@ async function showCharacterListModal() {
     return;
   }
 
+  await _loadMemberNames();
   list.innerHTML = data.map(c => `
     <div style="display:flex;align-items:center;justify-content:space-between;
       padding:10px 14px;border:1px solid var(--border);border-radius:4px;margin-bottom:8px;">
       <div style="cursor:pointer;flex:1;" onclick="loadCharacter('${c.id}')">
-        <div style="color:var(--text-bright);font-size:0.9rem;">${c.name}</div>
+        <div style="color:var(--text-bright);font-size:0.9rem;">${_paEsc(_withOwner(c.name, _ownerTag(c.user_id, c.player_name)))}</div>
         <div style="color:var(--text-dim);font-size:0.72rem;">${c.species || ''}${c.sex ? ' · ' + c.sex : ''} · Saved ${new Date(c.updated_at).toLocaleDateString()}</div>
       </div>
-      <button class="remove-btn" title="Delete character" onclick="deleteCharacter('${c.id}','${c.name.replace(/'/g,"\\'")}')">✕</button>
+      <button class="remove-btn" title="Delete character" data-name="${_paEsc(c.name)}" onclick="deleteCharacter('${c.id}', this.dataset.name)">✕</button>
     </div>`).join('');
 
   // Templates section — GMs only
@@ -9205,10 +9216,10 @@ async function showCharacterListModal() {
         <div style="display:flex;align-items:center;justify-content:space-between;
           padding:10px 14px;border:1px solid var(--border);border-radius:4px;margin-bottom:8px;">
           <div style="cursor:pointer;flex:1;" onclick="loadCharacter('${c.id}')">
-            <div style="color:var(--text-bright);font-size:0.9rem;">${c.name}</div>
+            <div style="color:var(--text-bright);font-size:0.9rem;">${_paEsc(c.name)}</div>
             <div style="color:var(--text-dim);font-size:0.72rem;">${c.species || ''} · Template · Saved ${new Date(c.updated_at).toLocaleDateString()}</div>
           </div>
-          <button class="remove-btn" title="Delete template" onclick="deleteCharacter('${c.id}','${c.name.replace(/'/g,"\\'")}')">✕</button>
+          <button class="remove-btn" title="Delete template" data-name="${_paEsc(c.name)}" onclick="deleteCharacter('${c.id}', this.dataset.name)">✕</button>
         </div>`).join('');
     } else {
       tmplSection.style.display = 'none';
@@ -9232,6 +9243,8 @@ async function loadCharacter(id) {
 
   currentCharacterId = data.id;
   _charOwnerId = data.user_id || null;
+  if (_charOwnerId && _charOwnerId !== currentUser?.id) await _loadMemberNames();
+  _charOwnerTag = _ownerTag(_charOwnerId, data.stats?.PlayerName);
   _xpGmEdited = false;
   hideCharacterListModal();
 
@@ -9456,7 +9469,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261216f';
+const VERSION = 'v0.1.20261216g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
