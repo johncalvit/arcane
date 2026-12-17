@@ -1973,7 +1973,9 @@
       <button class="btn" onclick="document.getElementById('import-spells-file').click()" style="margin-bottom:16px;" title="Add spells from a JSON file (one spell, a list, or any file with a &quot;spells&quot; list such as an exported configuration). Spells you already have are kept; you are asked before any with the same name are replaced.">📥 Import Spells</button>
       <input type="file" id="import-spells-file" accept=".json,application/json" style="display:none" onchange="importSpellsFile(this)">
 
-      <div id="spell-form" style="display:none;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:18px 20px;margin-bottom:20px;">
+      <!-- A dialog over the list, so editing doesn't scroll you away from your place. Only Save or Cancel close it. -->
+      <div id="spell-form-overlay" style="display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.7);align-items:center;justify-content:center;padding:20px;">
+      <div id="spell-form" role="dialog" aria-modal="true" aria-labelledby="spell-form-title" style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:18px 20px 0;width:min(1000px,100%);max-height:100%;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,0.6);">
         <h3 id="spell-form-title" style="margin-top:0;">New Spell</h3>
         <div class="grid-3">
           <div class="field"><label>Name</label><input type="text" id="spf-name" placeholder="e.g. Fire Rose"></div>
@@ -2059,10 +2061,11 @@
             <select id="spf-duru"><option value="">None</option><option value="rounds">rounds</option><option value="minutes">minutes</option><option value="hours">hours</option><option value="days">days</option></select></div></div>
         </div>
         <div class="field" style="margin-top:10px;"><label>Description</label><textarea id="spf-description" rows="3" style="width:100%;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px;font-family:var(--ui-font);"></textarea></div>
-        <div style="display:flex;gap:10px;margin-top:10px;">
+        <div style="display:flex;gap:10px;margin-top:10px;position:sticky;bottom:0;background:var(--bg3);padding:10px 0 18px;border-top:1px solid var(--border);">
           <button class="btn" onclick="saveSpell()">Save Spell</button>
           <button class="btn danger" onclick="closeSpellForm()">Cancel</button>
         </div>
+      </div>
       </div>
 
       <div id="spellmgr-filters" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:0.8rem;color:var(--text-dim);"></div>
@@ -8058,7 +8061,8 @@ function openSpellForm(index, copyFrom) {
   document.getElementById('spf-durn').value            = row && row.durationN ? row.durationN : '';
   document.getElementById('spf-duru').value            = row ? (row.durationUnit || '') : '';
   document.getElementById('spf-description').value     = row ? (row.description || '') : '';
-  document.getElementById('spell-form').style.display = 'block';
+  document.getElementById('spell-form-overlay').style.display = 'flex';
+  document.getElementById('spell-form').scrollTop = 0;
 }
 
 // Duplicate a spell into the form as a brand-new entry; nothing is added until it is saved.
@@ -8069,13 +8073,12 @@ function copySpell(index) {
   let name = `${src.name} (copy)`;
   for (let n = 2; taken(name); n++) name = `${src.name} (copy ${n})`;
   openSpellForm(null, Object.assign({}, src, { name }));
-  document.getElementById('spell-form').scrollIntoView({ block: 'start', behavior: 'smooth' });
   document.getElementById('spf-name').select();
 }
 
 function closeSpellForm() {
   editingSpellIndex = null;
-  document.getElementById('spell-form').style.display = 'none';
+  document.getElementById('spell-form-overlay').style.display = 'none';
 }
 
 function saveSpell() {
@@ -9492,7 +9495,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261217c';
+const VERSION = 'v0.1.20261217d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
