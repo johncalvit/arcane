@@ -522,6 +522,12 @@
     color: var(--text-dim); border-radius: 3px; cursor: pointer; flex-shrink: 0;
   }
   .map-delete-btn:hover { color: #e05555; border-color: #e05555; }
+  .map-order-btns { display: flex; flex-direction: column; flex-shrink: 0; }
+  .map-order-btns button, .map-rename-btn { background: none; border: 1px solid var(--border); border-radius: 3px; color: var(--text-dim); cursor: pointer; }
+  .map-order-btns button { font-size: 0.55rem; line-height: 1; padding: 3px 4px; }
+  .map-rename-btn { font-size: 0.75rem; padding: 2px 5px; flex-shrink: 0; }
+  .map-order-btns button:hover:enabled, .map-rename-btn:hover { color: var(--gold2); border-color: var(--gold); }
+  .map-order-btns button:disabled { opacity: 0.25; cursor: default; }
   .map-upload-area {
     padding: 12px;
     border-bottom: 1px solid var(--border);
@@ -9469,7 +9475,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261216h';
+const VERSION = 'v0.1.20261217a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10992,7 +10998,7 @@ function enterPlayMode() {
   const gmToolbar = document.getElementById('map-toolbar-gm');
   const authoringToolbar = document.getElementById('map-toolbar-authoring');
   const resizeRight = document.getElementById('resize-right');
-  // Campaign Notes: the GM authors/manages them from the Maps & Notes tab
+  // Campaign Notes: the GM authors/manages them from the Maps tab
   // (part of gmPanel, already gated below); players get a separate read-only
   // entry point instead, since they never see gmPanel at all.
   const playerNotesBtn = document.getElementById('player-notes-btn');
@@ -19650,28 +19656,59 @@ async function loadMapLibrary() {
   if (!listEl) return;
   listEl.innerHTML = '<div style="padding:10px;font-size:0.76rem;color:var(--text-dim);">Loading…</div>';
 
-  const { data: maps } = await sb.from('maps')
-    .select('id, name, image_url')
-    .eq('campaign_id', currentCampaignId)
-    .order('created_at', { ascending: false });
+  const maps = await _fetchMapList();
 
-  if (!maps || !maps.length) {
+  if (!maps.length) {
     listEl.innerHTML = '<div style="padding:10px;font-size:0.76rem;color:var(--text-dim);font-style:italic;">No maps yet.</div>';
     return;
   }
 
-  listEl.innerHTML = maps.map(m => {
-    const isActive = m.id === activeMapId;
+  listEl.innerHTML = maps.map((m, i) => {
+    const isActive = m.id === activeMapId, name = _paEsc(m.name);
     return `<div class="map-thumb-item${isActive ? ' active-map' : ''}" id="map-item-${m.id}">
-      <img class="map-thumb" src="${m.image_url}" alt="${m.name}" onerror="this.style.opacity='0.3'">
+      <div class="map-order-btns">
+        <button title="Move up" ${i === 0 ? 'disabled' : ''} onclick="moveMap('${m.id}',-1)">▲</button>
+        <button title="Move down" ${i === maps.length - 1 ? 'disabled' : ''} onclick="moveMap('${m.id}',1)">▼</button>
+      </div>
+      <img class="map-thumb" src="${_paEsc(m.image_url)}" alt="${name}" onerror="this.style.opacity='0.3'">
       <div class="map-thumb-info">
-        <div class="map-thumb-name">${m.name}</div>
+        <div class="map-thumb-name" title="${name}">${name}</div>
         <div class="map-thumb-status">${isActive ? '● Active' : 'Inactive'}</div>
       </div>
       ${isActive ? '' : `<button class="map-activate-btn" onclick="activateMap('${m.id}')">Activate</button>`}
+      <button class="map-rename-btn" title="Rename this map" onclick="renameMap('${m.id}')">✎</button>
       <button class="map-delete-btn" title="Delete this map permanently" onclick="deleteMap('${m.id}')">🗑</button>
     </div>`;
   }).join('');
+}
+
+// The campaign's maps in the GM's order; maps never moved (a new upload) come first, newest at the top.
+async function _fetchMapList() {
+  const query = () => sb.from('maps').select('id, name, image_url').eq('campaign_id', currentCampaignId);
+  let { data, error } = await query().order('sort_order', { ascending: true }).order('created_at', { ascending: false });
+  if (error) ({ data } = await query().order('created_at', { ascending: false })); // sort_order column not added yet
+  return data || [];
+}
+async function renameMap(mapId) {
+  if (!isGM() || !currentCampaignId) return;
+  const current = (await _fetchMapList()).find(m => m.id === mapId);
+  if (!current) return;
+  const name = (prompt('New name for this map:', current.name) || '').trim();
+  if (!name || name === current.name) return;
+  const { error } = await sb.from('maps').update({ name }).eq('id', mapId);
+  if (error) { showToast('Could not rename the map: ' + error.message, 'error'); return; }
+  loadMapLibrary();
+}
+// dir -1 = up, 1 = down. The whole list is renumbered, so the order stays put however it started.
+async function moveMap(mapId, dir) {
+  if (!isGM() || !currentCampaignId) return;
+  const ids = (await _fetchMapList()).map(m => m.id);
+  const i = ids.indexOf(mapId), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  const results = await Promise.all(ids.map((id, n) => sb.from('maps').update({ sort_order: n + 1 }).eq('id', id)));
+  if (results.some(r => r.error)) showToast('The order is not saved yet — run supabase-map-order.sql', 'error');
+  loadMapLibrary();
 }
 
 // Permanently delete a map: its tokens, walls/hidden objects, pins and map notes go with it (database cascade), and the
@@ -28510,12 +28547,12 @@ async function _deleteMapPin(pinId) {
     <!-- RIGHT: GM panel (maps + tokens) -->
     <div class="play-panel play-panel-right" id="play-gm-panel" style="display:none;flex-direction:column;">
       <div class="gm-tabs">
-        <button class="gm-tab active" id="gm-tab-maps"    onclick="switchGmTab('maps')">Maps &amp; Notes</button>
+        <button class="gm-tab active" id="gm-tab-maps"    onclick="switchGmTab('maps')">Maps</button>
         <button class="gm-tab"        id="gm-tab-tokens"  onclick="switchGmTab('tokens')">Tokens</button>
         <button class="gm-tab"        id="gm-tab-actions" onclick="switchGmTab('actions')">Actions</button>
       </div>
 
-      <!-- MAPS & NOTES TAB -->
+      <!-- MAPS TAB -->
       <div id="gm-tab-content-maps" style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
         <div class="map-upload-area">
           <button class="btn" style="width:100%;font-size:0.8rem;" onclick="triggerMapUpload()">⬆ Upload Map Image</button>

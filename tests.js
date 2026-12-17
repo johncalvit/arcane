@@ -2647,3 +2647,21 @@ test('Parry', 'skill x 3 x leverage: force is Power x root of weight, two hands 
   T.eq(value(axe), Math.round(90 * (ratio + (1 - ratio) * 0.75)), 'three tiers win back three quarters');
   T.eq(_parryWeight('Bite', 8), 4, 'natural weapons weigh half the body size');
 });
+test('Maps', 'moving a map renumbers the whole list; renaming saves the new name', async T => {
+  const saved = currentCampaignId;
+  try {
+    currentCampaignId = 'c1';
+    const writes = [];
+    T.stub('isGM', () => true);
+    T.stub('_fetchMapList', async () => [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]);
+    T.stub('loadMapLibrary', () => {});
+    T.stub('prompt', () => '  Cellar  ');
+    T.stubObj(sb, 'from', () => ({ update: row => ({ eq: async (k, id) => { writes.push([id, row]); return {}; } }) }));
+    await moveMap('c', -1);
+    T.eq(writes.splice(0), [['a', { sort_order: 1 }], ['c', { sort_order: 2 }], ['b', { sort_order: 3 }]]);
+    await moveMap('a', -1);
+    T.eq(writes, [], 'already at the top');
+    await renameMap('b');
+    T.eq(writes, [['b', { name: 'Cellar' }]]);
+  } finally { currentCampaignId = saved; }
+});

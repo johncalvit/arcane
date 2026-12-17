@@ -88,7 +88,9 @@ An item's material comes from, in order: a `material` on the item itself, an arm
 
 **Importing and exporting walls (GM).** In Manage Walls, **Export walls** saves the map's walls and doors to a file and **Import walls** loads one (it shows the count and asks whether to replace or add to the existing walls; unusable entries are skipped). Files can come from another map, from `tools/wall-tracer.html` (traces a dark-background map for you), or from an AI; `tools/WALLS_FORMAT.md` has the format and a ready-to-paste prompt. Doors are added by hand afterward.
 
-**Deleting a map (GM).** In Maps & Notes, the 🗑 button beside a map deletes it permanently after a confirmation: its tokens, walls, hidden objects, pins and map notes go with it, and its picture is removed unless another map uses it. Deleting the active map leaves the table blank until you activate another.
+**Renaming and ordering maps (GM).** In the Maps tab, ✎ renames a map and ▲ ▼ move it up or down the list.
+
+**Deleting a map (GM).** In Maps, the 🗑 button beside a map deletes it permanently after a confirmation: its tokens, walls, hidden objects, pins and map notes go with it, and its picture is removed unless another map uses it. Deleting the active map leaves the table blank until you activate another.
 
 **Throwables.** Besides the Arcane Grenade (explosion, hurls people away), you can carry a **Molotov Cocktail** (burn, may set targets on fire), **Bottled Lightning** (shock, may stun) and an **Acid Vial** (corrode, may leave targets Corroding). They are thrown the same way (pick a spot; a bad throw scatters); each has its own damage type, so armor protects against it accordingly, and anyone who fails the save may get the condition. The GM can make more in Game Config > Consumables: set a Blast Radius, a Blast Damage Type, and optionally a Blast Condition and its chance.
 
@@ -146,7 +148,7 @@ The GM may also have hidden things on the map — traps, secret doors, switches.
 
 The campaign has one clock, shown in the header as the day and time (for example "Day 12 · 14:30"). Everyone sees it. The GM clicks it to pass time: type a number and pick minutes, hours, days or weeks, or use a preset (an 8 hour sleep, a 7 day rest). Every combat round adds 3 seconds. Passing more than a minute ends any maintained spell, because a caster cannot hold one across a night's rest. The GM can also set the clock to any day and time.
 
-**Day and night.** The lighting button on the Maps & Notes tab cycles three modes for the active map: **Always day**, **Always dark** (dungeons, buildings) and **Clock**. A Clock map is dark from 19:00 to 06:00 and light otherwise, every day, with no twilight. When dusk or dawn arrives, including in the middle of a fight, a banner appears on everyone's screen and a line goes in the Journal. Maps keep whatever mode they had until the GM switches them to Clock.
+**Day and night.** The lighting button on the Maps tab cycles three modes for the active map: **Always day**, **Always dark** (dungeons, buildings) and **Clock**. A Clock map is dark from 19:00 to 06:00 and light otherwise, every day, with no twilight. When dusk or dawn arrives, including in the middle of a fight, a banner appears on everyone's screen and a line goes in the Journal. Maps keep whatever mode they had until the GM switches them to Clock.
 
 ## Journal
 
