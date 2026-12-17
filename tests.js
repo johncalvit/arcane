@@ -2605,3 +2605,14 @@ test('Evasion', 'a click beyond reach is pulled back to the dodge distance, and 
   await _evasionMove(_tokenCid(mapTokens.me), aim);
   T.eq(moved, [aim.xPct, aim.yPct]);
 });
+test('Evasion', 'sits with the other defense buttons; picking it puts the roll away and brings it back', async T => {
+  const got = [];
+  T.stub('resolveReaction', async (t, react) => { got.push(react); return { label: 'Evasion', reduction: 37 }; });
+  T.stub('cancelRoller', () => got.push('closed'));
+  const block = { label: 'Block', reduction: 20 };
+  const opts = _localDefenseOptions([block, { label: 'Evasion', reduction: 0, react: EVASION.react, preSelected: true }], {}, c => got.push(c.reduction));
+  T.ok(opts[0] === block);
+  T.eq(opts[1].preSelected, false);
+  await opts[1].onSelect();
+  T.eq(got, ['closed', EVASION.react, 37]);
+});

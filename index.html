@@ -9456,7 +9456,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261216e';
+const VERSION = 'v0.1.20261216f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -18170,7 +18170,6 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
     // Opens the hit roller once the defense is decided. `chosen` = 'LOCAL' (I
     // control the defender → pick in the roller as before) or a {label,reduction}
     // (or null for No Defense) already chosen by the remote defender.
-    const reactOpts = defOpts.filter(o => o.react);
     const openWith = (chosen) => {
       // A shield spell's nullified damage types travel with this one attack.
       const dmgCtx = chosen && chosen.nullify && damageContext
@@ -18183,7 +18182,7 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
       }
       if (chosen === 'LOCAL') {
         openRoller({ label: actionLabel, min: 1, max: 100, target: locThreshold,
-          targetLabel: locSubtitle, defenseOptions: defOpts.filter(o => !o.react), strayContext, locContext: locCtx, damageContext, onComplete });
+          targetLabel: locSubtitle, defenseOptions: _localDefenseOptions(defOpts, targetTok, openWith), strayContext, locContext: locCtx, damageContext, onComplete });
         return;
       }
       const red = chosen && chosen.reduction ? chosen.reduction : 0;
@@ -18199,11 +18198,6 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
     // Reactive defense: if someone ELSE controls the target, ask them to choose.
     if (targetTok && _defenseNeedsPrompt(targetTok) && defenseOptions.length && locThreshold != null) {
       _requestRemoteDefense(targetTok, defOpts, locThreshold, openWith);
-    } else if (targetTok && reactOpts.length) {
-      askReactionDefense(targetTok, reactOpts).then(async o => {
-        if (!o) return openWith('LOCAL');
-        openWith(await resolveReaction(targetTok, o.react));
-      });
     } else {
       openWith('LOCAL');
     }
@@ -18254,6 +18248,21 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
 
   overlay.appendChild(card);
   document.body.appendChild(overlay);
+}
+
+// The roller's own defense buttons. A reaction (Evasion, a teleport or shield spell) happens before the die is rolled:
+// the attack roll is put away, the reaction plays out, and the roll comes back with its result (`reopen`).
+function _localDefenseOptions(options, target, reopen) {
+  return options.map(o => !o.react ? o : Object.assign({}, o, {
+    preSelected: false, // nothing happens until it is clicked
+    onSelect: async () => {
+      const waiting = _rollerCloseCbs.splice(0); // they belong after the attack, not after this put-away
+      cancelRoller();
+      const chosen = await resolveReaction(target, o.react);
+      _rollerCloseCbs.push(...waiting);
+      reopen(chosen);
+    },
+  }));
 }
 
 // ── Reactive defense (the defender picks their own response) ──────────────────
