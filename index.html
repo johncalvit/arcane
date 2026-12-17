@@ -2025,6 +2025,15 @@
           <div class="field"><label>Half Damage on Save (Area)</label>
             <select id="spf-halfonsave"><option value="0">No - a save negates it</option><option value="1">Yes - a save halves it (explosions)</option></select>
           </div>
+          <div class="field"><label>Casting Roll</label>
+            <select id="spf-nocastroll"><option value="0">Yes - roll to cast (odds build with each round of focus)</option><option value="1">No - always takes hold, no roll</option></select>
+          </div>
+          <div class="field"><label>Lock On (single-target attacks)</label>
+            <select id="spf-lockon"><option value="0">No</option><option value="1">Yes - after a hit it strikes again automatically on each of the caster's later turns (maintained)</option></select>
+          </div>
+          <div class="field"><label>Save Each Turn (condition spells)</label>
+            <select id="spf-saverepeats"><option value="0">No - the condition lasts its course</option><option value="1">Yes - the target retries the save at the end of each of its turns</option></select>
+          </div>
           <div class="field"><label>Blowback (ft, Area explosions)</label><input type="text" id="spf-blowback" placeholder="e.g. 20 - how far a 150 lb person is thrown at the centre; blank = none"></div>
           <div class="field"><label>Ignite Radius (ft, Area)</label><input type="text" id="spf-igniteradius" placeholder="e.g. 5 - items this close to the centre make a heat save (paper burns, wood catches, metal melts); blank = none"></div>
           <div class="field"><label>Teleport Distance (ft)</label><input type="text" id="spf-teleport" placeholder="e.g. 30 - moves the caster; Target Type: Self. blank = none"></div>
@@ -8023,6 +8032,9 @@ function openSpellForm(index, copyFrom) {
   document.getElementById('spf-saveformula').value     = row ? (row.saveFormula || '') : '';
   document.getElementById('spf-drainattribute').value  = row ? (row.drainAttribute || '') : '';
   document.getElementById('spf-halfonsave').value      = row && row.halfOnSave ? '1' : '0';
+  document.getElementById('spf-saverepeats').value     = row && row.saveRepeats ? '1' : '0';
+  document.getElementById('spf-lockon').value          = row && row.lockOn ? '1' : '0';
+  document.getElementById('spf-nocastroll').value      = row && row.noCastRoll ? '1' : '0';
   document.getElementById('spf-blowback').value        = row && row.blowback ? row.blowback : '';
   document.getElementById('spf-igniteradius').value    = row && row.igniteRadius ? row.igniteRadius : '';
   document.getElementById('spf-teleport').value        = row && row.teleportFt ? row.teleportFt : '';
@@ -8094,6 +8106,9 @@ function saveSpell() {
     saveFormula: document.getElementById('spf-saveformula').value.trim(),
     drainAttribute: document.getElementById('spf-drainattribute').value.trim(),
     halfOnSave: document.getElementById('spf-halfonsave').value === '1',
+    saveRepeats: document.getElementById('spf-saverepeats').value === '1',
+    lockOn: document.getElementById('spf-lockon').value === '1',
+    noCastRoll: document.getElementById('spf-nocastroll').value === '1',
     blowback: parseFloat(document.getElementById('spf-blowback').value) || 0,
     igniteRadius: parseFloat(document.getElementById('spf-igniteradius').value) || 0,
     teleportFt: parseFloat(document.getElementById('spf-teleport').value) || 0,
@@ -8138,7 +8153,7 @@ const SPELL_FIELD_DEFAULTS = {
   difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
   targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
   damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
-  halfOnSave: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
+  halfOnSave: false, saveRepeats: false, lockOn: false, noCastRoll: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
   restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
   buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
 };
@@ -9475,7 +9490,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261217a';
+const VERSION = 'v0.1.20261217b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11426,6 +11441,8 @@ const CONDITION_DEFS = [
     desc:'Cannot act or move.' },
   { key:'blinded',     label:'Blinded',     icon:'🚫', color:'#ff5555',
     desc:'Cannot see; attack penalties apply.' },
+  { key:'asleep',      label:'Asleep',      icon:'😴', color:'#9a8fd0',
+    desc:'Magically asleep (Sleep): Unconscious until they take any damage or the spell wears off. Setting Asleep also sets Unconscious; clearing it wakes them.' },
   { key:'unconscious', label:'Unconscious', icon:'💤', svg:'dizzy', color:'#888888',
     desc:'Unconscious or asleep; cannot act. If downed by 0 Toughness in combat, has a small automatic chance each round (roll under Toughness%) to stabilize at 1 Toughness on their own.' },
   { key:'dead',        label:'Dead',        icon:'☠', color:'#cc2222',
@@ -11520,6 +11537,25 @@ function _dropStunIfDown(set) {
   for (const c of [...set]) if (c.startsWith("stunsince:")) set.delete(c);
 }
 
+// Asleep rides on Unconscious, so everything that stops an unconscious creature acting stops a sleeper too: setting
+// Asleep sets Unconscious, and clearing it (waking, the spell wearing off, the GM) clears Unconscious again - unless
+// the sleeper is really down at 0 Toughness by then.
+function _linkAsleep(tokenId, current, asleep) {
+  if (asleep) { current.add('unconscious'); return; }
+  const t = mapTokens[tokenId], ent = t && t.entity_type !== 'item' ? getEntity(_tokenCid(t)) : null;
+  const tMax = Math.max(1, Math.round(ent?.baseAttrs?.Toughness ?? 10));
+  if (!ent || (ent.damage?.toughness || 0) < tMax) current.delete('unconscious');
+}
+// Any Toughness damage wakes a sleeper (see _linkAsleep). Called after the damage is written.
+async function _wakeOnHurt(ref) {
+  const ent = getEntity(ref), tid = ent?.tokenId;
+  if (!tid || !getConditions(tid).has('asleep')) return;
+  const changes = [['asleep', false]];
+  for (const fx of _fxParse(getConditions(tid))) if (fx.cond === 'asleep') changes.push([fx.marker, false]);
+  await setConditions(tid, changes);
+  logCombat(`${ent.name} wakes up!`, 'roll');
+}
+
 async function setCondition(tokenId, condition, active, opts) {
   // Held/Holding are RELATIONAL — each side names the other (heldby:<cid> on
   // the target, holding on the grabber). Clearing either badge directly (e.g.
@@ -11539,6 +11575,7 @@ async function setCondition(tokenId, condition, active, opts) {
   const current = new Set(Array.isArray(t.conditions) ? t.conditions : []);
   if (active) { current.add(condition); if (condition === 'burning') _burnAwayWeb(current); }
   else        current.delete(condition);
+  if (condition === 'asleep') _linkAsleep(tokenId, current, !!active);
   // Clearing a visible condition also sweeps its hidden sub-markers, so e.g.
   // clearing Slow restores full speed and clearing Stun resets its save counter.
   if (!active) {
@@ -11586,6 +11623,8 @@ async function setConditions(tokenId, changes) {
     const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
   }
+  const asleepChange = changes.filter(c => c[0] === 'asleep').pop();
+  if (asleepChange) _linkAsleep(tokenId, current, !!asleepChange[1]);
   _dropStunIfDown(current);
   const newConds = [...current];
   t.conditions = newConds;
@@ -12398,6 +12437,7 @@ async function applyDamage(entityType, entityId, toughnessDmg, staminaDmg) {
     blood:        newBlood,
     quintessence: ent.damage.quintessence || 0, // damage is written wholesale, not merged — preserve it
   }});
+  if (toughnessDmg > 0) await _wakeOnHurt(ref); // a magical sleeper wakes when hurt (see _linkAsleep)
 }
 
 async function recoverStamina(entityType, entityId, amount) {
@@ -12571,7 +12611,7 @@ async function _setCurrentHp(entityType, entityId, stat, newCurrent, statMax) {
   await updateEntity(ref, { damage: newDamage });
   // Auto-clear conditions on heal: Toughness > 0 wakes; Blood > 0 un-dies
   if (Math.round(newCurrent) > 0 && ent.tokenId) {
-    if (stat === 'toughness' && ent.conditions.has('unconscious'))
+    if (stat === 'toughness' && ent.conditions.has('unconscious') && !ent.conditions.has('asleep'))
       await setCondition(ent.tokenId, 'unconscious', false);
     if (stat === 'blood' && ent.conditions.has('dead'))
       await setCondition(ent.tokenId, 'dead', false);
@@ -13320,7 +13360,7 @@ async function applyConsumable(consumable, targetToken, itemName, holderRef) {
       if (def && ent.conditions.has(def.key)) await setCondition(ent.tokenId, def.key, false);
     }
     // Waking up / un-dying mirrors the manual HP editor's auto-clear rule.
-    if (wasUnconscious && newDamage.toughness < tMax) await setCondition(ent.tokenId, 'unconscious', false);
+    if (wasUnconscious && !ent.conditions.has('asleep') && newDamage.toughness < tMax) await setCondition(ent.tokenId, 'unconscious', false); // healing doesn't end a magical sleep
     if (wasDead && newDamage.blood < bMax) await setCondition(ent.tokenId, 'dead', false);
     // Timed buff: stash as a hidden buff:<attrKey>:<amount> marker + a visible
     // Buffed badge; GM clears the badge when the duration (buffMinutes) elapses.
@@ -13823,6 +13863,7 @@ function _spellIsDamaging(spell) {
 }
 // The odds actually shown/rolled for a cast right now (best odds out of combat, round-based in combat).
 function _castOdds(ent, spell, roundsWaited) {
+  if (spell?.noCastRoll) return 100; // always takes hold (see _resolveSpellCast)
   return _castUnhurried() ? _spellSuccessCap(ent, spell) : _spellSuccessRoll(ent, spell, roundsWaited);
 }
 function _spellSuccessRoll(ent, spell, roundsWaited) {
@@ -14859,13 +14900,13 @@ async function _resolveSpellAoe(casterEnt, spell, aoePoint) {
 // client actually IS the GM can pick it up and drive the resolution, and
 // this client just waits for that GM's "done" signal instead of trying to
 // resolve saves itself.
-async function _resolveAoeFlagged(casterEnt, spell, targets, center) {
+async function _resolveAoeFlagged(casterEnt, spell, targets, center, opts) {
   aoeFlaggedIds = new Set(targets.map(t => t.id));
   _aoeBroadcastFlags();
 
   if (isGM()) {
     return new Promise(resolve => {
-      aoeResolveState = { casterEnt, spell, remaining: [...targets], resolve, center, pushes: [] };
+      aoeResolveState = { casterEnt, spell, remaining: [...targets], resolve, center, pushes: [], resave: opts?.resave || null };
       _aoeBroadcastFlags(); // again, now that the spell is known: players see whose save they owe
       _renderAoeResolvePanel();
     });
@@ -14926,7 +14967,7 @@ async function _aoeReceiveSaveResult(payload) {
     const target = _aoeResolveSaveTarget(st.spell, ent);
     const saved = n <= 5 || (n < 96 && n <= target);
     const blast = _isBlastSpell(st.spell);
-    const effectText = blast ? await _applyBlast(st, ent, token, saved, nullify) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token, { nullify }));
+    const effectText = await _aoeSaveOutcome(st, ent, token, saved, nullify);
     logCombat(`${ent.name} rolls ${n} vs ${target}% - ${saved ? 'saves' : 'fails'}${effectText ? ' (' + effectText + ')' : ''}.`, saved && !blast ? 'roll' : 'hit');
     mapChannel?.send({ type: 'broadcast', event: 'aoe-save-effect', payload: { tokenId: token.id, text: effectText || '', saved, blast } });
   }
@@ -15363,6 +15404,130 @@ async function _resolveGrenadeThrow(throwerCid, g, pt) {
   });
 }
 
+// ═══ SAVES FOR ONE TARGET, AND SAVING EACH TURN ═══════════════════════════════
+// A single-target spell with a Save Formula and no Hit Formula (Hold Person) gives its target a save instead of landing
+// automatically: the target goes through the same flagged-token flow as an area save.
+// Save Each Turn (spell.saveRepeats): a target that failed retries the same save, with the same odds and at no cost,
+// at the end of each of its own turns, rolled by the target (a player on their own client, the GM for creatures)
+// through that same flow. When the condition lands, a hidden resave:<json> marker on the target remembers the spell
+// and condition. A success ends the condition, the spell's timer on it and the caster's maintenance of it; a failure
+// changes nothing. A marker whose condition is already gone (expired, caster stopped, GM cleared it) is dropped.
+function _spellTargetSaves(spell) { return !!spell && spell.targetType === 'Individual' && !!spell.saveFormula && !spell.hitFormula; }
+function _resaveMarkers(tokenId) {
+  return [...getConditions(tokenId)].filter(c => c.startsWith('resave:')).map(marker => {
+    try { return Object.assign({ marker }, JSON.parse(marker.slice(7))); } catch (e) { return null; }
+  }).filter(Boolean);
+}
+// The caster stops maintaining `spellName` if it is held on this target (nothing left to hold).
+async function _releaseCasterHold(casterTokenId, spellName, targetTokenId) {
+  const ct = casterTokenId && mapTokens[casterTokenId];
+  if (!ct) return;
+  const casterRef = _tokenCid(ct);
+  const info = _maintainedSpellInfo(casterRef);
+  if (info && info.spell.name === spellName && (!info.targetRef || _pathFindToken(info.targetRef)?.id === targetTokenId))
+    await atStopMaintaining(casterRef, { silent: true });
+}
+async function _endResaveEffect(st, token) {
+  const r = st.resave;
+  const changes = [[r.cond, false], [r.marker, false]];
+  for (const fx of _fxParse(getConditions(token.id))) if (fx.s === st.spell.name) changes.push([fx.marker, false]);
+  await setConditions(token.id, changes);
+  await _releaseCasterHold(r.ct, st.spell.name, token.id);
+  return `breaks free of ${st.spell.name}`;
+}
+// What one save does, for an area spell, a single target or a retry. Returns the text for the log and the roller.
+async function _aoeSaveOutcome(st, ent, token, saved, nullify) {
+  if (st.resave) {
+    if (saved) return await _endResaveEffect(st, token);
+    const def = CONDITION_DEFS.find(d => d.key === st.resave.cond);
+    return `still ${def ? def.label : st.resave.cond}`;
+  }
+  const text = _isBlastSpell(st.spell) ? await _applyBlast(st, ent, token, saved, nullify)
+    : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token, { nullify }));
+  // A held single-target spell that was resisted has nothing left to hold.
+  if (saved && st.spell.maintained && _spellTargetSaves(st.spell)) await _releaseCasterHold(st.casterEnt?.tokenId, st.spell.name, token.id);
+  return text;
+}
+// GM, as a combatant's turn ends: their retry saves, one at a time. Resolves false (the turn waits) while another save
+// is still being resolved.
+async function _resaveAtTurnEnd(combatantId) {
+  if (!isGM()) return true;
+  const token = _pathFindToken(combatantId);
+  if (!token) return true;
+  for (const r of _resaveMarkers(token.id)) {
+    const spell = SPELLS.find(s => s.name === r.s);
+    if (!spell || !getConditions(token.id).has(r.cond)) { await setCondition(token.id, r.marker, false); continue; }
+    if (aoeResolveState) { showToast('Finish the saves in progress first.', 'warn'); return false; }
+    const casterTok = r.ct && mapTokens[r.ct];
+    const casterEnt = (casterTok && getEntity(_tokenCid(casterTok))) || { name: '', ref: null, tokenId: r.ct || null };
+    logCombat(`${getEntity(combatantId)?.name || token.label} tries again to throw off ${spell.name}.`, 'roll');
+    await _resolveAoeFlagged(casterEnt, spell, [token], { xPct: token.x_pct, yPct: token.y_pct }, { resave: r });
+  }
+  return true;
+}
+
+// ═══ LOCK ON (spell.lockOn) ══════════════════════════════════════════════════
+// A single-target attack spell that locks on (Witch Bolt): once it hits, the caster holds the spell on that target as a
+// maintained spell (paying its cost each round like any other), and at the end of each of the caster's LATER turns it
+// strikes the same target again automatically - no casting roll, no hit roll, the same damage, a random hit location.
+// A hidden lockon:<json> marker on the caster records the spell, the target token and the round of the hit. The lock
+// breaks when the caster stops maintaining it (by choice, knocked out, out of Quintessence - the existing maintenance
+// rules), when the target is out of the spell's range, or out of its line of sight, or when the target is dead.
+function _lockOnMarker(tokenId) {
+  const marker = [...getConditions(tokenId)].find(c => c.startsWith('lockon:'));
+  if (!marker) return null;
+  try { return Object.assign({ marker }, JSON.parse(marker.slice(7))); } catch (e) { return null; }
+}
+// Runs on the attacker's client when a Lock On spell hits.
+async function _lockOnStart(ctx) {
+  const casterEnt = getEntity(ctx.attackerCombatantId);
+  const targetTok = mapTokens[ctx.targetTokenId];
+  if (!casterEnt?.tokenId || !targetTok) return;
+  await _startMaintaining(casterEnt, ctx.spell, _tokenCid(targetTok));
+  const old = _lockOnMarker(casterEnt.tokenId);
+  const changes = [['lockon:' + JSON.stringify({ s: ctx.spell.name, t: targetTok.id, r: _atSharedRound() }), true]];
+  if (old) changes.unshift([old.marker, false]);
+  await setConditions(casterEnt.tokenId, changes);
+  logCombat(`${ctx.spell.name} locks onto ${getEntity(_tokenCid(targetTok))?.name || targetTok.label}.`, 'hit');
+}
+// GM, as a combatant's turn ends: if they hold a lock, it strikes (from their second turn on).
+async function _lockOnAtTurnEnd(combatantId) {
+  if (!isGM()) return;
+  const casterTok = _pathFindToken(combatantId);
+  const lock = casterTok && _lockOnMarker(casterTok.id);
+  if (!lock) return;
+  const info = _maintainedSpellInfo(combatantId);
+  const spell = info && info.spell.name === lock.s ? info.spell : null;
+  const targetTok = mapTokens[lock.t];
+  const dropLock = async () => setCondition(casterTok.id, lock.marker, false);
+  if (!spell || !targetTok) { await dropLock(); return; } // the hold already ended
+  if (lock.r >= _atSharedRound()) return; // the turn it hit: the cast itself was this turn's strike
+  const casterEnt = getEntity(combatantId), targetEnt = getEntity(_tokenCid(targetTok));
+  const rangeFt = _parseSpellRangeFt(spell.range);
+  const distFt = _pctDistFt(casterTok.x_pct, casterTok.y_pct, targetTok.x_pct, targetTok.y_pct);
+  const gone = !targetEnt || targetEnt.conditions?.has('dead');
+  const far = rangeFt > 0 && distFt != null && distFt > rangeFt;
+  const hidden = !_sentinelLineOfSight(casterTok.x_pct, casterTok.y_pct, targetTok.x_pct, targetTok.y_pct);
+  if (gone || far || hidden) {
+    logCombat(`${spell.name}'s lock on ${targetEnt?.name || targetTok.label} breaks${gone ? '' : far ? ' - out of range' : ' - no line of sight'}.`, 'roll');
+    await atStopMaintaining(combatantId, { silent: true });
+    await dropLock();
+    return;
+  }
+  const atkPower = casterEnt?.attrs?.Power || 1;
+  const dmgCap = spell.damageMax || (spell.damageStat ? Math.round(casterEnt?.attrs?.[spell.damageStat] || 0) : 10);
+  const row = targetTok.entity_type === 'character' ? playCharCache[targetTok.entity_id] : sessionCreatureCache[targetTok.entity_id];
+  const bodyType = row?.body_type || 'Humanoid';
+  const hitPart = rollHitLocation(bodyType);
+  const partLabel = getHitLocData(bodyType).parts[hitPart]?.label || hitPart;
+  logCombat(`${spell.name} strikes ${targetEnt.name} again (${casterEnt?.name || 'locked on'}): ${partLabel}.`, 'hit');
+  await _applyDamageAfterHit({
+    targetEntityType: targetTok.entity_type, targetEntityId: targetTok.entity_id, targetTokenId: targetTok.id,
+    atkPower, weaponRow: { damageMax: dmgCap, maxPowerMod: dmgCap / Math.max(1, atkPower) }, actionLabel: spell.name,
+    attackerCombatantId: combatantId, damageCategory: spell.damageCategory || undefined, spell, lockOnTick: true,
+  }, hitPart, partLabel, null);
+}
+
 function _aoeResolveSaveTarget(spell, ent) {
   const saveVal = calcHitValue(spell.saveFormula, ent.attrs);
   return saveVal != null ? Math.max(1, Math.min(99, saveVal)) : 50;
@@ -15412,7 +15577,7 @@ async function _aoeResolveClick(tokenId) {
   const ent = getEntity(ref);
   if (!ent) { if (!st.remaining.length) _aoeResolveFinish(); return; }
 
-  const nullify = await _areaShield(token, st.spell);
+  const nullify = st.resave ? null : await _areaShield(token, st.spell);
   const target = _aoeResolveSaveTarget(st.spell, ent);
   openRoller({
     label: `${st.spell.name} — ${ent.name} saves`,
@@ -15420,12 +15585,12 @@ async function _aoeResolveClick(tokenId) {
     onComplete: async (n) => {
       const saved = n <= 5 || (n < 96 && n <= target); // mirror the roller's crit rules
       const blast = _isBlastSpell(st.spell);
-      const effectText = blast ? await _applyBlast(st, ent, token, saved, nullify) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token, { nullify }));
+      const effectText = await _aoeSaveOutcome(st, ent, token, saved, nullify);
       const dmgEl = document.getElementById('roller-damage-display');
       if (dmgEl) {
         dmgEl.style.display = 'block';
         dmgEl.innerHTML = saved && !blast
-          ? `<div style="font-size:0.9rem;color:var(--gold2);">Resisted — no effect.</div>`
+          ? `<div style="font-size:0.9rem;color:var(--gold2);">${_paEsc(effectText || 'Resisted — no effect.')}</div>`
           : `<div style="font-size:0.9rem;color:#e05555;">${_paEsc(effectText || 'Failed the save.')}</div>`;
       }
       if (!st.remaining.length) _aoeResolveFinish();
@@ -15451,12 +15616,12 @@ async function _aoeResolveRemainingFast(includePlayers = true) {
     if (token.entity_type === 'character') await ensureEntityLoaded(ref);
     const ent = getEntity(ref);
     if (!ent) continue;
-    const nullify = await _areaShield(token, st.spell);
+    const nullify = st.resave ? null : await _areaShield(token, st.spell);
     const target = _aoeResolveSaveTarget(st.spell, ent);
     const n = Math.floor(Math.random() * 100) + 1;
     const saved = n <= 5 || (n < 96 && n <= target);
     const blast = _isBlastSpell(st.spell);
-    const effectText = blast ? await _applyBlast(st, ent, token, saved, nullify) : (saved ? '' : await _applyAoeFailure(st.casterEnt, st.spell, ent, token, { nullify }));
+    const effectText = await _aoeSaveOutcome(st, ent, token, saved, nullify);
     logCombat(`${ent.name} rolls ${n} vs ${target}% — ${saved ? 'saves' : 'fails'}${effectText ? ' (' + effectText + ')' : ''}.`, saved && !blast ? 'roll' : 'hit');
     await new Promise(res => setTimeout(res, 180));
   }
@@ -15647,6 +15812,8 @@ async function _applySpellCondition(tokenId, conditionKey, casterEnt, spell) {
     // to healing the leg — see the CONDITION_DEFS description.
     changes.push(['slowsince:' + _atSharedRound(), true]);
   }
+  // Save each turn (spell.saveRepeats): remember which spell and condition the target may retry against (see _resaveAtTurnEnd).
+  if (spell?.saveRepeats && spell.saveFormula) changes.push(['resave:' + JSON.stringify({ s: spell.name, cond: condDef.key, ct: casterEnt?.tokenId || null }), true]);
   await setConditions(tokenId, changes);
   if (spell) await _addSpellEffect(tokenId, spell, casterEnt, { cond: condDef.key }); // a timed spell condition is tracked on the clock
 }
@@ -15681,7 +15848,7 @@ async function _applySpellEffectToTarget(spell, targetRef, opts = {}) {
     const def = CONDITION_DEFS.find(d => d.key.toLowerCase() === key || d.label.toLowerCase() === key);
     if (def && ent.conditions.has(def.key)) await setCondition(ent.tokenId, def.key, false);
   }
-  if (wasUnconscious && newDamage.toughness < tMax) await setCondition(ent.tokenId, 'unconscious', false);
+  if (wasUnconscious && !ent.conditions.has('asleep') && newDamage.toughness < tMax) await setCondition(ent.tokenId, 'unconscious', false); // healing doesn't end a magical sleep
   if (wasDead && newDamage.blood < bMax) await setCondition(ent.tokenId, 'dead', false);
   if (spell.setsCondition && !opts.skipCondition) await _applySpellCondition(ent.tokenId, spell.setsCondition, opts.casterEnt, spell);
   if (spell.buffAttr && spell.buffAmount) {
@@ -16088,7 +16255,7 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
     return;
   }
 
-  openRoller({
+  const castRoll = {
     label: _ench ? `${_ench.item}: ${spell.name} — ${casterEnt.name}` : `Cast: ${spell.name} — ${casterEnt.name}`,
     target: castThreshold, targetLabel: _ench ? `enchanted item · fixed ${castThreshold}% · a failure can miscast`
       : `${spell.difficultyStat} check · ${unhurried ? 'unhurried, best odds' : roundsWaited + ' rd focus'}${_impedanceNote(casterEnt, spell)}`,
@@ -16117,6 +16284,14 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
           logCombat(`${casterEnt.name} casts ${spell.name}${costNote}.`, 'good');
           if (spell.maintained) await _startMaintaining(casterEnt, spell, null);
           await _resolveSpellAoe(casterEnt, spell, aoePoint);
+        } else if (_spellTargetSaves(spell) && targetRef !== casterCid) {
+          // One target that gets a save (Hold Person): the same save flow as an area spell, for a single token - the
+          // player rolls their own, the GM rolls for creatures, and Don't resist still works.
+          const targetTok = _pathFindToken(targetRef), targetEnt = getEntity(targetRef);
+          logCombat(`${casterEnt.name} casts ${spell.name} on ${targetEnt?.name || 'the target'}${costNote}.`, 'good');
+          showToast(`${spell.name} cast - ${targetEnt?.name || 'the target'} must save.${costNote}`, 'good');
+          if (spell.maintained) await _startMaintaining(casterEnt, spell, targetRef);
+          if (targetTok) await _resolveAoeFlagged(casterEnt, spell, [targetTok], { xPct: targetTok.x_pct, yPct: targetTok.y_pct });
         } else {
           await _applySpellEffectToTarget(spell, targetRef, { casterEnt });
           // A teleport picks its destination once this roll is off the screen.
@@ -16133,7 +16308,11 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
       }
       refreshUI();
     },
-  });
+  };
+  // No Casting Roll (spell.noCastRoll, e.g. Sleep): the spell always takes hold - straight to the success branch, no
+  // roller, no fizzle or miscast. An enchanted item still uses its own fixed odds.
+  if (spell.noCastRoll && !_ench) { await castRoll.onComplete(1); return; }
+  openRoller(castRoll);
 }
 
 // Attack-type spell with a Hit Formula: one roll now covers BOTH whether the
@@ -16515,6 +16694,7 @@ async function applyToughnessDamage(ent, amount) {
   let newBlood = ent.damage.blood || 0;
   if (newTough > tMax) { newBlood += newTough - tMax; newTough = tMax; }
   await updateEntity(ent.ref, { damage: Object.assign({}, ent.damage, { toughness: newTough, blood: newBlood }) });
+  if (amount > 0) await _wakeOnHurt(ent.ref);
 }
 
 // Regenerating's per-round heal — the inverse of applyToughnessDamage/
@@ -16622,6 +16802,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
   const { targetEntityType, targetEntityId, targetTokenId,
           atkPower, weaponRow, actionLabel } = ctx;
   if (!weaponRow) return;
+  if (ctx.spell?.lockOn && !ctx.lockOnTick) await _lockOnStart(ctx); // a Lock On spell that hits holds on (see LOCK ON)
 
   // Armor on the hit location — body-type-aware (see ARMOR_SLOTS): a
   // Quadruped's foreleg/hindleg/tail hits map to ITS OWN slots, not a
@@ -16999,10 +17180,22 @@ function atStopCombat() {
   renderPlayCharacter();
 }
 
+// Ending a turn can wait on things (a retried save, a locked-on strike), so a second Next (a double click, or a
+// player's Done on top of the GM's Next) is ignored until the first has finished.
+let _atNextBusy = false;
 async function atNext() {
+  if (_atNextBusy) { if (aoeResolveState) showToast('Finish the saves in progress first.', 'warn'); return; }
+  _atNextBusy = true;
+  try { await _atNextTurn(); } finally { _atNextBusy = false; }
+}
+async function _atNextTurn() {
   const sorted = atSortedCombatants();
   if (!sorted.length) return;
   if (sorted.every(_atSkipped)) return; // nobody left to take a turn
+  // End of the current combatant's turn: any Save Each Turn retries they are owed come first (see _resaveAtTurnEnd).
+  const ending = sorted[atActiveIdx];
+  if (ending && !_atSkipped(ending) && !(await _resaveAtTurnEnd(ending.id))) return;
+  if (ending && !_atSkipped(ending)) await _lockOnAtTurnEnd(ending.id); // a locked-on bolt strikes again (see LOCK ON)
   // Dropped combatants (see atSetDropped — Dead/Unconscious, token stays on
   // the map but skipped in the round) never become active; keep advancing
   // past them. ranEndOfRound guards the once-per-round block below so

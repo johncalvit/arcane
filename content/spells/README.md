@@ -26,8 +26,17 @@ Fields worth knowing for area spells:
 | `saveFormula` | the save everyone caught rolls (all area spells use `Power + Speed + Physical Coordination`) |
 | `halfOnSave` | `true` makes it an explosion: a save halves the damage and damage fades to half at the edge |
 | `blowback` | feet a 150 lb body is thrown at the centre (0 = no push) |
+| `noCastRoll` | `true`: the spell always takes hold, with no casting roll (and no fizzle or miscast); its odds show as 100% |
+| `lockOn` | `true` (single-target attacks): after a hit the caster maintains the spell, and at the end of each of the caster's later turns it strikes the same target again automatically. The lock breaks if the caster stops, the target leaves the spell's range or line of sight, or dies |
+| `saveRepeats` | `true`: a target that failed the save retries the same save at the end of each of its turns, and a success ends the condition (and the caster's maintenance of it). Works with area spells and single-target save spells |
 | `igniteRadius` | feet from the centre within which items on the ground make a heat save. Their material decides the odds and the result: paper burns to ash, cloth and wood catch fire, glass shatters, soft metal melts, steel warps (0 = none; see the Fire on the ground table in PLAY_MODE_QUICK_START.md) |
 
 ## Files
 
 - `fireball.json`: the D&D classic adapted to Arcane. A 20 ft burst of Burn damage up to 14, a save halves it, damage fades toward the edge, and items within 5 ft of the centre make a heat save by material.
+- `starter-spells.json`: six spells, importable in one go. Light, Chromatic Orb and Misty Step were left out as near-duplicates of Mage Light, Storm Arc and Blink.
+  - Mage Hand and Minor Illusion: utility spells the GM adjudicates.
+  - Sorcerous Burst: the cheap cantrip bolt, up to d6 Shock at 120 ft for 1 Quintessence.
+  - Witch Bolt: a d8 Shock bolt that locks on after a hit (Lock On).
+  - Sleep: a 15 ft radius circle; whoever fails the save falls Asleep for a minute and wakes when hurt.
+  - Hold Person: one target, save or Paralyzed while the caster maintains it. The target retries the save at the end of each of its turns.
