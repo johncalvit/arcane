@@ -508,8 +508,10 @@
     background: var(--bg3);
   }
   .map-thumb-info { flex: 1; min-width: 0; }
-  .map-thumb-name { font-size: 0.8rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .map-thumb-status { font-size: 0.68rem; color: var(--text-dim); margin-top: 2px; }
+  /* The name has the row to itself (up to two lines); status and buttons sit under it. */
+  .map-thumb-name { font-size: 0.8rem; color: var(--text); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .map-thumb-actions { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .map-thumb-status { font-size: 0.68rem; color: var(--text-dim); margin-right: auto; }
   .map-activate-btn {
     font-size: 0.7rem; padding: 3px 8px;
     background: var(--accent); border: 1px solid var(--accent2);
@@ -9490,7 +9492,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261217b';
+const VERSION = 'v0.1.20261217c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -19866,11 +19868,13 @@ async function loadMapLibrary() {
       <img class="map-thumb" src="${_paEsc(m.image_url)}" alt="${name}" onerror="this.style.opacity='0.3'">
       <div class="map-thumb-info">
         <div class="map-thumb-name" title="${name}">${name}</div>
-        <div class="map-thumb-status">${isActive ? '● Active' : 'Inactive'}</div>
+        <div class="map-thumb-actions">
+          <span class="map-thumb-status">${isActive ? '● Active' : ''}</span>
+          ${isActive ? '' : `<button class="map-activate-btn" onclick="activateMap('${m.id}')">Activate</button>`}
+          <button class="map-rename-btn" title="Rename this map" onclick="renameMap('${m.id}')">✎</button>
+          <button class="map-delete-btn" title="Delete this map permanently" onclick="deleteMap('${m.id}')">🗑</button>
+        </div>
       </div>
-      ${isActive ? '' : `<button class="map-activate-btn" onclick="activateMap('${m.id}')">Activate</button>`}
-      <button class="map-rename-btn" title="Rename this map" onclick="renameMap('${m.id}')">✎</button>
-      <button class="map-delete-btn" title="Delete this map permanently" onclick="deleteMap('${m.id}')">🗑</button>
     </div>`;
   }).join('');
 }
