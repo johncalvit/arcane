@@ -536,7 +536,8 @@ function _paBind(el, ctx) {
     // the turn) or drop it (instant). Out of combat, off-turn, or into an empty hand it stays free.
     const old = (ent.held || {})[side];
     const combId = ent.ref;
-    const myTurn = old && value !== old && _atIsCombatActive() && _atSharedActive()?.id === combId
+    // One weapon held in both hands: changing one hand just frees that hand - nothing is put away, so no choice.
+    const myTurn = old && value !== old && !_twoHandedGrip(ent) && _atIsCombatActive() && _atSharedActive()?.id === combId
       && _paBodyPlan(ent.bodyType) === BODY_PLANS.Humanoid;
     if (!myTurn) { setHand(); return; }
     const choice = await _paStowOrDrop(old, value);
@@ -1604,7 +1605,8 @@ async function _dlgChange(e) {
   // Replacing an item you're holding: stow it (ends the turn) or drop it (instant) — same choice as
   // the Equipment panel. An empty hand just readies the new item on that arm as before.
   let choice = null;
-  if (prev && _paBodyPlan(ent.bodyType) === BODY_PLANS.Humanoid) {
+  // A two-handed grip is the exception: the weapon stays in the other hand, so nothing needs stowing or dropping.
+  if (prev && !_twoHandedGrip(ent) && _paBodyPlan(ent.bodyType) === BODY_PLANS.Humanoid) {
     choice = await _paStowOrDrop(prev, value);
     if (!choice) { _dlgRender(body); return; } // cancelled: snap the dropdown back
   }
