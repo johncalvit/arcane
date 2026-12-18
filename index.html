@@ -3825,8 +3825,11 @@ async function learnSpell(name, quick) {
   const cost  = _spellMemoryCost(attrs, spell) * (quick ? QUICK_CAST_MULT : 1);
   const left  = _memoryPointsTotal(attrs) - _memoryPointsUsed(attrs);
   if (cost > left) { alert(`Not enough Memory Points — ${spell.name}${quick ? ' (Quick Cast)' : ''} costs ${cost}, only ${left} left.`); return; }
-  const ok = await styledConfirm(`${SPELL_LEARNING_PERMANENT ? 'Permanently memorize' : 'Memorize'} "${spell.name}"${quick ? ' as a Quick Cast spell (double success odds)' : ''} for ${cost} Memory Point${cost === 1 ? '' : 's'}?${SPELL_LEARNING_PERMANENT ? " This can't be undone or exchanged later." : ' You can unlearn it later.'}`);
-  if (!ok) return;
+  // Learning is undoable (Unlearn), so it needs no confirmation; only the permanent variant still asks.
+  if (SPELL_LEARNING_PERMANENT) {
+    const ok = await styledConfirm(`${SPELL_LEARNING_PERMANENT ? 'Permanently memorize' : 'Memorize'} "${spell.name}"${quick ? ' as a Quick Cast spell (double success odds)' : ''} for ${cost} Memory Point${cost === 1 ? '' : 's'}?${SPELL_LEARNING_PERMANENT ? " This can't be undone or exchanged later." : ' You can unlearn it later.'}`);
+    if (!ok) return;
+  }
   characterKnownSpells.push(name);
   if (quick) characterQuickSpells.push(name);
   recalc();
@@ -9495,7 +9498,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218a';
+const VERSION = 'v0.1.20261218b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
