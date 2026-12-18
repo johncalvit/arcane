@@ -62,6 +62,16 @@ A melee critical miss (an attack roll of 96 or more always misses) can go wrong:
 
 **Lock On.** A single-target attack spell with **Lock On** (Witch Bolt) holds on after it hits. The caster maintains it, paying its cost each round, and at the end of each of the caster's later turns it strikes the same target again automatically: no casting roll, no hit roll, the same damage at a random hit location. The lock breaks if the caster stops maintaining it or is knocked out, runs out of Quintessence, or the target moves out of the spell's range or line of sight, or dies.
 
+**Spell animations.** Spells animate on the map, and everyone at the table sees the same thing:
+- **Bolts:** a single-target spell that hits streaks from caster to target, colored by damage type (a jagged arc for Shock, orange for Burn, cyan for Freeze, green for Corrode), then bursts on impact.
+- **Area spells:** a damaging circle flashes a blast ring; a harmless one such as Sleep rolls out a soft violet mist.
+- **Witch Bolt:** while locked on, a crackling beam stays drawn between caster and target and flares on each automatic strike.
+- **Hold Person:** a held creature wears turning golden rune shackles, which pinch on each failed retry and shatter when it breaks free.
+- **Sleep:** a sleeper has z's drifting up, and a startled "!" pops when damage wakes them.
+- **Mage Hand and Minor Illusion:** a spectral hand, or a rainbow shimmer, at the caster.
+
+Nothing gives away what you can't see: effects in fog stay under the fog, and a bolt from a caster hidden from you shows only its impact. With your system's "reduce motion" setting on, the passing effects are skipped and the lasting markers stand still. A spell's **Cast Animation** (Game Config > Spells) picks a flourish or turns its animations off.
+
 **Fire on the ground.** A spell with an **Ignite Radius** (Game Config > Spells, in feet) scorches the items lying on the map when it goes off, if they are inside its area and that close to its centre. Fireball (see `content/spells/`) uses 5 ft, the heart of the blast where its damage is close to full. Each item makes a heat save (d100, roll under), and what it is made of sets its odds and how it fails:
 
 | Material | Save | Failed save | Badly failed (by 30+, a 96-100, or already damaged) |

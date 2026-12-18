@@ -2927,3 +2927,116 @@ test('Hands', 'changing one hand of a two-handed grip needs no stow or drop; rep
   await pick('Knife');
   T.eq([asked, set], [[['Dagger', 'Knife']], [['left', 'Knife']]]);
 });
+
+// ── Spell effects (animations) ───────────────────────────────────────────────
+test('Spell effects', 'an effect plays here and is broadcast; a bolt from a hidden caster shows only its impact; a hidden target shows nothing', async T => {
+  T.map();
+  const keep = { ch: mapChannel, map: activeMapId, sc: mapScale };
+  const sent = [];
+  mapChannel = { send: m => sent.push(m) }; activeMapId = 'm-test'; mapScale = 1;
+  const canvas = document.getElementById('map-canvas');
+  const mk = (id, x, y, hidden) => { T.token(id, x, y); const d = document.createElement('div'); d.id = 'token-' + id; d.className = 'map-token'; if (hidden) d.style.display = 'none'; canvas.appendChild(d); };
+  try {
+    T.stub('_sfxReduced', () => false);
+    mk('T_mage', 10, 10); mk('T_orc', 50, 50); mk('T_sneak', 20, 20, true); mk('T_unseen', 80, 80, true);
+    spellFx({ kind: 'bolt', from: 'T_mage', to: 'T_orc', cat: 'shock' });
+    T.eq(sent.length, 1); T.eq([sent[0].event, sent[0].payload.kind, sent[0].payload.mapId], ['spell-fx', 'bolt', 'm-test']);
+    const top = document.getElementById('sfx-top');
+    T.ok(top && top.querySelectorAll('path').length === 3, 'a three-layer streak');
+    top.innerHTML = '';
+    const g = _spellFxShow({ kind: 'bolt', from: 'T_sneak', to: 'T_orc', cat: 'burn', mapId: 'm-test' });
+    T.ok(g && !g.querySelector('path') && g.querySelector('line'), 'impact only: the hidden caster is not given away');
+    T.eq(_spellFxShow({ kind: 'bolt', from: 'T_mage', to: 'T_unseen', cat: 'burn', mapId: 'm-test' }), null, 'nothing at an unseen target');
+    T.eq(_spellFxShow({ kind: 'bolt', from: 'T_mage', to: 'T_orc', mapId: 'another-map' }), null, 'another map: ignored');
+    T.stub('_sfxReduced', () => true);
+    T.eq(_spellFxShow({ kind: 'bolt', from: 'T_mage', to: 'T_orc', mapId: 'm-test' }), null, 'reduce motion: no passing effects');
+  } finally {
+    mapChannel = keep.ch; activeMapId = keep.map; mapScale = keep.sc;
+    document.getElementById('sfx-top')?.remove(); document.getElementById('sfx-ground')?.remove();
+  }
+});
+test('Spell effects', 'area effects sit under the fog; a damaging circle gets a blast ring, a harmless one (Sleep) a mist', async T => {
+  T.map();
+  const keep = { ch: mapChannel, map: activeMapId };
+  const sent = [];
+  mapChannel = { send: m => sent.push(m.payload) }; activeMapId = 'm-test';
+  try {
+    T.stub('_sfxReduced', () => false);
+    T.token('T_mage', 10, 10);
+    const caster = { tokenId: 'T_mage' };
+    _sfxAfterCast({ name: 'Fireball', targetType: 'Area', aoeShape: 'Circle', aoeSize: '20 ft radius', damageMax: 14, damageCategory: 'burn' }, caster, { xPct: 40, yPct: 40 });
+    _sfxAfterCast({ name: 'Sleep', targetType: 'Area', aoeShape: 'Circle', aoeSize: '15 ft radius', setsCondition: 'asleep' }, caster, { xPct: 60, yPct: 60 });
+    T.eq(sent.map(f => [f.kind, f.r, f.cat]), [['ring', 20, 'burn'], ['mist', 15, '']]);
+    const ground = document.getElementById('sfx-ground');
+    T.ok(ground && ground.nextElementSibling?.id === 'fog-canvas', 'the area layer is drawn just under the fog');
+    T.ok(ground.querySelectorAll('circle').length >= 6, 'ring and mist drawn');
+  } finally {
+    mapChannel = keep.ch; activeMapId = keep.map;
+    document.getElementById('sfx-top')?.remove(); document.getElementById('sfx-ground')?.remove();
+  }
+});
+test('Spell effects', 'cast flourishes: Mage Hand and Minor Illusion by name or castFx; castFx none switches a spell off', async T => {
+  T.map();
+  const keep = { ch: mapChannel };
+  const sent = [];
+  mapChannel = { send: m => sent.push(m.payload) };
+  try {
+    T.stub('_spellFxShow', () => null);
+    const caster = { tokenId: 'T_mage' };
+    _sfxAfterCast({ name: 'Mage Hand', targetType: 'Self' }, caster, null);          // an older import with no castFx
+    _sfxAfterCast({ name: 'Veil', targetType: 'Self', castFx: 'illusion' }, caster, null);
+    _sfxAfterCast({ name: 'Glow', targetType: 'Self' }, caster, null);               // nothing to show
+    _sfxAfterCast({ name: 'Quiet Blast', targetType: 'Area', aoeShape: 'Circle', aoeSize: '10 ft radius', damageMax: 5, castFx: 'none' }, caster, { xPct: 5, yPct: 5 });
+    T.eq(sent.map(f => [f.kind, f.token]), [['hand', 'T_mage'], ['illusion', 'T_mage']]);
+    T.eq(_sfxCastFx({ name: 'Minor Illusion' }), 'illusion');
+    T.ok(_spellsFromImport({ name: 'X', castFx: 'sparkles' }).errors.length === 1, 'unknown animations are refused on import');
+  } finally { mapChannel = keep.ch; }
+});
+test('Spell effects', 'lasting markers follow conditions: shackles for a retryable hold, z\'s for a sleeper, a tether for a lock', async T => {
+  T.map();
+  const canvas = document.getElementById('map-canvas');
+  const mk = id => { T.token(id, 30, 30); const d = document.createElement('div'); d.id = 'token-' + id; d.className = 'map-token'; canvas.appendChild(d); return d; };
+  try {
+    T.stub('_sfxReduced', () => true); // markers still show, standing still
+    const orc = mk('T_orc'), ogre = mk('T_ogre'); mk('T_mage'); mk('T_gob');
+    mapTokens.T_orc.conditions = ['paralyzed'];
+    _sfxSyncToken('T_orc');
+    T.ok(!orc.querySelector('.sfx-shackles'), 'paralyzed by other means: no shackles');
+    mapTokens.T_orc.conditions = ['paralyzed', 'resave:' + JSON.stringify({ s: 'Hold Person', cond: 'paralyzed', ct: 'T_mage' })];
+    _sfxSyncToken('T_orc');
+    T.ok(orc.querySelector(':scope > .sfx-shackles'), 'held: shackles');
+    mapTokens.T_ogre.conditions = ['asleep', 'unconscious'];
+    _sfxSyncToken('T_ogre');
+    T.eq(ogre.querySelectorAll(':scope > .sfx-zzz span').length, 3);
+    mapTokens.T_mage.conditions = ['lockon:' + JSON.stringify({ s: 'Witch Bolt', t: 'T_gob', r: 1 })];
+    _sfxSyncToken('T_mage');
+    T.eq(document.querySelectorAll('#sfx-tethers path').length, 2, 'tether drawn');
+    T.ok(_sfxTetherTimer, 'kept up to date while the lock lasts');
+    mapTokens.T_orc.conditions = []; mapTokens.T_ogre.conditions = []; mapTokens.T_mage.conditions = [];
+    ['T_orc', 'T_ogre', 'T_mage'].forEach(_sfxSyncToken);
+    T.ok(!orc.querySelector('.sfx-shackles') && !ogre.querySelector('.sfx-zzz') && !document.querySelectorAll('#sfx-tethers path').length, 'all gone with their conditions');
+    await new Promise(r => setTimeout(r, 200));
+    T.ok(!_sfxTetherTimer, 'the tether timer stops itself');
+  } finally {
+    if (_sfxTetherTimer) { clearInterval(_sfxTetherTimer); _sfxTetherTimer = null; }
+    document.getElementById('sfx-top')?.remove(); document.getElementById('sfx-ground')?.remove();
+  }
+});
+test('Spell effects', 'the moments that play: a hold breaking shatters, a failed retry tightens, a woken sleeper jolts', async T => {
+  T.map(); T.fakeWrites();
+  const q = { update: () => q, eq: async () => ({ error: null }) };
+  T.stubObj(sb, 'from', () => q); T.stub('drawSentinelRanges', () => {});
+  const fx = [];
+  T.stub('spellFx', f => fx.push([f.kind, f.token]));
+  T.stub('_releaseCasterHold', async () => {});
+  const hold = { name: 'Hold Person', targetType: 'Individual', saveFormula: 'Logic + Intuition', setsCondition: 'paralyzed', saveRepeats: true };
+  const marker = 'resave:' + JSON.stringify({ s: 'Hold Person', cond: 'paralyzed', ct: 'caster' });
+  const orc = T.token('orc', 50, 50, 'creature', null, ['paralyzed', marker]);
+  const st = { spell: hold, casterEnt: { name: 'Zed', tokenId: 'caster' }, resave: _resaveMarkers('orc')[0] };
+  await _aoeSaveOutcome(st, null, orc, false, null);
+  await _aoeSaveOutcome(st, null, orc, true, null);
+  T.stub('getEntity', ref => ({ ref, name: 'ogre', tokenId: 'ogre', baseAttrs: { Toughness: 10 }, damage: { toughness: 2 }, conditions: getConditions('ogre') }));
+  T.token('ogre', 60, 60, 'creature', null, ['asleep', 'unconscious']);
+  await _wakeOnHurt('creature::ogre');
+  T.eq(fx, [['tighten', 'orc'], ['shatter', 'orc'], ['wake', 'ogre']]);
+});
