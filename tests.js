@@ -3120,3 +3120,21 @@ test('Containers', 'a player who may not update an item token has the container 
   T.eq(_containerOf(mapTokens.new1).coins, 0);
   T.eq(inserted[0].entity_type, 'item');
 });
+test('Containers', 'armor: stocked at a size with its weight and cost, taken as an owned piece with its own id; creatures cannot take it', async T => {
+  T.map(); T.fakeWrites();
+  const piece = ARMOR_PIECES.find(p => p.slot) || ARMOR_PIECES[0];
+  const inst = _newArmorInstance(piece, 6);
+  T.ok(inst.id && inst.size === 6 && inst.name === piece.name && inst.weight > 0, 'a real instance');
+  const { id, ...rec } = inst;
+  const me = T.char('looter', { stats: Object.assign({}, statValues, { ArmorOwned: [], ArmorEquipped: {} }) });
+  const beast = T.char('beast2');
+  const entry = { kind: 'armor', record: rec };
+  T.eq(await _addEntryToEntity(me, entry, 1), true);
+  const owned = T.row(me).stats.ArmorOwned;
+  T.eq([owned.length, owned[0].name, owned[0].size, owned[0].weight], [1, piece.name, 6, inst.weight]);
+  T.ok(owned[0].id && owned[0].id !== id, 'it gets its own id');
+  await _addEntryToEntity(me, entry, 1);
+  T.ok(T.row(me).stats.ArmorOwned[0].id !== T.row(me).stats.ArmorOwned[1].id, 'two copies, two ids');
+  T.eq(await _addEntryToEntity('creature::nobody', entry, 1), false, 'creatures are not on the armor system');
+  T.eq(_containerItemLabel(entry), `${piece.name} (size 6)`);
+});

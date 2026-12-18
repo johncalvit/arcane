@@ -4545,14 +4545,7 @@ function addWeapon() {
 // add-time, never recompute later" convention _wallCommit/addWeapon/addEquip
 // already use) — a piece found on someone else's body keeps THEIR size, and
 // therefore their weight/cost, forever, regardless of who ends up holding it.
-function addArmorPiece() {
-  const select = document.getElementById('armorpiece-select');
-  const idx = parseInt(select.value, 10);
-  const piece = ARMOR_PIECES[idx];
-  if (!piece) return;
-  const size = parseFloat(document.getElementById('armorpiece-size').value) || 0;
-  if (size <= 0) { alert('Enter a valid size for this piece.'); return; }
-
+function _newArmorInstance(piece, size) {
   const areaWeights = Object.keys(ARMOR_AREA_WEIGHTS).length ? ARMOR_AREA_WEIGHTS : DEFAULT_ARMOR_AREA_WEIGHTS;
   const mat = ARMOR_TYPE_DATA[piece.material] || DEFAULT_ARMOR_TYPE_DATA[piece.material];
   // A generic (slot: null) piece isn't tied to one body area's coverage
@@ -4564,11 +4557,19 @@ function addArmorPiece() {
   // app's currency is stored internally as pence, so convert here, once, at
   // the point the actual owned instance is created.
   const cost   = Math.round(areaWeight * size * (piece.costPerMod || 0) * PENCE_PER_CROWN);
-  const id = 'armorpc-' + Date.now() + '-' + Math.round(Math.random() * 9999);
-
-  _appendArmorRow({ id, name: piece.name, slot: piece.slot || null, material: piece.material, size, gap: piece.gap,
+  const id = 'armorpc-' + Date.now() + '-' + Math.round(Math.random() * 99999);
+  return { id, name: piece.name, slot: piece.slot || null, material: piece.material, size, gap: piece.gap,
     noise: piece.noise || 0, visionMod: piece.visionMod || 0, hearingMod: piece.hearingMod || 0, dexMod: piece.dexMod || 0, coordMod: piece.coordMod || 0,
-    impedance: piece.impedance || 0, weight, cost });
+    impedance: piece.impedance || 0, weight, cost };
+}
+function addArmorPiece() {
+  const select = document.getElementById('armorpiece-select');
+  const idx = parseInt(select.value, 10);
+  const piece = ARMOR_PIECES[idx];
+  if (!piece) return;
+  const size = parseFloat(document.getElementById('armorpiece-size').value) || 0;
+  if (size <= 0) { alert('Enter a valid size for this piece.'); return; }
+  _appendArmorRow(_newArmorInstance(piece, size));
   buildArmorFields();
   recalc();
 }
@@ -9572,7 +9573,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218d';
+const VERSION = 'v0.1.20261218e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -28560,6 +28561,14 @@ async function _addEntryToEntity(ref, entry, n) {
   const row = _entityCacheRow(ref), ent = getEntity(ref);
   if (!row || !ent) return false;
   const name = entry.record.name;
+  if (entry.kind === 'armor') { // a piece of armor is a sized instance; only characters own armor
+    if (!ref.startsWith('char::')) return false;
+    const mine = Array.isArray(row.stats?.ArmorOwned) ? row.stats.ArmorOwned : [];
+    const piece = { ...entry.record, id: 'armorpc-' + Date.now() + '-' + Math.round(Math.random() * 99999) };
+    if (!(await updateEntity(ref, { stats: Object.assign({}, row.stats || {}, { ArmorOwned: [...mine, piece] }) }))) return false;
+    _syncOwnBuilder(ref, { armor: true });
+    return true;
+  }
   const tracks = ref.startsWith('char::') || Array.isArray(row.weapons) || Array.isArray(row.equipment);
   const patch = {};
   if (tracks) {
@@ -28607,12 +28616,13 @@ function openContainer(tokenId, looterRef) {
   _containerRender();
   return true;
 }
+function _containerItemLabel(it) { return it.kind === 'armor' ? `${it.record.name} (size ${it.record.size})` : it.record.name; }
 function _containerRows(c) {
   const fmt = v => Math.round((v || 0) * 10) / 10;
   return c.items.map((it, i) => {
     const qty = parseFloat(it.record.qty) || 1;
-    const wt = it.record.wt != null ? it.record.wt : (it.record.unitWt || 0);
-    return `<tr><td>${_paEsc(it.record.name)}${qty > 1 ? ' ×' + qty : ''}</td>
+    const wt = it.record.wt != null ? it.record.wt : it.record.weight != null ? it.record.weight : (it.record.unitWt || 0);
+    return `<tr><td>${_paEsc(_containerItemLabel(it))}${qty > 1 ? ' ×' + qty : ''}</td>
       <td style="text-align:right;">${fmt(wt)} lbs</td>
       <td style="text-align:right;white-space:nowrap;"><button class="btn" style="padding:4px 12px;font-size:0.78rem;" onclick="containerTake(${i}, false)">Take${qty > 1 ? ' 1' : ''}</button>
         ${qty > 1 && !_atIsCombatActive() ? `<button class="btn" style="padding:4px 12px;font-size:0.78rem;" onclick="containerTake(${i}, true)">All</button>` : ''}</td></tr>`;
@@ -28727,6 +28737,16 @@ function containerAddItem(tokenId) {
     else for (let k = 0; k < qty; k++) c.items.push({ kind, record: { ...rec } });
   });
 }
+function containerAddArmor(tokenId) {
+  const piece = ARMOR_PIECES[parseInt(document.getElementById('cont-armor')?.value, 10)];
+  const size = parseFloat(document.getElementById('cont-armor-size')?.value) || 0;
+  const qty = Math.max(1, parseInt(document.getElementById('cont-armor-qty')?.value, 10) || 1);
+  if (!piece) { showToast('Pick an armor piece first.', 'warn'); return; }
+  if (size <= 0) { showToast('Enter the size the piece is made for.', 'warn'); return; }
+  _containerEdit(tokenId, c => {
+    for (let k = 0; k < qty; k++) { const { id, ...rec } = _newArmorInstance(piece, size); c.items.push({ kind: 'armor', record: rec }); }
+  });
+}
 function containerRemoveItem(tokenId, i) { _containerEdit(tokenId, c => { c.items.splice(i, 1); }); }
 function renderContainerPanel(token) {
   const el = document.getElementById('play-char-content');
@@ -28744,7 +28764,7 @@ function renderContainerPanel(token) {
   let gm = '';
   if (isGM()) {
     const cat = _itemToolCatalog().map(g => `<optgroup label="${g.group}">${g.names.map(n => `<option value="${_paEsc(n)}">${_paEsc(n)}</option>`).join('')}</optgroup>`).join('');
-    const rows = c.items.map((it, i) => `<div class="ps-row"><span class="ps-label">${_paEsc(it.record.name)}${(parseFloat(it.record.qty) || 1) > 1 ? ' ×' + (parseFloat(it.record.qty) || 1) : ''}</span>
+    const rows = c.items.map((it, i) => `<div class="ps-row"><span class="ps-label">${_paEsc(_containerItemLabel(it))}${(parseFloat(it.record.qty) || 1) > 1 ? ' ×' + (parseFloat(it.record.qty) || 1) : ''}</span>
       <span class="ps-val"><button class="btn danger" style="padding:1px 7px;" title="Remove from the ${_paEsc(def.label.toLowerCase())}" onclick="containerRemoveItem('${token.id}',${i})">✕</button></span></div>`).join('');
     const cr = Math.floor(c.coins / PENCE_PER_CROWN), pe = c.coins % PENCE_PER_CROWN;
     const inp = 'width:64px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:3px 5px;';
@@ -28758,7 +28778,11 @@ function renderContainerPanel(token) {
       ${rows || '<div style="color:var(--text-dim);font-size:0.78rem;font-style:italic;">Empty.</div>'}
       <div style="display:flex;gap:6px;margin-top:8px;"><select id="cont-add" style="flex:1;min-width:0;">${cat}</select>
         <input id="cont-qty" type="number" min="1" value="1" style="${inp}" title="How many">
-        <button class="btn" style="padding:3px 10px;" onclick="containerAddItem('${token.id}')">Add</button></div></div>`;
+        <button class="btn" style="padding:3px 10px;" onclick="containerAddItem('${token.id}')">Add</button></div>
+      <div style="display:flex;gap:6px;margin-top:6px;"><select id="cont-armor" style="flex:1;min-width:0;" title="An armor piece, made for the size you enter">${ARMOR_PIECES.map((p, i) => `<option value="${i}">${_paEsc(p.name)}</option>`).join('')}</select>
+        <input id="cont-armor-size" type="number" min="1" step="0.5" value="6" style="${inp}" title="Size the piece is made for (Target Size)">
+        <input id="cont-armor-qty" type="number" min="1" value="1" style="${inp}" title="How many">
+        <button class="btn" style="padding:3px 10px;" onclick="containerAddArmor('${token.id}')">Add armor</button></div></div>`;
   }
   el.innerHTML = `
     <button onclick="backToMyCharacter()" style="font-size:0.7rem;color:var(--text-dim);background:none;border:1px solid var(--border);border-radius:3px;padding:2px 8px;cursor:pointer;margin-bottom:10px;">← Back</button>
