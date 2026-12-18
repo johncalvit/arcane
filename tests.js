@@ -3048,3 +3048,75 @@ test('Spell effects', 'the moments that play: a hold breaking shatters, a failed
   await _wakeOnHurt('creature::ogre');
   T.eq(fx, [['tighten', 'orc'], ['shatter', 'orc'], ['wake', 'ogre']]);
 });
+test('Containers', 'a pile or chest reads back from its marker; only a chest can be locked; junk is ignored', async T => {
+  const mk = d => ({ entity_type: 'item', conditions: ['x', 'container:' + JSON.stringify(d)] });
+  T.eq(_containerOf(mk({ type: 'chest', locked: true, coins: 250.4, items: [{ kind: 'weapon', record: { name: 'Mace' } }, { nope: 1 }] })),
+    { type: 'chest', locked: true, coins: 250, items: [{ kind: 'weapon', record: { name: 'Mace' } }] });
+  T.eq(_containerOf(mk({ type: 'pile', locked: true })).locked, false, 'a pile has no lock');
+  T.eq(_containerOf({ entity_type: 'item', conditions: ['container:{broken'] }), null);
+  T.eq(_containerOf({ entity_type: 'item', conditions: ['item:{}'] }), null, 'an ordinary ground item');
+  T.eq(_containerOf({ entity_type: 'creature', conditions: ['container:{}'] }), null);
+});
+test('Containers', 'opening: a locked chest refuses a player but not the GM; reach, a free hand and your own turn in combat apply', async T => {
+  T.map();
+  const me = T.char('looter', { held_items: {} });
+  T.token('T_me', 10, 10, 'character', 'T_looter');
+  const chest = T.token('chest', 12, 10, 'item', 'c1', ['container:' + JSON.stringify({ type: 'chest', locked: true, coins: 0, items: [] })]);
+  const near = T.token('pile', 12, 11, 'item', 'c2', ['container:' + JSON.stringify({ type: 'pile', coins: 0, items: [] })]);
+  const far = T.token('farpile', 80, 80, 'item', 'c3', ['container:' + JSON.stringify({ type: 'pile', coins: 0, items: [] })]);
+  T.stub('_atIsCombatActive', () => false);
+  T.stub('isGM', () => false);
+  T.ok(/locked/i.test(_containerRefusal(chest, me)), 'locked');
+  T.eq(_containerRefusal(near, me), '');
+  T.ok(/too far/i.test(_containerRefusal(far, me)), 'reach');
+  T.row(me).held_items = { right: 'Mace', left: 'Shield' };
+  T.ok(/free hand/i.test(_containerRefusal(near, me)), 'hands');
+  T.row(me).held_items = {};
+  T.stub('isGM', () => true);
+  T.eq(_containerRefusal(chest, me), '', 'the GM can look inside a locked chest');
+  T.stub('isGM', () => false);
+  T.stub('_atIsCombatActive', () => true);
+  T.stub('_atSharedActive', () => ({ id: 'char::someone-else' }));
+  T.ok(/own turn/i.test(_containerRefusal(near, me)), 'not your turn');
+  T.stub('_atSharedActive', () => ({ id: me }));
+  T.eq(_containerRefusal(near, me), '');
+});
+test('Containers', 'taking an item, a stack and the coins; an emptied pile disappears, an emptied chest stays', async T => {
+  T.map(); T.fakeWrites();
+  const me = T.char('looter', { held_items: {}, stats: Object.assign({}, statValues, { Pence: 50 }) });
+  T.token('T_me', 10, 10, 'character', 'T_looter');
+  const q = { update: () => q, eq: () => q, select: async () => ({ data: [{}], error: null }) };
+  T.stubObj(sb, 'from', () => q);
+  T.stub('isGM', () => false); T.stub('_atIsCombatActive', () => false); T.stub('refreshUI', () => {});
+  const removed = []; T.stub('removeToken', async id => { removed.push(id); delete mapTokens[id]; });
+  const stock = { coins: 175, items: [{ kind: 'weapon', record: { name: 'Mace', wt: 6 } }, { kind: 'equipment', record: { name: 'Torch', qty: 3, unitWt: 1 } }] };
+  const pile = T.token('pile', 12, 10, 'item', 'c1', ['container:' + JSON.stringify(Object.assign({ type: 'pile' }, stock))]);
+  const chest = T.token('chest', 12, 11, 'item', 'c2', ['container:' + JSON.stringify(Object.assign({ type: 'chest', locked: false }, stock))]);
+  for (const [id, type] of [['pile', 'pile'], ['chest', 'chest']]) {
+    T.ok(openContainer(id, me), type + ' opens');
+    await containerTake(0, false);                       // the mace
+    T.eq(T.row(me).weapons.map(w => w.name).filter(n => n === 'Mace').length, id === 'pile' ? 1 : 2);
+    await containerTake(0, false);                       // one torch
+    T.eq(_containerOf(mapTokens[id]).items[0].record.qty, 2);
+    await containerTakeCoins();
+    await containerTake(0, true);                        // the rest of the torches
+    if (id === 'pile') T.eq(removed, ['pile'], 'an empty pile is gone');
+    else { T.eq(_containerOf(mapTokens.chest).items, [], 'an empty chest stays'); T.ok(mapTokens.chest); }
+    containerClose();
+  }
+  T.eq(T.row(me).equipment, [{ name: 'Torch', qty: 6, unitWt: 1 }]);
+  T.eq(T.row(me).stats.Pence, 50 + 175 + 175);
+});
+test('Containers', 'a player who may not update an item token has the container replaced by an identical new one', async T => {
+  T.map(); T.fakeWrites();
+  const inserted = []; const removed = [];
+  const q = { update: () => q, eq: () => q, select: async () => ({ data: [], error: null }), insert: row => { inserted.push(row); return { select: () => ({ single: async () => ({ data: Object.assign({ id: 'new1' }, row), error: null }) }) }; } };
+  T.stubObj(sb, 'from', () => q);
+  T.stub('isGM', () => false); T.stub('upsertTokenElement', () => {});
+  T.stub('removeToken', async id => { removed.push(id); });
+  const pile = T.token('pile', 12, 10, 'item', 'c1', ['container:' + JSON.stringify({ type: 'pile', coins: 5, items: [] })]);
+  const id = await _saveContainer('pile', { type: 'pile', coins: 0, items: [] });
+  T.eq(id, 'new1'); T.eq(removed, ['pile']);
+  T.eq(_containerOf(mapTokens.new1).coins, 0);
+  T.eq(inserted[0].entity_type, 'item');
+});

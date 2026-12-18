@@ -9572,7 +9572,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218c';
+const VERSION = 'v0.1.20261218d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -13152,6 +13152,7 @@ async function dropHeldItem(ref, side, nearTokenId, scatterMaxFt) {
 async function pickUpItem(itemTokenId, grabberRef) {
   const item = mapTokens[itemTokenId];
   if (!item || item.entity_type !== 'item') return;
+  if (_containerOf(item)) { openContainer(itemTokenId, grabberRef); return; } // chests and piles are opened, not carried off
   if (_isFixedLight(item.label)) { showToast(`A ${item.label} can't be picked up.`, 'warn'); return; }
   if (_itemIsBurning(item)) { showToast(`The ${item.label} is on fire.`, 'warn'); return; }
   const marker = (Array.isArray(item.conditions) ? item.conditions : []).find(c => c.startsWith('item:'));
@@ -13504,6 +13505,7 @@ function _adjacentControllableChars(item, rangeFt) {
 function renderItemPanel(item) {
   const el = document.getElementById('play-char-content');
   if (!el) return;
+  if (_containerOf(item)) { renderContainerPanel(item); return; }
   const range = mapScalePPF > 0 ? 5 : 8; // 5 ft, or 8% on an uncalibrated map
   const cands = _adjacentControllableChars(item, range);
   const btnStyle = 'display:block;width:100%;margin-top:6px;padding:7px 10px;border-radius:4px;border:1px solid var(--gold);background:rgba(201,168,76,0.12);color:var(--gold2);cursor:pointer;font-family:var(--ui-font);font-size:0.8rem;';
@@ -20832,7 +20834,8 @@ function tokenHtml(t) {
   const size   = getTokenSize(t);
   const typeClass = t.entity_type === 'creature' ? 'type-creature'
                   : t.entity_type === 'item'     ? 'type-item' : '';
-  const fallbackIcon = t.entity_type === 'creature' ? '👾' : t.entity_type === 'item' ? '📦' : '🧙';
+  const contDef = t.entity_type === 'item' ? CONTAINER_TYPES[(_containerOf(t) || {}).type] : null;
+  const fallbackIcon = t.entity_type === 'creature' ? '👾' : t.entity_type === 'item' ? (contDef ? contDef.icon : '📦') : '🧙';
   const speciesAvatar = (() => {
     if (t.entity_type === 'character' && t.entity_id && playCharCache[t.entity_id]) {
       const race = playCharCache[t.entity_id].species || playCharCache[t.entity_id].race || '';
@@ -20847,8 +20850,8 @@ function tokenHtml(t) {
   const liveAvatar = (t.entity_type === 'character' && t.entity_id && playCharCache[t.entity_id])
     ? resolveAvatarUrl(playCharCache[t.entity_id].avatar_url) : null;
   // Ground items share one piece of art (unless a token carries its own avatar).
-  const itemIcon = (t.entity_type === 'item' && !t.avatar_url) ? _itemIconUrl(t.label) : '';
-  const itemArt = (t.entity_type === 'item' && !t.avatar_url) ? (itemIcon || (_lightEntryFor(t.label) ? LIGHT_TOKEN_ICON : ITEM_TOKEN_ICON)) : '';
+  const itemIcon = (t.entity_type === 'item' && !t.avatar_url && !contDef) ? _itemIconUrl(t.label) : '';
+  const itemArt = (t.entity_type === 'item' && !t.avatar_url && !contDef) ? (itemIcon || (_lightEntryFor(t.label) ? LIGHT_TOKEN_ICON : ITEM_TOKEN_ICON)) : '';
   const displayUrl = liveAvatar || t.avatar_url || speciesAvatar || itemArt;
   const inner = displayUrl
     ? `<img src="${displayUrl}" alt=""
@@ -28439,11 +28442,15 @@ function _itemToolCatalog() {
   return [{ group: 'Weapons', names: weapons }, { group: 'Equipment', names: equip }, { group: 'Consumables', names: cons }]
     .filter(g => g.names.length);
 }
+// The item picker also places containers: its values are '@container:<type>'.
+function _itemToolPickerHtml() {
+  return `<optgroup label="Containers">${Object.entries(CONTAINER_TYPES).map(([k, d]) => `<option value="@container:${k}">${d.icon} ${d.label}</option>`).join('')}</optgroup>`
+    + _itemToolCatalog().map(g => `<optgroup label="${g.group}">${g.names.map(n => `<option value="${_paEsc(n)}">${_paEsc(n)}</option>`).join('')}</optgroup>`).join('');
+}
 function _itemToolFillSelect() {
   const sel = document.getElementById('item-type-sel');
   if (!sel || sel.options.length) return;
-  sel.innerHTML = _itemToolCatalog().map(g =>
-    `<optgroup label="${g.group}">${g.names.map(n => `<option value="${_paEsc(n)}">${_paEsc(n)}</option>`).join('')}</optgroup>`).join('');
+  sel.innerHTML = _itemToolPickerHtml();
 }
 function toggleItemMode() { itemMode ? exitItemMode() : enterItemMode(); }
 function enterItemMode() {
@@ -28479,6 +28486,7 @@ function itemMouseDown(e) {
   return true;
 }
 async function _placeItemAt(name, x_pct, y_pct) {
+  if (name.startsWith('@container:')) { await _placeContainerAt(name.slice(11), x_pct, y_pct); return; }
   const payload = { kind: _lookupItemKind(name), record: _catalogItemRecord(name) };
   const { data, error } = await sb.from('map_tokens').insert({
     map_id: activeMapId, campaign_id: currentCampaignId,
@@ -28489,6 +28497,279 @@ async function _placeItemAt(name, x_pct, y_pct) {
   if (data) { mapTokens[data.id] = data; upsertTokenElement(data); if (isGM()) refreshTokenPanel(); }
 }
 // ═══ END ITEMS TOOL ══════════════════════════════════════════════════════════
+
+// ═══ CONTAINERS (chests and item piles) ═══════════════════════════════════════════════════════════════════════════
+// A container is an ordinary item token (entity_type 'item') carrying one marker, container:{type, locked, coins, items}.
+// `items` holds the same {kind, record} payloads a ground item does, so anything the Items tool can drop can be stocked.
+//   pile   anything left lying around: any character within reach opens it and takes what they like. It disappears
+//          once emptied.
+//   chest  the same, but it can be locked. The lock is the GM's call: players see "Locked" until the GM unlocks it
+//          after the table has played the moment out. An emptied chest stays.
+// Looting follows the body rules: within LOOT_REACH_FT, a free hand, and in combat one item (or the coins) is the
+// whole round, on your own turn.
+const CONTAINER_TYPES = { chest: { label: 'Chest', icon: '🧰', lockable: true }, pile: { label: 'Item Pile', icon: '💰', lockable: false } };
+function _containerOf(token) {
+  if (!token || token.entity_type !== 'item') return null;
+  const m = (Array.isArray(token.conditions) ? token.conditions : []).find(c => typeof c === 'string' && c.startsWith('container:'));
+  if (!m) return null;
+  try {
+    const d = JSON.parse(m.slice(10)) || {};
+    const type = CONTAINER_TYPES[d.type] ? d.type : 'pile';
+    return {
+      type, locked: !!CONTAINER_TYPES[type].lockable && !!d.locked,
+      coins: Math.max(0, Math.round(Number(d.coins) || 0)),
+      items: (Array.isArray(d.items) ? d.items : []).filter(x => x && x.record && typeof x.record.name === 'string' && x.record.name),
+    };
+  } catch (e) { return null; }
+}
+function _containerMarker(c) {
+  return 'container:' + JSON.stringify({ type: c.type, locked: !!c.locked, coins: c.coins || 0, items: c.items });
+}
+// Write a container's new contents. Returns the token id now holding it (a player who is not allowed to update an item
+// token has it replaced by an identical new one instead), or null on failure.
+async function _saveContainer(tokenId, c) {
+  const t = mapTokens[tokenId];
+  if (!t) return null;
+  const conditions = (Array.isArray(t.conditions) ? t.conditions : []).filter(x => !(typeof x === 'string' && x.startsWith('container:')));
+  conditions.push(_containerMarker(c));
+  const { data, error } = await sb.from('map_tokens').update({ conditions }).eq('id', tokenId).select();
+  if (error) { _writeErrorToast(error, 'map_tokens (container)'); return null; }
+  if (data && data.length) { t.conditions = conditions; _refreshTokenBadges(tokenId); return tokenId; }
+  if (isGM()) { showToast('Could not save the container.', 'error'); return null; }
+  const { id, created_at, updated_at, ...row } = t;
+  const ins = await sb.from('map_tokens').insert({ ...row, conditions }).select().single();
+  if (ins.error || !ins.data) { _writeErrorToast(ins.error || { message: 'no row' }, 'map_tokens (container)'); return null; }
+  mapTokens[ins.data.id] = ins.data; upsertTokenElement(ins.data);
+  await removeToken(tokenId);
+  return ins.data.id;
+}
+async function _placeContainerAt(type, x_pct, y_pct) {
+  const def = CONTAINER_TYPES[type];
+  if (!def) return;
+  const c = { type, locked: !!def.lockable, coins: 0, items: [] };
+  const { data, error } = await sb.from('map_tokens').insert({
+    map_id: activeMapId, campaign_id: currentCampaignId,
+    entity_type: 'item', entity_id: (crypto.randomUUID ? crypto.randomUUID() : 'item-' + Date.now()),
+    label: def.label, x_pct, y_pct, conditions: [_containerMarker(c)], visible: true,
+  }).select().single();
+  if (error) { _writeErrorToast(error, 'map_tokens (container)'); return; }
+  if (data) { mapTokens[data.id] = data; upsertTokenElement(data); if (isGM()) refreshTokenPanel(); showToast(`${def.label} placed - click it to stock it.`, 'good'); }
+}
+// Put `n` of an entry into a holder's pack (a hand, for a creature that keeps no inventory). True when it landed.
+async function _addEntryToEntity(ref, entry, n) {
+  const row = _entityCacheRow(ref), ent = getEntity(ref);
+  if (!row || !ent) return false;
+  const name = entry.record.name;
+  const tracks = ref.startsWith('char::') || Array.isArray(row.weapons) || Array.isArray(row.equipment);
+  const patch = {};
+  if (tracks) {
+    if (entry.kind === 'equipment') {
+      const equipment = [...(row.equipment || [])];
+      const idx = equipment.findIndex(e => e.name === name);
+      if (idx >= 0) equipment[idx] = { ...equipment[idx], qty: (parseFloat(equipment[idx].qty) || 1) + n };
+      else equipment.push({ ...entry.record, qty: n });
+      patch.equipment = equipment;
+    } else {
+      patch.weapons = [...(row.weapons || []), ...Array.from({ length: n }, () => ({ ...entry.record }))];
+    }
+  } else {
+    const h = Object.assign({}, row.held_items || {});
+    if (h.right && h.left) return false;
+    if (!h.right) h.right = name; else h.left = name;
+    patch.held_items = h;
+  }
+  if (!(await updateEntity(ref, patch))) return false;
+  _syncOwnBuilder(ref);
+  return true;
+}
+
+// ── Opening and looting ──
+let _cLoot = null; // { tokenId, looterRef, taken, busy }
+function _containerRefusal(token, looterRef) {
+  const c = _containerOf(token);
+  if (!c) return 'That is not a container.';
+  const label = CONTAINER_TYPES[c.type].label;
+  if (c.locked && !isGM()) return `The ${label.toLowerCase()} is locked. Talk to the GM.`;
+  const me = _pathFindToken(looterRef);
+  const d = me ? _pctDistFt(me.x_pct, me.y_pct, token.x_pct, token.y_pct) : null;
+  if (d != null && d > LOOT_REACH_FT) return `Too far away (${Math.round(d)} ft) - stand next to the ${label.toLowerCase()}.`;
+  const looter = getEntity(looterRef);
+  if (!looter) return 'Nobody is there to open it.';
+  if (looter.held?.right && looter.held?.left) return 'Looting needs a free hand.';
+  if (_atIsCombatActive() && !isGM() && _atSharedActive()?.id !== looterRef) return 'In combat you can only loot on your own turn.';
+  return '';
+}
+function openContainer(tokenId, looterRef) {
+  const token = mapTokens[tokenId];
+  const why = _containerRefusal(token, looterRef);
+  if (why) { showToast(why, 'warn'); return false; }
+  _cLoot = { tokenId, looterRef, taken: 0, busy: false };
+  _containerRender();
+  return true;
+}
+function _containerRows(c) {
+  const fmt = v => Math.round((v || 0) * 10) / 10;
+  return c.items.map((it, i) => {
+    const qty = parseFloat(it.record.qty) || 1;
+    const wt = it.record.wt != null ? it.record.wt : (it.record.unitWt || 0);
+    return `<tr><td>${_paEsc(it.record.name)}${qty > 1 ? ' ×' + qty : ''}</td>
+      <td style="text-align:right;">${fmt(wt)} lbs</td>
+      <td style="text-align:right;white-space:nowrap;"><button class="btn" style="padding:4px 12px;font-size:0.78rem;" onclick="containerTake(${i}, false)">Take${qty > 1 ? ' 1' : ''}</button>
+        ${qty > 1 && !_atIsCombatActive() ? `<button class="btn" style="padding:4px 12px;font-size:0.78rem;" onclick="containerTake(${i}, true)">All</button>` : ''}</td></tr>`;
+  }).join('');
+}
+function _containerRender() {
+  const st = _cLoot;
+  if (!st) return;
+  const token = mapTokens[st.tokenId], c = _containerOf(token);
+  if (!c) { containerClose(); return; }
+  let ov = document.getElementById('container-modal');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'container-modal';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:2300;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;';
+    document.body.appendChild(ov);
+  }
+  const def = CONTAINER_TYPES[c.type], looter = getEntity(st.looterRef), combat = _atIsCombatActive();
+  const rows = _containerRows(c);
+  const coins = c.coins ? `<tr><td>💰 ${_paEsc(formatMoney(c.coins))}</td><td></td><td style="text-align:right;"><button class="btn" style="padding:4px 12px;font-size:0.78rem;" onclick="containerTakeCoins()">Take</button></td></tr>` : '';
+  ov.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:18px 20px;min-width:340px;max-width:92vw;max-height:84vh;overflow:auto;font-family:var(--ui-font);color:var(--text);box-shadow:0 8px 30px rgba(0,0,0,0.6);">
+      <h3 style="margin:0 0 2px;">${def.icon} ${_paEsc(def.label)}</h3>
+      <div style="font-size:0.75rem;color:var(--text-dim);margin-bottom:10px;">${combat ? 'In combat: taking one item (or the coins) is your whole round.' : 'Out of combat: take whatever you want.'}
+        ${_paEsc(looter?.name || 'You')} is carrying ${Math.round(((looter?.carriedWeight || 0) - (looter?.attrs?._weight || 0)) * 10) / 10} lbs of gear.</div>
+      ${rows || coins ? `<table class="loadout-table" style="width:100%;"><tbody>${coins}${rows}</tbody></table>` : '<div style="color:var(--text-dim);font-style:italic;margin:8px 0;">Nothing here.</div>'}
+      <div style="display:flex;justify-content:flex-end;margin-top:14px;"><button class="at-btn" onclick="containerClose()">${st.taken ? 'Done' : 'Close'}</button></div>
+    </div>`;
+}
+function containerClose() {
+  _cLoot = null;
+  document.getElementById('container-modal')?.remove();
+}
+// After a take: a pile that has been emptied is gone; in combat the take was the round.
+async function _containerAfterTake(st, c, tokenId) {
+  st.taken++;
+  if (c.type === 'pile' && !c.items.length && !c.coins) { await removeToken(tokenId); showToast('The pile is empty.', 'info'); containerClose(); }
+  if (_atIsCombatActive() && atCombatants.some(x => x.id === st.looterRef)) {
+    containerClose();
+    try { await atSetSlot(st.looterRef, 'full', 'Loot', 3, true); atAcceptAction(st.looterRef); } catch (e) { console.warn('loot round', e); }
+  } else if (_cLoot === st) { st.tokenId = tokenId; _containerRender(); }
+  refreshUI();
+}
+async function containerTake(i, all) {
+  const st = _cLoot;
+  if (!st || st.busy) return;
+  const token = mapTokens[st.tokenId], c = _containerOf(token);
+  const it = c && c.items[i];
+  if (!it) { showToast('It is no longer there.', 'warn'); _containerRender(); return; }
+  const why = _containerRefusal(token, st.looterRef);
+  if (why) { showToast(why, 'warn'); return; }
+  st.busy = true;
+  try {
+    const looter = getEntity(st.looterRef);
+    const have = parseFloat(it.record.qty) || 1;
+    const n = all ? have : 1;
+    if (!(await _addEntryToEntity(st.looterRef, it, n))) { showToast(`${looter?.name || 'They'} cannot carry ${it.record.name}.`, 'warn'); return; }
+    if (have > n) c.items[i] = { ...it, record: { ...it.record, qty: have - n } }; else c.items.splice(i, 1);
+    const id = await _saveContainer(st.tokenId, c);
+    if (!id) return;
+    logCombat(`${looter.name} takes ${n > 1 ? n + ' × ' : ''}${it.record.name} from the ${CONTAINER_TYPES[c.type].label.toLowerCase()}.`, 'roll');
+    showToast(`${looter.name} took ${it.record.name}.`, 'good');
+    await _containerAfterTake(st, c, id);
+  } finally { st.busy = false; }
+}
+async function containerTakeCoins() {
+  const st = _cLoot;
+  if (!st || st.busy) return;
+  const token = mapTokens[st.tokenId], c = _containerOf(token);
+  if (!c || !c.coins) { _containerRender(); return; }
+  const why = _containerRefusal(token, st.looterRef);
+  if (why) { showToast(why, 'warn'); return; }
+  const looter = getEntity(st.looterRef);
+  if (!st.looterRef.startsWith('char::')) { showToast('Only a character can carry coins.', 'warn'); return; }
+  st.busy = true;
+  try {
+    const amt = c.coins, row = _entityCacheRow(st.looterRef);
+    if (!row) return;
+    const own = st.looterRef === 'char::' + currentCharacterId;
+    const total = (own ? characterPence : (Number(row.stats?.Pence) || 0)) + amt;
+    if (!(await updateEntity(st.looterRef, { stats: Object.assign({}, row.stats || {}, { Pence: total }) }))) return;
+    if (own) { characterPence = total; updatePurseDisplay(); }
+    c.coins = 0;
+    const id = await _saveContainer(st.tokenId, c);
+    if (!id) return;
+    logCombat(`${looter.name} takes ${formatMoney(amt)} from the ${CONTAINER_TYPES[c.type].label.toLowerCase()}.`, 'roll');
+    showToast(`${looter.name} took ${formatMoney(amt)}.`, 'good');
+    await _containerAfterTake(st, c, id);
+  } finally { st.busy = false; }
+}
+
+// ── GM stocking and the side panel ──
+async function _containerEdit(tokenId, fn) {
+  const c = _containerOf(mapTokens[tokenId]);
+  if (!c || !isGM()) return;
+  fn(c);
+  if (await _saveContainer(tokenId, c)) refreshUI();
+}
+function containerToggleLock(tokenId) { _containerEdit(tokenId, c => { c.locked = !c.locked; }); }
+function containerSetCoins(tokenId) {
+  const cr = Math.max(0, parseInt(document.getElementById('cont-crowns')?.value, 10) || 0), p = Math.max(0, parseInt(document.getElementById('cont-pence')?.value, 10) || 0);
+  _containerEdit(tokenId, c => { c.coins = cr * PENCE_PER_CROWN + p; });
+}
+function containerAddItem(tokenId) {
+  const name = document.getElementById('cont-add')?.value;
+  const qty = Math.max(1, parseInt(document.getElementById('cont-qty')?.value, 10) || 1);
+  if (!name) { showToast('Pick an item first.', 'warn'); return; }
+  _containerEdit(tokenId, c => {
+    const kind = _lookupItemKind(name), rec = _catalogItemRecord(name);
+    const same = kind === 'equipment' ? c.items.find(x => x.kind === 'equipment' && x.record.name === name) : null;
+    if (same) same.record.qty = (parseFloat(same.record.qty) || 1) + qty;
+    else if (kind === 'equipment') c.items.push({ kind, record: { ...rec, qty } });
+    else for (let k = 0; k < qty; k++) c.items.push({ kind, record: { ...rec } });
+  });
+}
+function containerRemoveItem(tokenId, i) { _containerEdit(tokenId, c => { c.items.splice(i, 1); }); }
+function renderContainerPanel(token) {
+  const el = document.getElementById('play-char-content');
+  if (!el) return;
+  const c = _containerOf(token);
+  const def = CONTAINER_TYPES[c.type];
+  const btn = 'display:block;width:100%;margin-top:6px;padding:7px 10px;border-radius:4px;border:1px solid var(--gold);background:rgba(201,168,76,0.12);color:var(--gold2);cursor:pointer;font-family:var(--ui-font);font-size:0.8rem;text-align:left;';
+  const cands = _adjacentControllableChars(token, mapScalePPF > 0 ? LOOT_REACH_FT : 8);
+  const nameOf = t => t.entity_type === 'character' ? (playCharCache[t.entity_id]?.name || t.label || 'Character') : (sessionCreatureCache[t.entity_id]?.name || t.label || 'Creature');
+  const refOf = t => t.entity_type === 'character' ? 'char::' + t.entity_id : 'creature::' + t.id;
+  const open = c.locked && !isGM()
+    ? `<div style="font-size:0.8rem;color:#d08a5a;margin:8px 0;">🔒 Locked. Talk to the GM about getting it open.</div>`
+    : cands.length ? cands.map(t => `<button style="${btn}" onclick="openContainer('${token.id}','${refOf(t)}')">✋ Open — ${_paEsc(nameOf(t))}</button>`).join('')
+      : `<div style="font-size:0.75rem;color:var(--text-dim);font-style:italic;margin-top:8px;">No controllable character is close enough to open this.</div>`;
+  let gm = '';
+  if (isGM()) {
+    const cat = _itemToolCatalog().map(g => `<optgroup label="${g.group}">${g.names.map(n => `<option value="${_paEsc(n)}">${_paEsc(n)}</option>`).join('')}</optgroup>`).join('');
+    const rows = c.items.map((it, i) => `<div class="ps-row"><span class="ps-label">${_paEsc(it.record.name)}${(parseFloat(it.record.qty) || 1) > 1 ? ' ×' + (parseFloat(it.record.qty) || 1) : ''}</span>
+      <span class="ps-val"><button class="btn danger" style="padding:1px 7px;" title="Remove from the ${_paEsc(def.label.toLowerCase())}" onclick="containerRemoveItem('${token.id}',${i})">✕</button></span></div>`).join('');
+    const cr = Math.floor(c.coins / PENCE_PER_CROWN), pe = c.coins % PENCE_PER_CROWN;
+    const inp = 'width:64px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:3px 5px;';
+    gm = `<div style="border-top:1px solid var(--border);margin-top:12px;padding-top:10px;">
+      <div style="font-size:0.7rem;color:var(--gold2);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">GM — stock it</div>
+      ${def.lockable ? `<button style="${btn}" onclick="containerToggleLock('${token.id}')">${c.locked ? '🔓 Unlock it' : '🔒 Lock it'}</button>` : ''}
+      <div style="display:flex;gap:6px;align-items:center;margin:8px 0;font-size:0.78rem;">Coins
+        <input id="cont-crowns" type="number" min="0" value="${cr}" style="${inp}" title="Crowns"> cr
+        <input id="cont-pence" type="number" min="0" value="${pe}" style="${inp}" title="Pence"> p
+        <button class="btn" style="padding:3px 10px;" onclick="containerSetCoins('${token.id}')">Set</button></div>
+      ${rows || '<div style="color:var(--text-dim);font-size:0.78rem;font-style:italic;">Empty.</div>'}
+      <div style="display:flex;gap:6px;margin-top:8px;"><select id="cont-add" style="flex:1;min-width:0;">${cat}</select>
+        <input id="cont-qty" type="number" min="1" value="1" style="${inp}" title="How many">
+        <button class="btn" style="padding:3px 10px;" onclick="containerAddItem('${token.id}')">Add</button></div></div>`;
+  }
+  el.innerHTML = `
+    <button onclick="backToMyCharacter()" style="font-size:0.7rem;color:var(--text-dim);background:none;border:1px solid var(--border);border-radius:3px;padding:2px 8px;cursor:pointer;margin-bottom:10px;">← Back</button>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+      <div style="font-size:1.6rem;">${def.icon}</div>
+      <div style="font-size:1rem;color:var(--gold2);font-weight:bold;">${_paEsc(def.label)}${c.locked ? ' 🔒' : ''}</div>
+    </div>
+    <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:4px;">${c.type === 'pile' ? 'Anyone close enough can take what they like.' : (c.locked ? 'Locked.' : 'Unlocked.')}</div>
+    ${open}${gm}`;
+}
+// ═══ END CONTAINERS ═════════════════════════════════════════════════════════
 
 // ── Map Setup toolbar: add the Pins tool ──────────────────────────────────
 const _origEnterPlayModePins = enterPlayMode;
