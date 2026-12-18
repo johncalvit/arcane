@@ -2264,6 +2264,9 @@
       <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:10px;font-style:italic;">Wear a ring on each hand, a necklace and a belt from what you're carrying (see Possessions). Boots, gloves and clothing go in the body slots above.</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:14px;" id="worn-fields"></div>
       <div id="worn-enchant-summary" style="margin-top:16px;"></div>
+      <h3 style="margin-top:22px;">Innate Abilities</h3>
+      <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:10px;font-style:italic;">Magic built into the creature itself: an enchantment from Game Config > Enchantments with no item to carry, lose or loot. It casts at the enchantment's fixed success and cost, whatever the creature's Logic or Knowledge. The GM assigns these. On a Monster Template they pass to every spawn.</p>
+      <div id="innate-fields"></div>
     </div>
 
     <!-- SPELL BOOK -->
@@ -7462,6 +7465,7 @@ const WEAR_SLOTS = [
   { key:'necklace', label:'Necklace',          type:'necklace' },
   { key:'belt',     label:'Belt',              type:'belt' },
 ];
+var characterInnate = []; // builder: enchantment names this character has built in (saved as stats.Innate; GM-assigned)
 var characterWorn = {}; // builder: { ringR, ringL, necklace, belt } -> carried equipment name (saved as stats.Worn)
 
 function _enchantByName(n) { return n ? (ENCHANTMENTS.find(e => e.name === n) || null) : null; }
@@ -7616,6 +7620,9 @@ function _entityEnchantItems(row, isChar) {
   for (const n of new Set([held.right, held.left].filter(Boolean))) {
     if (!_equipRow(n)?.wearSlot) add(n, _itemEnchantName(n), 'held');
   }
+  // Innate abilities: built into the creature or character, so there is no item to carry, lose or loot.
+  const innate = Array.isArray(row.stats?.Innate) ? row.stats.Innate : [];
+  for (const n of new Set(innate)) add(n, n, 'innate');
   return out;
 }
 
@@ -7654,7 +7661,7 @@ function calcAttributesWithEnchants(attrs) {
   if (_armorModsAny(mods)) attrs = _applyArmorMods(Object.assign({}, attrs), mods); // worn armor: vision, hearing, dexterity, coordination
   if (!ENCHANTMENTS.length) return attrs;
   const equipment = [...document.querySelectorAll('#equip-list tr')].map(tr => ({ name: tr.cells[0].textContent, qty: parseInt(tr.cells[1].textContent) || 1 }));
-  const row = { equipment, held_items: getHeldItems(), stats: { ArmorOwned: _ownedArmorPieces(), ArmorEquipped: getEquippedArmorIds(), Worn: { ...characterWorn } } };
+  const row = { equipment, held_items: getHeldItems(), stats: { ArmorOwned: _ownedArmorPieces(), ArmorEquipped: getEquippedArmorIds(), Worn: { ...characterWorn }, Innate: [...characterInnate] } };
   const out = Object.assign({}, attrs), seen = new Set();
   for (const x of _entityEnchantItems(row, true)) {
     if (x.ench.kind === 'active' || seen.has(x.ench.name)) continue;
@@ -7783,8 +7790,34 @@ function buildHandFields() {
       <div style="color:var(--text-dim);font-size:0.72rem;margin-top:3px;">${note}</div></div>`;
   }).join('');
 }
+// Innate abilities (stats.Innate): a list of enchantment names. Only the GM edits it - enchantments are GM-defined.
+function addInnate() {
+  const sel = document.getElementById('innate-add');
+  if (!isGM() || !sel || !sel.value || characterInnate.includes(sel.value)) return;
+  characterInnate.push(sel.value); buildWornFields(); recalc();
+}
+function removeInnate(name) {
+  if (!isGM()) return;
+  characterInnate = characterInnate.filter(n => n !== name); buildWornFields(); recalc();
+}
+function buildInnateFields() {
+  const box = document.getElementById('innate-fields');
+  if (!box) return;
+  const gm = isGM();
+  const rows = characterInnate.map(n => {
+    const e = _enchantByName(n);
+    const info = e ? _enchantSummary(e) : 'no longer in Game Config > Enchantments';
+    return `<div class="ps-row"><span class="ps-label">✨ ${_paEsc(n)}</span><span class="ps-val" title="${_paEsc(e?.description || '')}">${_paEsc(info)}${gm ? ` <button class="btn danger" style="padding:1px 7px;margin-left:6px;" title="Remove this ability" onclick="removeInnate(this.dataset.n)" data-n="${_paEsc(n)}">✕</button>` : ''}</span></div>`;
+  }).join('');
+  const choices = ENCHANTMENTS.filter(e => !characterInnate.includes(e.name));
+  const add = gm ? `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;max-width:520px;">
+      <select id="innate-add" style="flex:1;"><option value="">— Add an ability —</option>${choices.map(e => `<option value="${_paEsc(e.name)}">${_paEsc(e.name)} (${e.kind === 'active' ? 'activated' : 'passive'})</option>`).join('')}</select>
+      <button class="btn" onclick="addInnate()">Add</button></div>` : '';
+  box.innerHTML = (rows || `<div style="color:var(--text-dim);font-size:0.8rem;font-style:italic;">None.</div>`) + add;
+}
 function buildWornFields() {
   buildHandFields();
+  buildInnateFields();
   const box = document.getElementById('worn-fields');
   if (!box) return;
   const carried = _carriedEquipNames();
@@ -7810,6 +7843,7 @@ function buildWornFields() {
     const e = _enchantByName(_armorPieceEnchantName(inst)); if (e) rows.push([inst.name, e, 'worn']);
   }
   for (const sl of WEAR_SLOTS) { const n = characterWorn[sl.key]; const e = carried.includes(n) ? _enchantByName(_equipRow(n)?.enchant) : null; if (e) rows.push([n, e, 'worn']); }
+  for (const n of new Set(characterInnate)) { const e = _enchantByName(n); if (e) rows.push([n, e, 'innate']); }
   const held = typeof getHeldItems === 'function' ? (getHeldItems() || {}) : {};
   for (const n of new Set([held.right, held.left].filter(Boolean))) { const e = _equipRow(n)?.wearSlot ? null : _enchantByName(_itemEnchantName(n)); if (e) rows.push([n, e, 'held']); }
   sum.innerHTML = rows.length ? `<h3 style="margin-bottom:6px;">Active Enchantments</h3>` + rows.map(([n, e, w]) =>
@@ -8966,6 +9000,7 @@ function gatherCharacterData() {
     armorOwned: _ownedArmorPieces(),
     armorEquipped: getEquippedArmorIds(),
     worn: { ...characterWorn },
+    innate: [...characterInnate],
     heldItems: getHeldItems(),
     avatarUrl,
     figureUrl,
@@ -9083,7 +9118,7 @@ async function saveCharacter() {
     stats:       { ...data.stats, Level: data.level, XP: data.xp, Pence: data.pence, KnownSpells: data.knownSpells, QuickSpells: data.quickSpells,
                    CharClass: data.charClass, LevelPicks: data.levelPicks, Techniques: data.techniques,
                    Storage: data.storage, Given: data.given,
-                   ArmorOwned: data.armorOwned, ArmorEquipped: data.armorEquipped, Worn: data.worn, Language: data.language,
+                   ArmorOwned: data.armorOwned, ArmorEquipped: data.armorEquipped, Worn: data.worn, Innate: data.innate, Language: data.language,
                    PlayerName: (currentUser?.user_metadata?.display_name || '').trim() || data.stats?.PlayerName || '' },
     notes:       data.notes || '',
     features:    data.features,
@@ -9400,7 +9435,7 @@ function _doNewCharacter() {
   _charOwnerId = null; _xpGmEdited = false;
   characterPence = 0; // real starting amount is derived at this character's first save — see saveCharacter
   updatePurseDisplay();
-  characterKnownSpells = []; characterQuickSpells = []; characterWorn = {};
+  characterKnownSpells = []; characterQuickSpells = []; characterWorn = {}; characterInnate = [];
   characterClass = 'Warrior'; characterTechniques = [];
   characterStorage = []; characterGiven = [];
   const newLangSel = document.getElementById('sel-language');
@@ -9537,7 +9572,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218b';
+const VERSION = 'v0.1.20261218c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10878,6 +10913,7 @@ function applyCharacterData(data) {
   // names in the plain `armor` column, which exists only for the DR lookups
   // that never needed to know about pieces at all).
   characterWorn = (data.stats?.Worn && typeof data.stats.Worn === 'object') ? { ...data.stats.Worn } : {};
+  characterInnate = Array.isArray(data.stats?.Innate) ? data.stats.Innate.filter(n => typeof n === 'string') : [];
   const armorStats = _genericToSlotStats(data.stats, data.bodyType || 'Humanoid') || {};
   const ownedArmor = Array.isArray(armorStats.ArmorOwned) ? armorStats.ArmorOwned : [];
   // Always replace the list: a character with no armor must not keep the one loaded before it (and then save it).

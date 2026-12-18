@@ -1056,7 +1056,7 @@ function _enchantSectionHtml(ent, dact, dim) {
     const cost = _enchantCostFor(ent, x.ench);
     const costTxt = cost ? [cost.quint ? cost.quint + 'q' : '', cost.stamina ? cost.stamina + ' stam' : ''].filter(Boolean).join(' + ') || 'free' : 'no power';
     return _dlgChip({
-      label: `💍 ${x.item}`, sub: `${_enchantPct(x.ench)}% · ${costTxt}`, disabled: !cost,
+      label: `${x.where === 'innate' ? '✨' : '💍'} ${x.item}`, sub: `${_enchantPct(x.ench)}% · ${costTxt}`, disabled: !cost,
       title: (cost ? `Activate: casts ${x.ench.spell} at a fixed ${_enchantPct(x.ench)}% (a failure can miscast). Costs ${costTxt}.`
         : `Not enough ${x.ench.quintOnly ? 'Quintessence' : 'Quintessence or Stamina'} to power it.`) + (x.ench.description ? ' — ' + x.ench.description : ''),
       data: { dact, item: x.item },

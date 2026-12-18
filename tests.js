@@ -385,6 +385,14 @@ test('Enchantments', 'passive effects reach the entity, and copies of one enchan
   T.eq(plain.noiseMult, 1); T.eq(one.noiseMult, 0.5);
   T.near(_infiltratorNoiseScore(one), _noiseScore(one.attrs, one.armorNoise) * 0.5, 0.001);
 });
+test('Enchantments', 'innate abilities need no item: they activate, apply passives, and ignore unknown names', async T => {
+  const row = { stats: { Innate: ['Fire Rose', 'Night Eyes', 'No Such Thing'] }, equipment: [], held_items: {} };
+  T.eq(_entityEnchantItems(row, false).map(x => [x.item, x.ench.name, x.where]), [['Fire Rose', 'Fire Rose', 'innate'], ['Night Eyes', 'Night Eyes', 'innate']]);
+  const plain = getEntity(T.char('plain2'));
+  const inn = getEntity(T.char('inn', { stats: Object.assign({}, statValues, { Innate: ['Fire Rose', 'Night Eyes'] }) }));
+  T.near(inn.attrs.NightVision - plain.attrs.NightVision, 10);
+  T.eq(_entityActivations(inn).map(x => x.item), ['Fire Rose']);
+});
 test('Enchantments', 'activation cost: Quintessence first, else 4 Stamina a point, unless it insists on Quintessence', async T => {
   const fr = { kind: 'active', spell: 'Fire Rose', successPct: 80, cost: 1 };
   const ent = (q, usedStam) => ({ attrs: { Quintessence: q }, baseAttrs: { Stamina: 10 }, damage: { stamina: usedStam || 0 } });
