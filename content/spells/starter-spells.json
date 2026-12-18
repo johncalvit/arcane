@@ -35,6 +35,7 @@
       "buffMinutes": "",
       "durationN": 1,
       "durationUnit": "minute",
+      "castFx": "hand",
       "description": "A spectral, floating hand appears within 30 feet and lasts a minute. On the caster's later actions it can lift, carry, open or pour something weighing up to 10 pounds, moving up to 30 feet. It cannot attack, use magic items or carry more than 10 pounds, and it vanishes if it goes more than 30 feet from the caster. The GM adjudicates what it does."
     },
     {
@@ -72,6 +73,7 @@
       "buffMinutes": "",
       "durationN": 1,
       "durationUnit": "minute",
+      "castFx": "illusion",
       "description": "For a minute the caster creates either a sound (a voice, a roar, footsteps, from a whisper to a scream) or a still image of an object no larger than a 5-foot cube, within 30 feet. The image makes no sound, light or smell, and anything passing through it shows it is false. A creature that studies it can see through it on a Logic + Intuition roll. The GM places and adjudicates the illusion."
     },
     {

@@ -463,6 +463,39 @@
   .map-ping i:nth-child(2) { animation-delay:.25s; }
   .map-ping b { position:absolute; left:0; top:0; transform:translate(-50%,-50%); border-radius:50%; background:#ffd54a; }
   .map-ping span { position:absolute; left:0; top:0; transform:translate(-50%,calc(-100% - 8px)); white-space:nowrap; background:rgba(0,0,0,.75); color:#ffd54a; font-size:12px; padding:1px 6px; border-radius:4px; }
+  /* Spell effects (see SPELL EFFECTS). Coordinates are map-image px; sizes are set inline from the map zoom. */
+  .sfx-draw { animation: sfx-draw 0.28s ease-out forwards, sfx-fade 0.9s ease-in forwards; }
+  @keyframes sfx-draw { from { stroke-dashoffset: var(--sfx-len); } to { stroke-dashoffset: 0; } }
+  @keyframes sfx-fade { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+  .sfx-pop { transform-box: fill-box; transform-origin: center; animation: sfx-pop 0.75s ease-out forwards; }
+  @keyframes sfx-pop { 0% { transform: scale(.2); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+  .sfx-bloom { transform-box: fill-box; transform-origin: center; animation: sfx-bloom 2.6s ease-in-out forwards; }
+  @keyframes sfx-bloom { 0% { transform: scale(.35); opacity: 0; } 30% { opacity: .85; } 100% { transform: scale(1.08); opacity: 0; } }
+  .sfx-shard { animation: sfx-shard 0.8s ease-out forwards; }
+  @keyframes sfx-shard { 0% { transform: translate(0,0) rotate(0); opacity: 1; } 100% { transform: translate(var(--sfx-dx), var(--sfx-dy)) rotate(var(--sfx-rot)); opacity: 0; } }
+  .sfx-rise { transform-box: fill-box; transform-origin: center; animation: sfx-rise 1.6s ease-out forwards; }
+  @keyframes sfx-rise { 0% { transform: translateY(20%) scale(.6); opacity: 0; } 25% { opacity: .9; } 100% { transform: translateY(-60%) scale(1.05); opacity: 0; } }
+  .sfx-shimmer { transform-box: fill-box; transform-origin: center; animation: sfx-shimmer 1.8s ease-out forwards; }
+  @keyframes sfx-shimmer { 0% { transform: scale(.3); opacity: 0; filter: hue-rotate(0deg); } 30% { opacity: .9; } 100% { transform: scale(1.15); opacity: 0; filter: hue-rotate(300deg); } }
+  .sfx-bang { position: absolute; pointer-events: none; z-index: 61; font-weight: bold; color: #ffe27a; text-shadow: 0 0 6px #000;
+    transform: translate(-50%, -100%); animation: bb-rise 1.1s ease-out forwards; }
+  .map-token.sfx-jolt .token-ring { animation: sfx-jolt 0.45s ease-in-out; }
+  @keyframes sfx-jolt { 0%,100% { transform: translate(0,0); } 20% { transform: translate(-3px,-2px); } 40% { transform: translate(3px,1px); } 60% { transform: translate(-2px,2px); } 80% { transform: translate(2px,-1px); } }
+  /* Lasting markers on tokens: Hold Person's shackles and a sleeper's Zzz (see _sfxSyncToken). */
+  .sfx-shackles { position: absolute; left: 50%; pointer-events: none; z-index: 3; transform: translate(-50%, -50%); }
+  .sfx-shackles .sfx-spin { transform-origin: 50% 50%; animation: sfx-spin 9s linear infinite; }
+  .sfx-shackles .sfx-spin2 { transform-origin: 50% 50%; animation: sfx-spin 6s linear infinite reverse; }
+  .sfx-shackles.sfx-tight { animation: sfx-tight 0.5s ease-in-out; }
+  @keyframes sfx-spin { to { transform: rotate(360deg); } }
+  @keyframes sfx-tight { 0%,100% { transform: translate(-50%,-50%) scale(1); } 50% { transform: translate(-50%,-50%) scale(.86); } }
+  .sfx-zzz { position: absolute; left: 62%; pointer-events: none; z-index: 3; font-family: var(--ui-font); font-weight: bold; color: #ddd2ff; text-shadow: 0 0 3px #1c1340, 0 0 6px #7a62d8; }
+  .sfx-zzz span { position: absolute; left: 0; bottom: 0; opacity: 0; animation: sfx-z 2.7s ease-out infinite; }
+  .sfx-zzz span:nth-child(2) { animation-delay: .9s; } .sfx-zzz span:nth-child(3) { animation-delay: 1.8s; }
+  @keyframes sfx-z { 0% { transform: translate(0,0) scale(.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(14px,-28px) scale(1.15); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .sfx-shackles .sfx-spin, .sfx-shackles .sfx-spin2, .sfx-shackles.sfx-tight, .map-token.sfx-jolt .token-ring { animation: none; }
+    .sfx-zzz span { animation: none; opacity: 1; } .sfx-zzz span:nth-child(2), .sfx-zzz span:nth-child(3) { display: none; }
+  }
   @keyframes map-ping-pulse { 0%{transform:translate(-50%,-50%) scale(.2);opacity:.95} 100%{transform:translate(-50%,-50%) scale(1);opacity:0} }
   .map-canvas {
     position: absolute;
@@ -2031,6 +2064,9 @@
           </div>
           <div class="field"><label>Casting Roll</label>
             <select id="spf-nocastroll"><option value="0">Yes - roll to cast (odds build with each round of focus)</option><option value="1">No - always takes hold, no roll</option></select>
+          </div>
+          <div class="field"><label>Cast Animation</label>
+            <select id="spf-castfx"><option value="">Automatic (bolts, blasts, holds, sleep)</option><option value="hand">Spectral hand at the caster</option><option value="illusion">Illusion shimmer at the caster</option><option value="none">None</option></select>
           </div>
           <div class="field"><label>Lock On (single-target attacks)</label>
             <select id="spf-lockon"><option value="0">No</option><option value="1">Yes - after a hit it strikes again automatically on each of the caster's later turns (maintained)</option></select>
@@ -8039,6 +8075,7 @@ function openSpellForm(index, copyFrom) {
   document.getElementById('spf-halfonsave').value      = row && row.halfOnSave ? '1' : '0';
   document.getElementById('spf-saverepeats').value     = row && row.saveRepeats ? '1' : '0';
   document.getElementById('spf-lockon').value          = row && row.lockOn ? '1' : '0';
+  document.getElementById('spf-castfx').value          = row ? (row.castFx || '') : '';
   document.getElementById('spf-nocastroll').value      = row && row.noCastRoll ? '1' : '0';
   document.getElementById('spf-blowback').value        = row && row.blowback ? row.blowback : '';
   document.getElementById('spf-igniteradius').value    = row && row.igniteRadius ? row.igniteRadius : '';
@@ -8113,6 +8150,7 @@ function saveSpell() {
     halfOnSave: document.getElementById('spf-halfonsave').value === '1',
     saveRepeats: document.getElementById('spf-saverepeats').value === '1',
     lockOn: document.getElementById('spf-lockon').value === '1',
+    castFx: document.getElementById('spf-castfx').value,
     noCastRoll: document.getElementById('spf-nocastroll').value === '1',
     blowback: parseFloat(document.getElementById('spf-blowback').value) || 0,
     igniteRadius: parseFloat(document.getElementById('spf-igniteradius').value) || 0,
@@ -8158,7 +8196,7 @@ const SPELL_FIELD_DEFAULTS = {
   difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
   targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
   damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
-  halfOnSave: false, saveRepeats: false, lockOn: false, noCastRoll: false, blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
+  halfOnSave: false, saveRepeats: false, lockOn: false, noCastRoll: false, castFx: '', blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
   restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
   buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
 };
@@ -8167,6 +8205,7 @@ const SPELL_IMPORT_CHOICES = {
   aoeShape: ['', 'Circle', 'Sector', 'Line', 'Rectangle'],
   magicClass: ['Arcane', 'Deific', 'Demonic', 'Nature'],
   spellType: ['Attack', 'Buff/Debuff', 'Control', 'Creation', 'Defense', 'Summon/Transport'],
+  castFx: ['', 'hand', 'illusion', 'none'],
 };
 function _spellNameKey(name) { return String(name || '').trim().toLowerCase(); }
 // File contents -> { spells: [normalized spell], errors: [text] }. Never throws on a bad entry: it is reported and skipped.
@@ -9495,7 +9534,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261217e';
+const VERSION = 'v0.1.20261217f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11559,6 +11598,7 @@ async function _wakeOnHurt(ref) {
   const changes = [['asleep', false]];
   for (const fx of _fxParse(getConditions(tid))) if (fx.cond === 'asleep') changes.push([fx.marker, false]);
   await setConditions(tid, changes);
+  spellFx({ kind: 'wake', token: tid });
   logCombat(`${ent.name} wakes up!`, 'roll');
 }
 
@@ -11775,6 +11815,7 @@ function _updateAllTokenRings() {
 }
 
 function _refreshTokenBadges(tokenId) {
+  _sfxSyncToken(tokenId); // spell markers: shackles, z's, tethers (see SPELL EFFECTS)
   _dlgRefreshIfOpenFor(tokenId); // an open action/explore dialog must not keep showing stale conditions
   const el = document.getElementById('token-' + tokenId);
   if (!el) return;
@@ -14870,6 +14911,7 @@ async function _resolveSpellAoe(casterEnt, spell, aoePoint) {
   // An explosion radiates from the clicked point (Circle); a cone or beam radiates from the caster.
   const center = spell.aoeShape === 'Circle' ? { xPct: aoePoint.xPct, yPct: aoePoint.yPct } : { xPct: casterToken.x_pct, yPct: casterToken.y_pct };
   await _igniteAoe(casterEnt, spell, { xPct: aoePoint.xPct, yPct: aoePoint.yPct }, center); // the ground catches fire whether or not anyone is caught
+  _sfxAfterCast(spell, casterEnt, center); // the blast ring or mist (see SPELL EFFECTS)
 
   if (!targets.length) { showToast(`${spell.name} catches no one.`, 'warn'); return; }
   logCombat(`${spell.name} catches ${targets.length} in the area.`, 'roll');
@@ -15439,6 +15481,7 @@ async function _endResaveEffect(st, token) {
   for (const fx of _fxParse(getConditions(token.id))) if (fx.s === st.spell.name) changes.push([fx.marker, false]);
   await setConditions(token.id, changes);
   await _releaseCasterHold(r.ct, st.spell.name, token.id);
+  if (_sfxCastFx(st.spell) !== 'none') spellFx({ kind: 'shatter', token: token.id });
   return `breaks free of ${st.spell.name}`;
 }
 // What one save does, for an area spell, a single target or a retry. Returns the text for the log and the roller.
@@ -15446,6 +15489,7 @@ async function _aoeSaveOutcome(st, ent, token, saved, nullify) {
   if (st.resave) {
     if (saved) return await _endResaveEffect(st, token);
     const def = CONDITION_DEFS.find(d => d.key === st.resave.cond);
+    if (_sfxCastFx(st.spell) !== 'none') spellFx({ kind: 'tighten', token: token.id }); // the shackles pinch, on every screen
     return `still ${def ? def.label : st.resave.cond}`;
   }
   const text = _isBlastSpell(st.spell) ? await _applyBlast(st, ent, token, saved, nullify)
@@ -15527,6 +15571,7 @@ async function _lockOnAtTurnEnd(combatantId) {
   const hitPart = rollHitLocation(bodyType);
   const partLabel = getHitLocData(bodyType).parts[hitPart]?.label || hitPart;
   logCombat(`${spell.name} strikes ${targetEnt.name} again (${casterEnt?.name || 'locked on'}): ${partLabel}.`, 'hit');
+  if (_sfxCastFx(spell) !== 'none') spellFx({ kind: 'flare', from: casterTok.id, to: targetTok.id, cat: spell.damageCategory || '' });
   await _applyDamageAfterHit({
     targetEntityType: targetTok.entity_type, targetEntityId: targetTok.entity_id, targetTokenId: targetTok.id,
     atkPower, weaponRow: { damageMax: dmgCap, maxPowerMod: dmgCap / Math.max(1, atkPower) }, actionLabel: spell.name,
@@ -16300,6 +16345,7 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
           if (targetTok) await _resolveAoeFlagged(casterEnt, spell, [targetTok], { xPct: targetTok.x_pct, yPct: targetTok.y_pct });
         } else {
           await _applySpellEffectToTarget(spell, targetRef, { casterEnt });
+          _sfxAfterCast(spell, casterEnt, null); // a cast flourish, e.g. Mage Hand's hand (see SPELL EFFECTS)
           // A teleport picks its destination once this roll is off the screen.
           if (_isTeleport(spell)) _tpRollerClosed().then(() => startTeleportPick(casterCid, spell));
           if (spell.maintained) await _startMaintaining(casterEnt, spell, targetRef);
@@ -16809,6 +16855,8 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
           atkPower, weaponRow, actionLabel } = ctx;
   if (!weaponRow) return;
   if (ctx.spell?.lockOn && !ctx.lockOnTick) await _lockOnStart(ctx); // a Lock On spell that hits holds on (see LOCK ON)
+  if (ctx.spell && !ctx.lockOnTick && _sfxCastFx(ctx.spell) !== 'none') // the spell's bolt (see SPELL EFFECTS)
+    spellFx({ kind: 'bolt', from: getEntity(ctx.attackerCombatantId)?.tokenId || null, to: targetTokenId, cat: ctx.damageCategory || ctx.spell.damageCategory || '' });
 
   // Armor on the hit location — body-type-aware (see ARMOR_SLOTS): a
   // Quadruped's foreleg/hindleg/tail hits map to ITS OWN slots, not a
@@ -19561,6 +19609,7 @@ function subscribeMapRealtime() {
     .on('broadcast', { event: 'map-ping' }, ({ payload }) => {
       if (payload && payload.mapId === activeMapId) _pingShow(payload.x, payload.y, payload.who);
     })
+    .on('broadcast', { event: 'spell-fx' }, ({ payload }) => { _spellFxShow(payload); }) // see SPELL EFFECTS
     .on('broadcast', { event: 'blowback-fx' }, ({ payload }) => {
       if (payload && payload.mapId === activeMapId) _blowbackFxShow(payload);
     })
@@ -20114,6 +20163,267 @@ function _blowbackFx(tok, fromPct, text, slam) {
   };
   _blowbackFxShow(fx);
   mapChannel?.send({ type: 'broadcast', event: 'blowback-fx', payload: fx });
+}
+
+// ═══ SPELL EFFECTS ════════════════════════════════════════════════════════════
+// Short animations for spells, drawn in map-image px inside #map-canvas (so they pan and zoom with the map) and seen
+// by everyone: spellFx(fx) plays an effect here and broadcasts it ('spell-fx'); every other client plays the same
+// payload. Two SVG layers: #sfx-ground sits UNDER the fog canvas (area effects - a blast ring, Sleep's mist - so fog
+// hides them exactly like the map), #sfx-top sits above tokens (bolts and token effects).
+// Nothing reveals what this viewer can't see: an effect at a token hidden from this viewer (fog, stealth) is skipped,
+// and a bolt from a hidden caster shows only its impact. With the system's "reduce motion" setting, passing effects
+// are skipped and lasting markers still show, standing still.
+// Passing effects (fx.kind):
+//   bolt      a single-target spell that hits: a streak from caster to target (jagged for Shock), then a starburst.
+//   flare     a locked-on strike (Witch Bolt) along its tether.
+//   ring      a damaging Circle area spell: an expanding blast ring and flash.
+//   mist      a no-damage Circle area spell (Sleep): a soft mist that blooms over the circle and fades.
+//   shatter   a hold broken (Hold Person's retry succeeds): the shackles burst into shards.
+//   tighten   a retry that fails: the shackles pinch tighter for a moment.
+//   wake      a sleeper woken: a "!" pops and the token jolts.
+//   hand, illusion   cast flourishes at the caster for Mage Hand and Minor Illusion (spell.castFx, see SFX_CAST_BY_NAME).
+// Lasting markers come from token conditions, on every client, with no broadcast (_sfxSyncToken, _sfxSyncTethers):
+//   a lockon: marker draws a crackling tether from caster to target; Paralyzed with a resave: marker draws turning rune
+//   shackles; Asleep draws drifting z's.
+// A spell's Cast Animation (spell.castFx) can be 'none' to switch all of its passing effects off.
+const SFX_COLORS = { shock: '#a8dcff', burn: '#ff8a3d', freeze: '#8ff3ff', corrode: '#9be35a', crush: '#e2cfa6', slash: '#ececec', pierce: '#ececec' };
+const SFX_MAGIC = '#c9a8ff', SFX_SLEEP = '#b9a8ff', SFX_GOLD = '#ffd36b';
+const SFX_CAST_BY_NAME = { 'Mage Hand': 'hand', 'Minor Illusion': 'illusion' }; // for spells imported before castFx existed
+const SFX_NS = 'http://www.w3.org/2000/svg';
+function _sfxColor(cat) { return SFX_COLORS[cat] || SFX_MAGIC; }
+function _sfxReduced() { try { return !!window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+function _sfxVisible(tokenId) { const el = tokenId && document.getElementById('token-' + tokenId); return !!el && el.style.display !== 'none' && !!mapTokens[tokenId]; }
+function _sfxTokPx(tokenId) { const t = mapTokens[tokenId]; return t ? { x: t.x_pct / 100 * mapImgW, y: t.y_pct / 100 * mapImgH } : null; }
+function _sfxCastFx(spell) { return (spell && (spell.castFx || SFX_CAST_BY_NAME[spell.name])) || ''; }
+function _sfxLayer(id) {
+  const canvas = document.getElementById('map-canvas');
+  if (!canvas) return null;
+  let svg = document.getElementById(id);
+  if (!svg) {
+    svg = document.createElementNS(SFX_NS, 'svg');
+    svg.id = id;
+    // ground: above the lights (4), below the fog (5); top: above tokens (20), below pings (60)
+    svg.setAttribute('style', `position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:${id === 'sfx-ground' ? 4 : 58};`);
+    if (id === 'sfx-ground') canvas.insertBefore(svg, document.getElementById('fog-canvas')); else canvas.appendChild(svg);
+  }
+  return svg;
+}
+function _sfxEl(tag, attrs, parent) {
+  const el = document.createElementNS(SFX_NS, tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(el);
+  return el;
+}
+function _sfxGone(el, ms) { setTimeout(() => el.remove(), ms); return el; }
+// A jagged lightning path from a to b.
+function _sfxJag(a, b, segs, amp) {
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+  const pts = [a];
+  for (let i = 1; i < segs; i++) { const f = i / segs, o = (Math.random() * 2 - 1) * amp; pts.push({ x: a.x + dx * f + nx * o, y: a.y + dy * f + ny * o }); }
+  pts.push(b);
+  return pts.map((p, i) => (i ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join(' ');
+}
+// Play an effect here and on every other client.
+function spellFx(fx) {
+  if (!fx) return;
+  fx.mapId = activeMapId;
+  _spellFxShow(fx);
+  mapChannel?.send({ type: 'broadcast', event: 'spell-fx', payload: fx });
+}
+// Draw one passing effect (returns the element drawn, or null when this viewer gets nothing).
+function _spellFxShow(fx) {
+  if (!fx || fx.mapId !== activeMapId || _sfxReduced() || !(mapImgW > 0)) return null;
+  const k = 1 / (mapScale || 1), col = _sfxColor(fx.cat);
+  const top = _sfxLayer('sfx-top'), ground = _sfxLayer('sfx-ground');
+  if (!top || !ground) return null;
+  const at = id => (_sfxVisible(id) ? _sfxTokPx(id) : null);
+  switch (fx.kind) {
+    case 'bolt': case 'flare': {
+      const b = at(fx.to); if (!b) return null;
+      const g = _sfxEl('g', { class: 'sfx-bolt' }, top);
+      const a = at(fx.from);
+      if (a) {
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const jag = fx.cat === 'shock' || fx.kind === 'flare';
+        const d = jag ? _sfxJag(a, b, Math.max(4, Math.round(len / (22 * k))), 8 * k) : `M${a.x} ${a.y} L${b.x} ${b.y}`;
+        const w = (fx.kind === 'flare' ? 4.5 : 3.2) * k;
+        for (const [stroke, width, op] of [[col, w * 3.4, 0.45], [col, w * 1.6, 0.9], ['#ffffff', w * 0.7, 1]]) {
+          const path = _sfxEl('path', { d, stroke, 'stroke-width': width, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: op, class: 'sfx-draw' }, g);
+          path.style.setProperty('--sfx-len', String(len * 1.5));
+          path.style.strokeDasharray = String(len * 1.5);
+        }
+      }
+      const burst = _sfxEl('g', { transform: `translate(${b.x} ${b.y})` }, g);
+      const inner = _sfxEl('g', { class: 'sfx-pop' }, burst);
+      const r = 26 * k;
+      _sfxEl('circle', { r: r * 0.45, fill: col, opacity: 0.55 }, inner);
+      for (let i = 0; i < 8; i++) {
+        const ang = i * Math.PI / 4 + (Math.random() - 0.5) * 0.3;
+        _sfxEl('line', { x1: Math.cos(ang) * r * 0.35, y1: Math.sin(ang) * r * 0.35, x2: Math.cos(ang) * r, y2: Math.sin(ang) * r,
+          stroke: i % 2 ? '#ffffff' : col, 'stroke-width': 2.2 * k, 'stroke-linecap': 'round' }, inner);
+      }
+      return _sfxGone(g, 1000);
+    }
+    case 'ring': case 'mist': {
+      const c = { x: fx.x / 100 * mapImgW, y: fx.y / 100 * mapImgH }, R = Math.max(10 * k, (fx.r || 5) * mapScalePPF);
+      const g = _sfxEl('g', { transform: `translate(${c.x} ${c.y})` }, ground);
+      if (fx.kind === 'ring') {
+        const inner = _sfxEl('g', { class: 'sfx-pop' }, g);
+        _sfxEl('circle', { r: R, fill: col, opacity: 0.28 }, inner);
+        _sfxEl('circle', { r: R, fill: 'none', stroke: col, 'stroke-width': 5 * k, opacity: 0.95 }, inner);
+        return _sfxGone(g, 900);
+      }
+      const gid = 'sfx-mist-grad';
+      if (!document.getElementById(gid)) {
+        const defs = _sfxEl('defs', {}, ground), grad = _sfxEl('radialGradient', { id: gid }, defs);
+        _sfxEl('stop', { offset: '0%', 'stop-color': SFX_SLEEP, 'stop-opacity': 0.75 }, grad);
+        _sfxEl('stop', { offset: '60%', 'stop-color': SFX_SLEEP, 'stop-opacity': 0.35 }, grad);
+        _sfxEl('stop', { offset: '100%', 'stop-color': SFX_SLEEP, 'stop-opacity': 0 }, grad);
+      }
+      for (let i = 0; i < 5; i++) { // a few soft puffs drifting out from the centre
+        const ang = i * 2 * Math.PI / 5, off = i ? R * 0.42 : 0;
+        const puff = _sfxEl('circle', { cx: Math.cos(ang) * off, cy: Math.sin(ang) * off, r: R * (i ? 0.62 : 0.85), fill: `url(#${gid})`, class: 'sfx-bloom' }, g);
+        puff.style.animationDelay = (i * 0.12) + 's';
+      }
+      return _sfxGone(g, 3200);
+    }
+    case 'shatter': {
+      const p = at(fx.token); if (!p) return null;
+      const g = _sfxEl('g', { transform: `translate(${p.x} ${p.y})` }, top), R = getTokenSize(mapTokens[fx.token]) * 0.62;
+      for (let i = 0; i < 10; i++) {
+        const ang = i * Math.PI / 5 + Math.random() * 0.4, s = (5 + Math.random() * 4) * k;
+        // the start point on the shackle ring goes on a wrapper; the flight is a CSS animation on the shard itself
+        const at = _sfxEl('g', { transform: `translate(${Math.cos(ang) * R} ${Math.sin(ang) * R})` }, g);
+        const shard = _sfxEl('polygon', { points: `0,${-s} ${s * 0.45},${s * 0.6} ${-s * 0.45},${s * 0.6}`, fill: SFX_GOLD, opacity: 0.95, class: 'sfx-shard' }, at);
+        shard.style.setProperty('--sfx-dx', (Math.cos(ang) * R * 0.9) + 'px');
+        shard.style.setProperty('--sfx-dy', (Math.sin(ang) * R * 0.9) + 'px');
+        shard.style.setProperty('--sfx-rot', (Math.random() * 360 - 180) + 'deg');
+      }
+      return _sfxGone(g, 900);
+    }
+    case 'tighten': _sfxTighten(fx.token); return null;
+    case 'wake': {
+      const p = at(fx.token); if (!p) return null;
+      const canvas = document.getElementById('map-canvas');
+      const bang = document.createElement('div');
+      bang.className = 'sfx-bang';
+      bang.textContent = '!';
+      const tp = getTokenSize(mapTokens[fx.token]);
+      bang.style.cssText = `left:${p.x}px;top:${p.y - tp * 0.55}px;font-size:${22 * k}px;`;
+      canvas.appendChild(bang);
+      const el = document.getElementById('token-' + fx.token);
+      el?.classList.add('sfx-jolt');
+      setTimeout(() => el?.classList.remove('sfx-jolt'), 500);
+      return _sfxGone(bang, 1200);
+    }
+    case 'hand': {
+      const p = at(fx.token); if (!p) return null;
+      const s = 34 * k, g = _sfxEl('g', { transform: `translate(${p.x} ${p.y - getTokenSize(mapTokens[fx.token]) * 0.35})` }, top);
+      const inner = _sfxEl('g', { class: 'sfx-rise' }, g);
+      // an open spectral hand: palm and four fingers and a thumb, translucent with a pale glow
+      const stroke = { fill: 'rgba(200,230,255,0.35)', stroke: '#dff3ff', 'stroke-width': 1.6 * k, 'stroke-linejoin': 'round' };
+      _sfxEl('rect', Object.assign({ x: -s * 0.32, y: -s * 0.1, width: s * 0.64, height: s * 0.62, rx: s * 0.22 }, stroke), inner);
+      [[-0.27, 0.42], [-0.09, 0.5], [0.09, 0.48], [0.27, 0.4]].forEach(([fx2, h]) =>
+        _sfxEl('rect', Object.assign({ x: s * fx2 - s * 0.075, y: -s * h - s * 0.05, width: s * 0.15, height: s * h + s * 0.08, rx: s * 0.075 }, stroke), inner));
+      _sfxEl('rect', Object.assign({ x: -s * 0.62, y: s * 0.02, width: s * 0.36, height: s * 0.14, rx: s * 0.07, transform: `rotate(-35 ${-s * 0.3} ${s * 0.1})` }, stroke), inner);
+      return _sfxGone(g, 1700);
+    }
+    case 'illusion': {
+      const p = at(fx.token); if (!p) return null;
+      const g = _sfxEl('g', { transform: `translate(${p.x} ${p.y})` }, top), R = getTokenSize(mapTokens[fx.token]) * 1.25;
+      ['#ff9be6', '#9bdcff', '#c6ff9b'].forEach((c, i) => {
+        const ring = _sfxEl('circle', { r: R * (0.75 + i * 0.4), fill: 'none', stroke: c, 'stroke-width': 3.4 * k, 'stroke-dasharray': `${9 * k} ${6 * k}`, class: 'sfx-shimmer' }, g);
+        ring.style.animationDelay = (i * 0.2) + 's';
+      });
+      return _sfxGone(g, 2300);
+    }
+  }
+  return null;
+}
+
+// ── Lasting markers ──
+// Called whenever a token's conditions change (from _refreshTokenBadges): shackles and z's live inside the token
+// element, so they move and hide with it.
+function _sfxSyncToken(tokenId) {
+  const el = document.getElementById('token-' + tokenId), t = mapTokens[tokenId];
+  if (!el || !t) { _sfxSyncTethers(); return; }
+  const conds = new Set(Array.isArray(t.conditions) ? t.conditions : []);
+  const tp = getTokenSize(t);
+  const held = conds.has('paralyzed') && [...conds].some(c => c.startsWith('resave:'));
+  let sh = el.querySelector(':scope > .sfx-shackles');
+  if (held && !sh) {
+    sh = document.createElement('div');
+    sh.className = 'sfx-shackles';
+    const S = 100, runes = 'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗ';
+    sh.innerHTML = `<svg viewBox="0 0 ${S} ${S}" width="100%" height="100%" style="overflow:visible">
+      <defs><path id="sfx-rp-${tokenId}" d="M50,50 m-41,0 a41,41 0 1,1 82,0 a41,41 0 1,1 -82,0"/></defs>
+      <g class="sfx-spin"><circle cx="50" cy="50" r="47" fill="none" stroke="${SFX_GOLD}" stroke-width="3.4" stroke-dasharray="11 4" opacity="1" style="filter:drop-shadow(0 0 3px ${SFX_GOLD})"/>
+        <circle cx="50" cy="50" r="41" fill="none" stroke="rgba(20,14,4,0.55)" stroke-width="12"/>
+        <text font-size="11" font-weight="bold" fill="#ffe9a8" letter-spacing="1.2" style="filter:drop-shadow(0 0 2px #000)"><textPath href="#sfx-rp-${tokenId}">${runes}</textPath></text></g>
+      <g class="sfx-spin2"><circle cx="50" cy="50" r="34" fill="none" stroke="#fff1c2" stroke-width="2" stroke-dasharray="3 5" opacity="0.9"/></g>
+    </svg>`;
+    el.appendChild(sh);
+  } else if (!held && sh) { sh.remove(); sh = null; }
+  if (sh) { sh.style.width = sh.style.height = (tp * 1.75) + 'px'; sh.style.top = (tp / 2) + 'px'; }
+  let zz = el.querySelector(':scope > .sfx-zzz');
+  if (conds.has('asleep') && !zz) {
+    zz = document.createElement('div');
+    zz.className = 'sfx-zzz';
+    zz.innerHTML = '<span>z</span><span>z</span><span>Z</span>';
+    el.appendChild(zz);
+  } else if (!conds.has('asleep') && zz) { zz.remove(); zz = null; }
+  if (zz) { zz.style.top = (tp * 0.2) + 'px'; zz.style.fontSize = Math.max(13, tp * 0.45) + 'px'; }
+  _sfxSyncTethers();
+}
+// A retry that fails tightens the shackles for a moment.
+function _sfxTighten(tokenId) {
+  const sh = document.querySelector(`#token-${CSS.escape(String(tokenId))} > .sfx-shackles`);
+  if (!sh) return;
+  sh.classList.remove('sfx-tight'); void sh.offsetWidth; sh.classList.add('sfx-tight');
+}
+// Lock On tethers: redrawn a few times a second (re-jagged unless reduce motion) while any lock exists, so they follow
+// moving tokens; the timer stops itself when the last lock ends.
+let _sfxTetherTimer = null;
+function _sfxTethers() {
+  const out = [];
+  for (const t of Object.values(mapTokens || {})) {
+    const m = (Array.isArray(t.conditions) ? t.conditions : []).find(c => c.startsWith('lockon:'));
+    if (!m) continue;
+    try { const lock = JSON.parse(m.slice(7)); out.push({ from: t.id, to: lock.t, cat: (SPELLS.find(sp => sp.name === lock.s) || {}).damageCategory || 'shock' }); } catch (e) {}
+  }
+  return out;
+}
+function _sfxDrawTethers() {
+  const top = _sfxLayer('sfx-top');
+  if (!top) return 0;
+  let g = document.getElementById('sfx-tethers');
+  if (!g) { g = _sfxEl('g', { id: 'sfx-tethers' }, top); }
+  const list = _sfxTethers();
+  const k = 1 / (mapScale || 1), still = _sfxReduced();
+  g.innerHTML = '';
+  for (const tl of list) {
+    if (!_sfxVisible(tl.from) || !_sfxVisible(tl.to)) continue;
+    const a = _sfxTokPx(tl.from), b = _sfxTokPx(tl.to), len = Math.hypot(b.x - a.x, b.y - a.y);
+    const d = still ? `M${a.x} ${a.y} L${b.x} ${b.y}` : _sfxJag(a, b, Math.max(5, Math.round(len / (18 * k))), 6 * k);
+    const col = tl.cat === 'shock' ? '#7dffd9' : _sfxColor(tl.cat); // Witch Bolt's blue-green
+    _sfxEl('path', { d, stroke: col, 'stroke-width': 6 * k, fill: 'none', opacity: 0.28, 'stroke-linejoin': 'round' }, g);
+    _sfxEl('path', { d, stroke: '#e9fff8', 'stroke-width': 1.6 * k, fill: 'none', opacity: 0.85, 'stroke-linejoin': 'round', class: 'sfx-tether' }, g);
+  }
+  return list.length;
+}
+function _sfxSyncTethers() {
+  const n = _sfxDrawTethers();
+  if (n && !_sfxTetherTimer) _sfxTetherTimer = setInterval(() => { if (!_sfxDrawTethers()) { clearInterval(_sfxTetherTimer); _sfxTetherTimer = null; } }, 140);
+}
+// Called after a spell lands: the cast flourishes and the area effects.
+function _sfxAfterCast(spell, casterEnt, center) {
+  const cast = _sfxCastFx(spell);
+  if (cast === 'none') return;
+  if (cast === 'hand' || cast === 'illusion') { if (casterEnt?.tokenId) spellFx({ kind: cast, token: casterEnt.tokenId }); return; }
+  if (spell?.targetType === 'Area' && spell.aoeShape === 'Circle' && center) {
+    const damaging = !!(spell.damageMax || spell.damageStat);
+    spellFx({ kind: damaging ? 'ring' : 'mist', x: center.xPct, y: center.yPct, r: _parseAoeGeometry(spell)?.radius || 5, cat: spell.damageCategory || '' });
+  }
 }
 
 // ═══ MAP PING ═══ hold the mouse still half a second on empty map to ping a spot for everyone
