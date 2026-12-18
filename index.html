@@ -9573,7 +9573,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218e';
+const VERSION = 'v0.1.20261218f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -28561,8 +28561,7 @@ async function _addEntryToEntity(ref, entry, n) {
   const row = _entityCacheRow(ref), ent = getEntity(ref);
   if (!row || !ent) return false;
   const name = entry.record.name;
-  if (entry.kind === 'armor') { // a piece of armor is a sized instance; only characters own armor
-    if (!ref.startsWith('char::')) return false;
+  if (entry.kind === 'armor') { // a piece of armor is a sized instance, kept in the wearer's stats (monsters wear it too)
     const mine = Array.isArray(row.stats?.ArmorOwned) ? row.stats.ArmorOwned : [];
     const piece = { ...entry.record, id: 'armorpc-' + Date.now() + '-' + Math.round(Math.random() * 99999) };
     if (!(await updateEntity(ref, { stats: Object.assign({}, row.stats || {}, { ArmorOwned: [...mine, piece] }) }))) return false;

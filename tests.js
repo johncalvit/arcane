@@ -3120,7 +3120,7 @@ test('Containers', 'a player who may not update an item token has the container 
   T.eq(_containerOf(mapTokens.new1).coins, 0);
   T.eq(inserted[0].entity_type, 'item');
 });
-test('Containers', 'armor: stocked at a size with its weight and cost, taken as an owned piece with its own id; creatures cannot take it', async T => {
+test('Containers', 'armor: stocked at a size with its weight and cost, taken as an owned piece with its own id; monsters can too', async T => {
   T.map(); T.fakeWrites();
   const piece = ARMOR_PIECES.find(p => p.slot) || ARMOR_PIECES[0];
   const inst = _newArmorInstance(piece, 6);
@@ -3135,6 +3135,10 @@ test('Containers', 'armor: stocked at a size with its weight and cost, taken as 
   T.ok(owned[0].id && owned[0].id !== id, 'it gets its own id');
   await _addEntryToEntity(me, entry, 1);
   T.ok(T.row(me).stats.ArmorOwned[0].id !== T.row(me).stats.ArmorOwned[1].id, 'two copies, two ids');
-  T.eq(await _addEntryToEntity('creature::nobody', entry, 1), false, 'creatures are not on the armor system');
+  sessionCreatureCache['ZZA1'] = { id: 'ZZA1', name: 'Zz Orc', species: 'Goblin', body_type: 'Humanoid', stats: {}, skills: {}, weapons: [], equipment: [], held_items: {}, armor: {} };
+  try {
+    T.eq(await _addEntryToEntity('creature::ZZA1', entry, 1), true, 'a humanoid monster can carry armor');
+    T.eq(sessionCreatureCache.ZZA1.stats.ArmorOwned.map(p => p.name), [piece.name]);
+  } finally { delete sessionCreatureCache.ZZA1; }
   T.eq(_containerItemLabel(entry), `${piece.name} (size 6)`);
 });
