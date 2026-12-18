@@ -9495,7 +9495,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261217d';
+const VERSION = 'v0.1.20261217e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11041,6 +11041,7 @@ function enterPlayMode() {
     }
     if (playerNotesBtn) playerNotesBtn.style.display = 'none';
     loadMapLibrary();
+    refreshCampaignNotesTab(); // the notes list otherwise stays blank until you click another tab and back
   } else {
     gmPanel.style.display = 'none';
     resizeRight.style.display = 'none';
