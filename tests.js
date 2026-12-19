@@ -3209,3 +3209,19 @@ test('Tomes', 'a book in hand: odds come from literacy at half speed; no literac
     T.eq(_tomeActiveFor({ ...reader, ref: 'char::other' }, spell), false, 'only for the reader');
   } finally { _tomeCast = saved; EQUIPMENT.splice(EQUIPMENT.findIndex(e => e.name === 'Zz Tome'), 1); EQUIPMENT.splice(EQUIPMENT.findIndex(e => e.name === 'Zz Odd'), 1); }
 });
+test('Tomes', 'a reader short of reserves drains Quintessence, Stamina and Toughness (not Blood) and collapses; one with enough does not', async T => {
+  T.map(); T.fakeWrites();
+  const spell = SPELLS.find(s => _spellQuintCost({ attrs: {}, stats: {} }, s) >= 1) || SPELLS[0];
+  const cost = 40;
+  T.stub('_spellQuintCost', () => cost);
+  const calls = []; T.stub('_payQuintessence', async (e, c) => { calls.push(c); return {}; });
+  T.stub('logCombat', () => {}); T.stub('showToast', () => {});
+  const mk = (qd, sd, td) => ({ ref: 'char::zz', name: 'Reader', attrs: { Quintessence: 10 }, baseAttrs: { Stamina: 10, Toughness: 10 }, damage: { quintessence: qd, stamina: sd, toughness: td, blood: 0 } });
+  const full = mk(0, 0, 0), qMax = _quintMax(10);
+  T.eq(await _tomeCollapse(full, spell), qMax + 20 < cost, 'collapse when the cost exceeds Quint + Stamina + Toughness');
+  if (calls.length) T.eq(calls[0], qMax + 20, 'drains exactly those three pools');
+  calls.length = 0;
+  T.stub('_spellQuintCost', () => 3);
+  T.eq(await _tomeCollapse(full, spell), false, 'enough reserves: no collapse');
+  T.eq(calls, [], 'nothing paid here');
+});

@@ -7718,6 +7718,19 @@ async function _payEnchantCost(ent, ench) {
   }});
   return paid;
 }
+// A reader cannot know what an unfamiliar spell will cost. If it costs more than their Quintessence, Stamina and Toughness
+// together, they pour all of it in and go unconscious before it takes hold (Blood is not touched). Returns true when that happened.
+async function _tomeCollapse(ent, spell) {
+  const cost = _spellQuintCost(ent, spell);
+  const qCur = Math.max(0, _quintMax(ent.attrs.Quintessence) - (ent.damage.quintessence || 0));
+  const sCur = Math.max(0, Math.max(1, Math.round(ent.baseAttrs.Stamina ?? 10)) - (ent.damage.stamina || 0));
+  const tCur = Math.max(0, Math.max(1, Math.round(ent.baseAttrs.Toughness ?? 10)) - (ent.damage.toughness || 0));
+  if (cost <= qCur + sCur + tCur) return false;
+  await _payQuintessence(ent, qCur + sCur + tCur); // everything up to Toughness, none of the Blood
+  logCombat(`${ent.name} pours everything into ${spell.name}, more than they have, and collapses.`, 'bad');
+  showToast(`${spell.name} took more than ${ent.name} had. They collapse.`, 'error');
+  return true;
+}
 async function _paySpellCost(ent, spell) {
   return spell && spell._ench ? _payEnchantCost(ent, spell._ench.ench) : _payQuintessence(ent, _spellQuintCost(ent, spell));
 }
@@ -9660,7 +9673,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261219a';
+const VERSION = 'v0.1.20261219b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -14341,7 +14354,7 @@ function _openSpellPickerModal(combatantId) {
     const canRead = _literacyPct(ent, t.language) > 0;
     const saved = _tomeCast;
     _tomeCast = { ref: ent.ref, spellName: spell.name, book: t.book, language: t.language };
-    const pct = _castOdds(ent, spell, 1), perRd = Math.round(_spellPerRoundBonus(ent, spell)), cost = _spellQuintCost(ent, spell);
+    const pct = _castOdds(ent, spell, 1), perRd = Math.round(_spellPerRoundBonus(ent, spell));
     _tomeCast = saved;
     const row = document.createElement('button');
     row.disabled = notBuilt || !canRead;
@@ -14349,7 +14362,7 @@ function _openSpellPickerModal(combatantId) {
       border:1px solid ${row.disabled ? 'var(--border)' : 'var(--gold)'};background:${row.disabled ? 'var(--bg3)' : 'rgba(201,168,76,0.10)'};color:${row.disabled ? 'var(--text-dim)' : 'var(--text)'};cursor:${row.disabled ? 'not-allowed' : 'pointer'};opacity:${row.disabled ? '0.5' : '1'};`;
     row.title = !canRead ? `You can't read ${t.language}: it needs the ${WRITTEN_LANGUAGES[t.language]} education.` : `Reading builds about ${perRd}%/round (half your ${t.language} literacy)${_castUnhurried() ? '' : '; the longer you read, the better the odds'}.`;
     row.innerHTML = `<span>${_paEsc(spell.name)} <span style="font-size:0.68rem;color:var(--text-dim);">(${_paEsc(spell.magicClass)} · ${_paEsc(spell.targetType)})</span></span>
-      <span style="font-size:0.72rem;white-space:nowrap;">${canRead ? pct + '%' + (_castUnhurried() ? '' : ' rd1') : "can't read"} · ${cost}${spell.maintained ? '/rd' : ''}q</span>`;
+      <span style="font-size:0.72rem;white-space:nowrap;">${canRead ? pct + '%' + (_castUnhurried() ? '' : ' rd1') + ' · cost unknown' : "can't read"}</span>`;
     row.onclick = async () => {
       if (row.disabled) return;
       overlay.remove();
@@ -14442,7 +14455,8 @@ async function atCastSpell(casterCid, spellName) {
     return;
   }
   if (spell.shieldStat) { showToast(`${spell.name} is cast when you are attacked: pick it as your defense.`, 'warn'); return; }
-  if (_totalCastableResource(ent) < _spellQuintCost(ent, spell)) {
+  // Reading from a book: the reader doesn't know what the spell will cost, so they are never turned away for lack of reserves.
+  if (!_tomeActiveFor(ent, spell) && _totalCastableResource(ent) < _spellQuintCost(ent, spell)) {
     showToast(`Not enough Quintessence (or Stamina/Toughness/Blood to draw on) to cast ${spell.name}.`, 'error');
     return;
   }
@@ -16474,7 +16488,10 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
   const castThreshold = _ench ? _enchantPct(_ench.ench) : _castOdds(casterEnt, spell, roundsWaited);
   const _fromTome = _tomeActiveFor(casterEnt, spell) ? _tomeCast.book : null;
   _tomeCast = null; // spent with this cast
-  if (_fromTome) logCombat(`${casterEnt.name} reads ${spell.name} from ${_fromTome}.`, 'roll');
+  if (_fromTome) {
+    logCombat(`${casterEnt.name} reads ${spell.name} from ${_fromTome}.`, 'roll');
+    if (await _tomeCollapse(casterEnt, spell)) return;
+  }
 
   // Attack-type spells with a Hit Formula collapse the casting check and the
   // hit roll into ONE roll instead of two sequential ones — the same roll
