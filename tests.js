@@ -3186,3 +3186,26 @@ test('Clock', 'passing time heals a Regenerating character a round per 3 seconds
   calls.length = 0; await _regenForTimePass(2);
   T.eq(calls, [], 'under a round does nothing');
 });
+test('Tomes', 'a book in hand: odds come from literacy at half speed; no literacy means no reading; not held means normal odds', async T => {
+  const spell = SPELLS[0];
+  EQUIPMENT.push({ name: 'Zz Tome', wt: 1, price: 0, tome: { kind: 'book', language: 'Realm', spells: [spell.name] } });
+  EQUIPMENT.push({ name: 'Zz Odd', wt: 1, price: 0, tome: { kind: 'scroll', language: 'Barbaric', spells: [spell.name] } });
+  const saved = _tomeCast;
+  try {
+    const reader = { ref: 'char::zz', attrs: { Knowledge: 10, Logic: 10 }, level: 1, skills: { 'Literacy of the Realm': 1 }, held: { right: 'Zz Tome' }, stats: {} };
+    T.eq(_literacyPct(reader, 'Realm'), 20, 'one point = Knowledge + Logic');
+    T.eq(_tomePerRound(reader, 'Realm'), 10, 'half speed');
+    T.eq(_literacyPct(reader, 'Ancients'), 0, 'no literacy in that language');
+    T.eq(_literacyPct(reader, 'Barbaric'), 0, 'Barbaric has no written form');
+    T.eq(_heldTomes(reader).map(b => b.name), ['Zz Tome']);
+    T.eq(_heldTomes({ ...reader, held: { right: 'Zz Odd' } }), [], 'a tome in an unwritten language does not count');
+    _tomeCast = { ref: 'char::zz', spellName: spell.name, book: 'Zz Tome', language: 'Realm' };
+    T.eq(_spellPerRoundBonus(reader, spell), 10, 'book odds apply while reading');
+    T.eq(_spellSuccessRoll(reader, spell, 3), 30, 'three rounds of reading');
+    const normal = (_tomeCast = null, _spellPerRoundBonus(reader, spell));
+    T.ok(normal !== 10, 'ordinary casting is unchanged: ' + normal);
+    _tomeCast = { ref: 'char::zz', spellName: spell.name, book: 'Zz Tome', language: 'Realm' };
+    T.eq(_tomeActiveFor({ ...reader, held: {} }, spell), false, 'put the book down and it no longer applies');
+    T.eq(_tomeActiveFor({ ...reader, ref: 'char::other' }, spell), false, 'only for the reader');
+  } finally { _tomeCast = saved; EQUIPMENT.splice(EQUIPMENT.findIndex(e => e.name === 'Zz Tome'), 1); EQUIPMENT.splice(EQUIPMENT.findIndex(e => e.name === 'Zz Odd'), 1); }
+});

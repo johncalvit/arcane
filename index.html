@@ -1891,6 +1891,18 @@
           <div class="field"><label>Ammo damage type</label><select id="ef-ammotype" style="width:100%;" title="Replaces the weapon's damage type for a shot with this ammunition (fire arrows burn, blunts crush). Blank = the weapon's own."><option value="">— The weapon's own —</option><option value="slash">Slash</option><option value="pierce">Stab</option><option value="crush">Smash</option><option value="burn">Burn</option><option value="shock">Shock</option><option value="freeze">Freeze</option><option value="corrode">Corrode</option></select></div>
           <div class="field"><label>Ammo damage +/-</label><input type="text" id="ef-ammodmg" placeholder="0" title="Added to the weapon's maximum damage for a shot with this ammunition (negative lowers it). The weapon still sets the power."></div>
         </div>
+        <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
+          <div class="grid-3">
+            <div class="field"><label>Scroll / Spell book</label><select id="ef-tome" onchange="_efTomeKindChanged()" style="width:100%;" title="A scroll holds one spell, a book up to nine. Whoever holds it in a hand and can read its language can cast from it, as often as they like."><option value="">— Not a scroll or book —</option><option value="scroll">Scroll (1 spell)</option><option value="book">Spell book (up to 9 spells)</option></select></div>
+            <div class="field" id="ef-tome-lang-box"><label>Written in</label><select id="ef-tome-lang" style="width:100%;" title="Barbaric and Underdweller have no written language, so they are not offered."></select></div>
+            <div class="field" id="ef-fire-box"><label>Fire</label><label style="font-weight:normal;"><input type="checkbox" id="ef-fireproof"> Fireproof (paper and books burn unless noted)</label></div>
+          </div>
+          <div id="ef-tome-spells-box" style="margin-top:8px;">
+            <label style="font-size:0.78rem;color:var(--text-dim);">Spells inside</label>
+            <div style="display:flex;gap:8px;margin:4px 0;"><select id="ef-tome-add" style="flex:1;min-width:0;"></select><button class="btn" type="button" onclick="_efTomeAddSpell()" style="padding:3px 12px;">Add spell</button></div>
+            <div id="ef-tome-list"></div>
+          </div>
+        </div>
         <div style="display:flex;gap:10px;margin-top:10px;">
           <button class="btn" onclick="saveEquip()">Save Equipment</button>
           <button class="btn danger" onclick="closeEquipForm()">Cancel</button>
@@ -7934,9 +7946,72 @@ function buildEnchantManagerTable() {
 
 // ─── EQUIPMENT MANAGER ────────────────────────────────────────────────────────
 let editingEquipIndex = null;
+// ── Scrolls and spell books ──
+// An Equipment row with `tome: { kind: 'scroll'|'book', language, spells: [names] }`. Written languages are the ones with a
+// Literacy education; Barbaric and Underdweller have no written form. Reading takes that Literacy skill in the book's language.
+const WRITTEN_LANGUAGES = {
+  'Realm': 'Literacy of the Realm', 'New World': 'Language and Literacy, New World', 'Demonic': 'Language and Literacy, Demonic',
+  'Sublime': 'Language and Literacy, Sublime', 'Ancients': 'Language and Literacy, Ancients',
+};
+const TOME_MAX_SPELLS = { scroll: 1, book: 9 };
+let _efTomeSpells = [];
+function _efTomeKindChanged() {
+  const kind = document.getElementById('ef-tome').value;
+  const max = TOME_MAX_SPELLS[kind] || 0;
+  if (_efTomeSpells.length > max) _efTomeSpells = _efTomeSpells.slice(0, max);
+  for (const id of ['ef-tome-lang-box', 'ef-tome-spells-box']) document.getElementById(id).style.display = kind ? '' : 'none';
+  _efTomeRender();
+}
+function _efTomeAddSpell() {
+  const kind = document.getElementById('ef-tome').value;
+  const name = document.getElementById('ef-tome-add').value;
+  if (!kind || !name) return;
+  if (_efTomeSpells.includes(name)) { showToast(`${name} is already in this ${kind}.`, 'warn'); return; }
+  if (_efTomeSpells.length >= TOME_MAX_SPELLS[kind]) { showToast(`A ${kind} holds at most ${TOME_MAX_SPELLS[kind]} spell${TOME_MAX_SPELLS[kind] > 1 ? 's' : ''}.`, 'warn'); return; }
+  _efTomeSpells.push(name);
+  _efTomeRender();
+}
+function _efTomeRemove(i) { _efTomeSpells.splice(i, 1); _efTomeRender(); }
+function _efTomeRender() {
+  const box = document.getElementById('ef-tome-list');
+  if (!box) return;
+  const kind = document.getElementById('ef-tome').value;
+  box.innerHTML = _efTomeSpells.length
+    ? _efTomeSpells.map((n, i) => `<span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border:1px solid var(--border);border-radius:10px;font-size:0.8rem;">${_paEsc(n)} <a href="#" onclick="_efTomeRemove(${i});return false;" style="color:var(--text-dim);text-decoration:none;">✕</a></span>`).join('')
+    : '<span style="color:var(--text-dim);font-size:0.8rem;">No spells yet.</span>';
+  if (kind) box.innerHTML += `<div style="color:var(--text-dim);font-size:0.72rem;margin-top:2px;">${_efTomeSpells.length} of ${TOME_MAX_SPELLS[kind]}</div>`;
+}
+function _tomeOf(name) { const t = _equipRow(name)?.tome; return t && Array.isArray(t.spells) && WRITTEN_LANGUAGES[t.language] ? t : null; }
+// The reader's success % for one round of reading: their Literacy education in the book's language. Cannot read it without that skill.
+function _literacyPct(ent, language) {
+  const skillName = WRITTEN_LANGUAGES[language];
+  const pts = (ent?.skills || {})[skillName] || 0;
+  return pts > 0 ? calcSkillSuccess(SKILLS.find(s => s.name === skillName), ent.attrs, pts) : 0;
+}
+// Casting from a book or scroll builds at half the speed of a spell the caster knows: twice as long to reach the same odds.
+const TOME_SPEED = 0.5;
+function _tomePerRound(ent, language) { return _literacyPct(ent, language) * TOME_SPEED; }
+// Books and scrolls held in a hand (each once, even if held in both).
+function _heldTomes(ent) {
+  const h = ent?.held || {};
+  return [...new Set([h.right, h.left].filter(Boolean))].map(n => ({ name: n, tome: _tomeOf(n) })).filter(x => x.tome);
+}
+// The cast being made from a book: its reader, spell and odds. Cleared when the cast resolves.
+let _tomeCast = null; // { ref, spellName, book, language }
+function _tomeActiveFor(ent, spell) {
+  const x = _tomeCast;
+  return !!(x && ent && spell && x.ref === ent.ref && x.spellName === spell.name && _heldTomes(ent).some(b => b.name === x.book));
+}
 function openEquipForm(index) {
   editingEquipIndex = index;
   const row = index !== null ? EQUIPMENT[index] : null;
+  document.getElementById('ef-tome-lang').innerHTML = Object.keys(WRITTEN_LANGUAGES).map(l => `<option value="${l}">${l}</option>`).join('');
+  document.getElementById('ef-tome-add').innerHTML = _alphaSort([...SPELLS], 'name').map(sp => `<option value="${_paEsc(sp.name)}">${_paEsc(sp.name)}</option>`).join('');
+  document.getElementById('ef-tome').value = row?.tome?.kind || '';
+  document.getElementById('ef-tome-lang').value = row?.tome?.language || 'Realm';
+  document.getElementById('ef-fireproof').checked = !!row?.fireproof;
+  _efTomeSpells = row?.tome ? [...row.tome.spells] : [];
+  _efTomeKindChanged();
   document.getElementById('equipmgr-form-title').textContent = row ? 'Edit Equipment' : 'New Equipment';
   document.getElementById('ef-name').value  = row ? row.name : '';
   document.getElementById('ef-wt').value    = row ? row.wt : '';
@@ -7970,6 +8045,12 @@ function saveEquip() {
     const at = document.getElementById('ef-ammotype').value; if (at) row.ammoType = at;
     const ad = parseFloat(document.getElementById('ef-ammodmg').value); if (ad) row.ammoDmg = ad;
   }
+  const tomeKind = document.getElementById('ef-tome').value;
+  if (tomeKind) {
+    if (!_efTomeSpells.length) { alert(`A ${tomeKind} needs at least one spell inside.`); return; }
+    row.tome = { kind: tomeKind, language: document.getElementById('ef-tome-lang').value, spells: _efTomeSpells.slice(0, TOME_MAX_SPELLS[tomeKind]) };
+  }
+  if (document.getElementById('ef-fireproof').checked) row.fireproof = true;
   if (editingEquipIndex !== null) EQUIPMENT[editingEquipIndex] = row;
   else EQUIPMENT.push(row);
   writeConfigToDisk();
@@ -7994,7 +8075,8 @@ function buildEquipManagerTable() {
   tbody.innerHTML = '';
   _alphaSort(EQUIPMENT, 'name').forEach((row, i) => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${row.name}</td><td>${row.wt}</td><td>${formatMoney(row.price)}</td><td>${row.wearSlot || '—'}</td><td>${row.enchant ? '✨ ' + _paEsc(row.enchant) : '—'}</td><td>${row.ammoFor ? '🏹 ' + _paEsc(row.ammoFor) + (row.ammoType ? ' · ' + _paEsc(row.ammoType) : '') + (row.ammoDmg ? ' · ' + (row.ammoDmg > 0 ? '+' : '') + row.ammoDmg + ' dmg' : '') : '—'}</td>
+    const tomeTag = row.tome ? `<div style="font-size:0.72rem;color:var(--text-dim);">${row.tome.kind === 'book' ? '📖 Spell book' : '📜 Scroll'} (${_paEsc(row.tome.language)}): ${row.tome.spells.map(_paEsc).join(', ')}${row.fireproof ? ' · fireproof' : ''}</div>` : '';
+    tr.innerHTML = `<td>${row.name}${tomeTag}</td><td>${row.wt}</td><td>${formatMoney(row.price)}</td><td>${row.wearSlot || '—'}</td><td>${row.enchant ? '✨ ' + _paEsc(row.enchant) : '—'}</td><td>${row.ammoFor ? '🏹 ' + _paEsc(row.ammoFor) + (row.ammoType ? ' · ' + _paEsc(row.ammoType) : '') + (row.ammoDmg ? ' · ' + (row.ammoDmg > 0 ? '+' : '') + row.ammoDmg + ' dmg' : '') : '—'}</td>
       <td><button class="btn" style="padding:4px 10px;font-size:0.78rem;" onclick="openEquipForm(${i})">Edit</button>
       <button class="remove-btn" onclick="deleteEquip(${i})">✕</button></td>`;
     tbody.appendChild(tr);
@@ -9578,7 +9660,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218l';
+const VERSION = 'v0.1.20261219a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -13953,6 +14035,7 @@ function _spellSkillBonus(ent, spell) {
 // experience); the stat-vs-Difficulty term is specific to whether THIS
 // spell is a good match for THIS caster right now.
 function _spellPerRoundBonus(ent, spell) {
+  if (_tomeActiveFor(ent, spell)) return _tomePerRound(ent, _tomeCast.language); // read from a book: literacy sets the pace
   const statVal = ent?.attrs?.[spell.difficultyStat] || 0;
   const knowledgeLevelTerm = (ent?.attrs?.Knowledge || 0) * 0.5 + (ent?.level || 1) * 3;
   return _spellSkillBonus(ent, spell) + _spellStatTerm(statVal, spell.difficultyValue) + knowledgeLevelTerm;
@@ -13983,7 +14066,7 @@ function _castOdds(ent, spell, roundsWaited) {
   return _castUnhurried() ? _spellSuccessCap(ent, spell) : _spellSuccessRoll(ent, spell, roundsWaited);
 }
 function _spellSuccessRoll(ent, spell, roundsWaited) {
-  const raw = _spellRawAccum(ent, spell, roundsWaited) * (_spellIsQuick(ent, spell) ? 2 : 1); // Quick Cast doubles it
+  const raw = _spellRawAccum(ent, spell, roundsWaited) * (_spellIsQuick(ent, spell) && !_tomeActiveFor(ent, spell) ? 2 : 1); // Quick Cast doubles it
   return Math.max(1, Math.min(_spellSuccessCap(ent, spell), Math.round(raw)));
 }
 
@@ -14170,7 +14253,11 @@ function _openSpellPickerModal(combatantId) {
   title.textContent = `${ent.name} — Choose a Spell`;
   card.appendChild(title);
 
-  if (!known.length) {
+  // Books and scrolls in hand: their spells can be read and cast too (reader's Literacy sets the odds).
+  let tomeEntries = [];
+  for (const b of _heldTomes(ent)) for (const sp of b.tome.spells) { const spell = SPELLS.find(x => x.name === sp); if (spell) tomeEntries.push({ book: b.name, language: b.tome.language, spell }); }
+  if (_castUnhurried()) tomeEntries = tomeEntries.filter(t => !_spellIsDamaging(t.spell));
+  if (!known.length && !tomeEntries.length) {
     const empty = document.createElement('div');
     empty.style.cssText = 'font-size:0.8rem;color:var(--text-dim);text-align:center;';
     empty.textContent = hiddenDamaging ? 'No non-combat spells known.' : 'No spells known.';
@@ -14208,6 +14295,7 @@ function _openSpellPickerModal(combatantId) {
       // spell), keep concentrating for better odds (Done), move first, or
       // cancel. Releasing is what ends the round (see atCompleteCast).
       overlay.remove();
+      _tomeCast = null;
       await atCastSpell(combatantId, spell.name);
       if (_atIsCombatActive()) atOpenActionDialog(combatantId); else atOpenExploreDialog(combatantId);
     };
@@ -14238,6 +14326,38 @@ function _openSpellPickerModal(combatantId) {
     line.appendChild(info);
     card.appendChild(line);
     card.appendChild(detail);
+  });
+  let lastBook = null;
+  tomeEntries.forEach(t => {
+    const { spell } = t;
+    if (lastBook !== t.book) {
+      lastBook = t.book;
+      const head = document.createElement('div');
+      head.style.cssText = 'font-size:0.78rem;color:var(--gold2);font-weight:bold;margin-top:6px;';
+      head.textContent = `📖 ${t.book} — written in ${t.language}`;
+      card.appendChild(head);
+    }
+    const notBuilt = spell.targetType === 'Item' || (spell.targetType === 'Area' && !_BUILT_AOE_SHAPES.includes(spell.aoeShape));
+    const canRead = _literacyPct(ent, t.language) > 0;
+    const saved = _tomeCast;
+    _tomeCast = { ref: ent.ref, spellName: spell.name, book: t.book, language: t.language };
+    const pct = _castOdds(ent, spell, 1), perRd = Math.round(_spellPerRoundBonus(ent, spell)), cost = _spellQuintCost(ent, spell);
+    _tomeCast = saved;
+    const row = document.createElement('button');
+    row.disabled = notBuilt || !canRead;
+    row.style.cssText = `display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 12px;border-radius:5px;font-family:var(--ui-font);font-size:0.82rem;text-align:left;
+      border:1px solid ${row.disabled ? 'var(--border)' : 'var(--gold)'};background:${row.disabled ? 'var(--bg3)' : 'rgba(201,168,76,0.10)'};color:${row.disabled ? 'var(--text-dim)' : 'var(--text)'};cursor:${row.disabled ? 'not-allowed' : 'pointer'};opacity:${row.disabled ? '0.5' : '1'};`;
+    row.title = !canRead ? `You can't read ${t.language}: it needs the ${WRITTEN_LANGUAGES[t.language]} education.` : `Reading builds about ${perRd}%/round (half your ${t.language} literacy)${_castUnhurried() ? '' : '; the longer you read, the better the odds'}.`;
+    row.innerHTML = `<span>${_paEsc(spell.name)} <span style="font-size:0.68rem;color:var(--text-dim);">(${_paEsc(spell.magicClass)} · ${_paEsc(spell.targetType)})</span></span>
+      <span style="font-size:0.72rem;white-space:nowrap;">${canRead ? pct + '%' + (_castUnhurried() ? '' : ' rd1') : "can't read"} · ${cost}${spell.maintained ? '/rd' : ''}q</span>`;
+    row.onclick = async () => {
+      if (row.disabled) return;
+      overlay.remove();
+      _tomeCast = { ref: ent.ref, spellName: spell.name, book: t.book, language: t.language };
+      await atCastSpell(combatantId, spell.name);
+      if (_atIsCombatActive()) atOpenActionDialog(combatantId); else atOpenExploreDialog(combatantId);
+    };
+    card.appendChild(row);
   });
 
   const cancel = document.createElement('button');
@@ -16340,6 +16460,9 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
   if (_ench) spell = { ...spell, _ench };
   const casterEnt = getEntity(casterCid);
   if (!casterEnt) { showToast('Could not load caster.', 'error'); return; }
+  if (_tomeCast && _tomeCast.ref === casterEnt.ref && _tomeCast.spellName === spellName && !_tomeActiveFor(casterEnt, spell)) {
+    _tomeCast = null; showToast(`You need to be holding the book or scroll to read ${spellName} from it.`, 'warn'); return;
+  }
 
   // The cast is committed now (target chosen) — the windup is spent. Until here
   // it stayed in place so Esc could back out of targeting.
@@ -16349,6 +16472,9 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
   const roundsWaited = _castPendingRounds;
   const unhurried = _castUnhurried();
   const castThreshold = _ench ? _enchantPct(_ench.ench) : _castOdds(casterEnt, spell, roundsWaited);
+  const _fromTome = _tomeActiveFor(casterEnt, spell) ? _tomeCast.book : null;
+  _tomeCast = null; // spent with this cast
+  if (_fromTome) logCombat(`${casterEnt.name} reads ${spell.name} from ${_fromTome}.`, 'roll');
 
   // Attack-type spells with a Hit Formula collapse the casting check and the
   // hit roll into ONE roll instead of two sequential ones — the same roll
