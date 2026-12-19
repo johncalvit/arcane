@@ -3171,3 +3171,18 @@ test('Walls', 'holding Ctrl locks the next wall point to horizontal or vertical 
     T.eq(_wallConstrain({ ctrlKey: true }, 50, 60), { x: 50, y: 60 }, 'first point is free');
   } finally { wallDrawPoints = saved; }
 });
+test('Clock', 'passing time heals a Regenerating character a round per 3 seconds, capped at a minute while a spell is maintained', async T => {
+  T.map(); T.fakeWrites();
+  const tok = T.token('regenTok', 50, 50, 'creature', 'ZZR1');
+  T.stub('getConditions', id => new Set(id === tok.id ? ['regenerating', 'maintaining:x'] : []));
+  T.stub('getEntity', ref => ({ ref, name: 'Nev', damage: { toughness: 30, blood: 5 } }));
+  const calls = [];
+  T.stub('applyRegenTick', async (ent, a, b) => { calls.push([a, b]); });
+  T.stub('logCombat', () => {});
+  await _regenForTimePass(60);
+  T.eq(calls, [[20, 20]], 'a minute is 20 rounds');
+  calls.length = 0; await _regenForTimePass(600);
+  T.eq(calls, [[20, 20]], 'maintained spell heals no more than a minute');
+  calls.length = 0; await _regenForTimePass(2);
+  T.eq(calls, [], 'under a round does nothing');
+});

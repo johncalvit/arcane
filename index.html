@@ -9577,7 +9577,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218j';
+const VERSION = 'v0.1.20261218k';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11207,10 +11207,30 @@ async function advanceGameClock(delta, opts) {
   _applyMapLighting(true);
   const { error } = await sb.from('campaigns').update({ game_seconds: gameSeconds }).eq('id', currentCampaignId);
   if (error) _writeErrorToast(error, 'campaigns (game clock)');
+  // Time passing in Explore mode heals the Regenerating, a round's worth for every 3 seconds, before any spell ends.
+  if (!opts.silent) await _regenForTimePass(moved);
   // Nobody can sustain a spell across more than a minute of passing time: maintained spells end.
   if (moved > 60 && !opts.silent) await _endMaintainedSpellsForTimePass();
   await _expireSpellEffects();
   return true;
+}
+// Regenerating restores 1 Toughness and 1 Blood a round in combat; out of combat the clock applies those rounds in one go.
+// A maintained spell (Regenerate Self) can't run past a minute, so it heals for at most 20 rounds.
+async function _regenForTimePass(movedSecs) {
+  const rounds = Math.floor(movedSecs / COMBAT_ROUND_SECONDS);
+  if (rounds < 1) return;
+  for (const t of Object.values(mapTokens || {})) {
+    const conds = getConditions(t.id);
+    if (!conds.has('regenerating')) continue;
+    const maintained = [...conds].some(c => c.startsWith('maintaining:'));
+    const n = maintained ? Math.min(rounds, Math.floor(60 / COMBAT_ROUND_SECONDS)) : rounds;
+    const ent = getEntity(_tokenCid(t));
+    if (!ent) continue;
+    const t0 = ent.damage.toughness || 0, b0 = ent.damage.blood || 0;
+    if (!t0 && !b0) continue;
+    await applyRegenTick(ent, n, n);
+    logCombat(`${ent.name} regenerates ${Math.min(n, t0)} Toughness and ${Math.min(n, b0)} Blood.`, 'roll');
+  }
 }
 async function _endMaintainedSpellsForTimePass() {
   for (const t of Object.values(mapTokens || {})) {
