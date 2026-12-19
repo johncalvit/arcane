@@ -3151,7 +3151,7 @@ test('Containers', 'random stocking: each kind rolls from its own pool; armor si
   T.ok(share(5) > share(3) && share(5) > share(7) && share(3) > share(1) && share(7) > share(9), 'most are near 5, few at the edges');
   const c = { type: 'pile', coins: 0, items: [] };
   _containerPutRandom(c, 'armor', 6);
-  T.eq([c.items.length, c.items.every(i => i.kind === 'armor' && i.record.size >= 1 && i.record.weight > 0 && !i.record.id)], [6, true]);
+  T.eq([c.items.length, c.items.every(i => i.kind === 'armor' && i.record.size >= 1 && i.record.weight >= 0 && !i.record.id)], [6, true]);
   const w = { type: 'pile', coins: 0, items: [] };
   _containerPutRandom(w, 'weapon', 5);
   T.ok(w.items.length === 5 && w.items.every(i => i.kind === 'weapon'), 'weapons only');

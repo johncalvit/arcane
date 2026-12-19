@@ -9458,6 +9458,7 @@ function _doNewCharacter() {
   buildArmorFields(); // rebuilds each slot's options against the now-empty owned list
   buildStorageSection();
   recalc();
+  buildWornFields();
   _charMarkClean(); // a blank sheet has nothing to save yet
 }
 
@@ -9577,7 +9578,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218k';
+const VERSION = 'v0.1.20261218l';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10949,6 +10950,8 @@ function applyCharacterData(data) {
     renderHandActions('right');
     renderHandActions('left');
   }
+  // The Active Enchantments list reads the hands, which are only settled now (it was built earlier from the previous character's).
+  buildWornFields();
 
   // Avatar
   setAvatarUrl(data.avatarUrl || '');
