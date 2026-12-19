@@ -3225,3 +3225,19 @@ test('Tomes', 'a reader short of reserves drains Quintessence, Stamina and Tough
   T.eq(await _tomeCollapse(full, spell), false, 'enough reserves: no collapse');
   T.eq(calls, [], 'nothing paid here');
 });
+test('Characters', 'Monster NPC unlocks monster species and shows under its own filter, not under NPCs', async T => {
+  const mon = Object.keys(RACE_DATA).find(k => RACE_DATA[k].monsterOnly);
+  T.ok(mon, 'there is a monster-only species to test with');
+  const chk = document.getElementById('is-monsternpc-chk'), tmpl = document.getElementById('is-template-chk'), sel = document.getElementById('sel-race');
+  const was = [chk.checked, tmpl.checked, sel.value];
+  try {
+    chk.checked = false; tmpl.checked = false; buildCharSelects();
+    T.ok(![...sel.options].some(o => o.value === mon), 'an ordinary character cannot pick a monster species');
+    chk.checked = true; buildCharSelects();
+    T.ok([...sel.options].some(o => o.value === mon), 'a Monster NPC can');
+    chk.checked = false; buildCharSelects();
+    applyCharacterData({ name: 'Zz Orc Captain', race: mon, stats: { MonsterNpc: true } });
+    T.eq([chk.checked, sel.value], [true, mon], 'loading a saved Monster NPC restores the box and its species');
+    T.eq(gatherCharacterData().monsterNpc, true, 'and it is saved');
+  } finally { chk.checked = was[0]; tmpl.checked = was[1]; buildCharSelects(); sel.value = was[2]; }
+});
