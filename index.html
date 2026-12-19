@@ -9673,7 +9673,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261219b';
+const VERSION = 'v0.1.20261219c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -26733,8 +26733,12 @@ function importMapWalls(input) {
   input.value = '';
   if (!file) return;
   const fr = new FileReader();
-  fr.onload = () => {
-    const r = _wallsFromImport(String(fr.result || ''));
+  fr.onload = () => _importWallsText(String(fr.result || ''));
+  fr.readAsText(file);
+}
+function _importWallsText(text) {
+  {
+    const r = _wallsFromImport(text);
     if (r.error) { showToast(r.error, 'warn'); return; }
     if (!r.walls.length) { showToast('No usable walls in that file' + (r.skipped ? ` (${r.skipped} skipped).` : '.'), 'warn'); return; }
     const have = mapWalls.filter(w => !w.maxHp).length;
@@ -26751,9 +26755,30 @@ function importMapWalls(input) {
     if (typeof drawFog === 'function') drawFog();
     showToast(`${replace ? 'Replaced with' : 'Added'} ${r.walls.length} walls.`, 'success');
     _openManageWallsModal();
-  };
-  fr.readAsText(file);
+  }
 }
+// Wall detection from the map picture: the Wall Tracer tool, opened over the map and fed this map's image. "Send to map" returns
+// its walls here and they go through the same import (replace or add) as a file.
+function _openWallTracer() {
+  const src = document.getElementById('map-img')?.getAttribute('src');
+  if (!src) { showToast('Open a map first.', 'warn'); return; }
+  document.getElementById('wall-tracer-modal')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'wall-tracer-modal';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:3200;background:rgba(0,0,0,0.85);display:flex;flex-direction:column;';
+  ov.innerHTML = `<div style="display:flex;justify-content:flex-end;padding:6px 10px;"><button style="padding:5px 14px;border-radius:5px;cursor:pointer;border:1px solid var(--border);background:var(--bg3);color:var(--text-dim);" onclick="_closeWallTracer()">Close</button></div>
+    <iframe id="wall-tracer-frame" src="tools/wall-tracer.html?embed=1" style="flex:1;border:0;width:100%;background:#14110d;"></iframe>`;
+  document.body.appendChild(ov);
+  const frame = document.getElementById('wall-tracer-frame');
+  frame.onload = () => frame.contentWindow.postMessage({ type: 'gt-load-image', url: new URL(src, location.href).href }, location.origin);
+}
+function _closeWallTracer() { document.getElementById('wall-tracer-modal')?.remove(); }
+window.addEventListener('message', e => {
+  if (e.origin !== location.origin || !e.data || e.data.type !== 'gt-walls' || typeof e.data.json !== 'string') return;
+  if (!document.getElementById('wall-tracer-modal') || !isGM()) return;
+  _closeWallTracer();
+  _importWallsText(e.data.json);
+});
 
 async function _openManageWallsModal() {
   const existing = document.getElementById('manage-walls-modal');
@@ -26841,6 +26866,7 @@ async function _openManageWallsModal() {
   const ioBtnCss = `padding:6px 14px;border-radius:5px;cursor:pointer;font-family:var(--ui-font);font-size:0.75rem;border:1px solid var(--gold);background:var(--bg3);color:var(--gold2);`;
   ioRow.innerHTML = `<button style="${ioBtnCss}" title="Save this map's walls and doors as a file" onclick="exportMapWalls()">Export walls</button>
     <button style="${ioBtnCss}" title="Load walls from a file (made by Export, or traced with tools/wall-tracer.html)" onclick="document.getElementById('walls-import-input').click()">Import walls</button>
+    <button style="${ioBtnCss}" title="Find the walls from this map's picture: adjust the detection sliders until the lines sit on the walls, then send them here" onclick="_openWallTracer()">Detect walls from image</button>
     <input type="file" id="walls-import-input" accept=".json,application/json" style="display:none" onchange="importMapWalls(this)">`;
   card.appendChild(ioRow);
 

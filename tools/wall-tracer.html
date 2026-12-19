@@ -337,10 +337,12 @@ function draw(mask) {
 
 function loadImage(src, name) {
   const im = new Image();
+  if (/^https?:/i.test(src)) im.crossOrigin = 'anonymous'; // a hosted map needs this for its pixels to be readable
   im.onload = () => {
     img = im; W = im.naturalWidth; H = im.naturalHeight; fileName = (name || 'map').replace(/\.[^.]+$/, '');
     const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const x = c.getContext('2d'); x.drawImage(im, 0, 0); imgData = x.getImageData(0, 0, W, H);
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    try { imgData = x.getImageData(0, 0, W, H); } catch (err) { $('stats').textContent = 'The browser would not let this page read the map picture. Download the map and pick it with the Map image button.'; return; }
     run();
   };
   im.onerror = () => { $('stats').textContent = 'Could not open that image.'; };
@@ -349,6 +351,17 @@ function loadImage(src, name) {
 
 function exportJson() {
   return JSON.stringify({ format: 'grim-toll-walls', version: 1, source: fileName, walls }, null, 1);
+}
+// Opened inside Grim Toll (?embed=1): the game hands over the current map's picture, and Send to map returns the walls to it.
+if (/[?&]embed=1/.test(location.search)) {
+  const send = document.createElement('button'); send.textContent = 'Send walls to map'; send.id = 'send';
+  send.onclick = () => { if (!walls.length) { $('stats').textContent = 'No walls found yet.'; return; } parent.postMessage({ type: 'gt-walls', json: exportJson() }, location.origin); };
+  $('dl').parentNode.insertBefore(send, $('dl'));
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin || !e.data || e.data.type !== 'gt-load-image' || typeof e.data.url !== 'string') return;
+    $('stats').textContent = 'Loading the map picture...';
+    loadImage(e.data.url, 'map');
+  });
 }
 $('file').onchange = e => { const f = e.target.files[0]; if (f) loadImage(URL.createObjectURL(f), f.name); };
 let deb = null;
