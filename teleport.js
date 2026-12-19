@@ -80,6 +80,8 @@ async function _teleportMove(casterCid, spell, xPct, yPct) {
   if (conds.includes('webbed')) await setCondition(token.id, 'webbed', false);
   const bearer = conds.find(c => c.startsWith('borneby:'));
   if (bearer) await atSetCarry(bearer.slice('borneby:'.length), casterCid, false);
+  // shimmering columns where the caster leaves and arrives (see SPELL EFFECTS in index.html)
+  if (typeof spellFx === 'function' && _sfxCastFx(spell) !== 'none') spellFx({ kind: 'teleport', token: token.id, from: { x: token.x_pct, y: token.y_pct }, to: { x: xPct, y: yPct } });
   await _moveTokenTo(token, xPct, yPct);
   logCombat(`${ent?.name || token.label} teleports (${spell.name}).`, 'good');
   if (mishap && ent) {

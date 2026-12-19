@@ -3048,6 +3048,103 @@ test('Spell effects', 'the moments that play: a hold breaking shatters, a failed
   await _wakeOnHurt('creature::ogre');
   T.eq(fx, [['tighten', 'orc'], ['shatter', 'orc'], ['wake', 'ogre']]);
 });
+test('Spell effects', 'a sleeper\'s markers stay inside its own token circle; Sleep\'s mist is clipped to the real radius', async T => {
+  T.map();
+  const keep = { map: activeMapId, sc: mapScale };
+  activeMapId = 'm-test'; mapScale = 1;
+  const canvas = document.getElementById('map-canvas');
+  const mk = id => { T.token(id, 30, 30); const d = document.createElement('div'); d.id = 'token-' + id; d.className = 'map-token'; canvas.appendChild(d); return d; };
+  try {
+    T.stub('_sfxReduced', () => false);
+    const el = mk('T_ogre'), tp = getTokenSize(mapTokens.T_ogre);
+    mapTokens.T_ogre.conditions = ['asleep'];
+    _sfxSyncToken('T_ogre');
+    const zz = el.querySelector(':scope > .sfx-zzz'), ring = el.querySelector(':scope > .sfx-sleepring');
+    T.ok(el.classList.contains('sfx-asleep'), 'the art dims');
+    T.ok(ring && parseFloat(ring.style.width) === tp, 'the ring sits on the token\'s own rim, no wider');
+    const top = parseFloat(zz.style.top), rise = parseFloat(zz.style.getPropertyValue('--sfx-zy')), sway = parseFloat(zz.style.getPropertyValue('--sfx-zx'));
+    T.ok(top < tp && top + rise >= 0, 'the z\'s rise within the token, not above it');
+    T.ok(Math.abs(sway) <= tp * 0.15, 'and barely sway sideways');
+    mapTokens.T_ogre.conditions = [];
+    _sfxSyncToken('T_ogre');
+    T.ok(!el.classList.contains('sfx-asleep') && !el.querySelector('.sfx-sleepring') && !el.querySelector('.sfx-zzz'), 'all gone on waking');
+    const g = _spellFxShow({ kind: 'mist', x: 50, y: 50, r: 15, mapId: 'm-test' }), R = 15 * mapScalePPF;
+    const clip = g.querySelector('clipPath circle');
+    T.ok(clip && Math.abs(parseFloat(clip.getAttribute('r')) - R) < 0.01, 'clipped to the spell radius');
+    T.eq(g.querySelectorAll('[clip-path] circle').length, 5, 'every puff is inside the clip');
+    T.ok(g.querySelector('.sfx-edge'), 'and the edge is drawn');
+  } finally {
+    activeMapId = keep.map; mapScale = keep.sc;
+    document.getElementById('sfx-top')?.remove(); document.getElementById('sfx-ground')?.remove();
+  }
+});
+test('Spell effects', 'cones and beams start at the caster and point where the spell was aimed', async T => {
+  T.map();
+  const keep = { ch: mapChannel, map: activeMapId };
+  const sent = [];
+  mapChannel = { send: m => sent.push(m.payload) }; activeMapId = 'm-test';
+  try {
+    T.stub('_sfxReduced', () => false);
+    const caster = { tokenId: 'T_mage' }, from = { xPct: 20, yPct: 20 };
+    _sfxAfterCast({ name: 'Fire Rose', targetType: 'Area', aoeShape: 'Sector', aoeSize: '45°, 15 ft radius', damageMax: 8, damageCategory: 'burn' }, caster, from, { xPct: 40, yPct: 20 });
+    _sfxAfterCast({ name: 'Lightning Bolt', targetType: 'Area', aoeShape: 'Line', aoeSize: '60 ft long, 5 ft wide', damageMax: 10, damageCategory: 'shock' }, caster, from, { xPct: 20, yPct: 60 });
+    _sfxAfterCast({ name: 'Ice Shield', targetType: 'Area', aoeShape: 'Line', aoeSize: '10 ft long, 1 ft wide' }, caster, from, { xPct: 20, yPct: 60 });
+    _sfxAfterCast({ name: 'Quiet Cone', targetType: 'Area', aoeShape: 'Sector', aoeSize: '90°, 10 ft radius', damageMax: 3, castFx: 'none' }, caster, from, { xPct: 40, yPct: 20 });
+    T.eq(sent.map(f => [f.kind, f.x, f.y, f.r || f.len, f.spread || f.w, f.dmg]),
+      [['cone', 20, 20, 15, 45, true], ['beam', 20, 20, 60, 5, true], ['beam', 20, 20, 10, 1, false]]);
+    T.ok(Math.abs(sent[0].ang) < 1e-9, 'aimed east');
+    T.ok(Math.abs(sent[1].ang - Math.PI / 2) < 1e-9, 'aimed south');
+    const ground = document.getElementById('sfx-ground');
+    T.ok(ground.querySelector('.sfx-fan path') && ground.querySelectorAll('.sfx-fan line').length === 5, 'a cone with flame tongues');
+    T.ok(ground.querySelector('.sfx-fan rect') && ground.querySelectorAll('path.sfx-draw').length === 4, 'two beams, each with a glow and a core');
+  } finally {
+    mapChannel = keep.ch; activeMapId = keep.map;
+    document.getElementById('sfx-top')?.remove(); document.getElementById('sfx-ground')?.remove();
+  }
+});
+test('Spell effects', 'a teleport plays a column where the caster leaves and where they arrive, unless its spell is set to none', async T => {
+  T.map(); T.fakeWrites();
+  const fx = [];
+  T.stub('spellFx', f => fx.push(f));
+  T.stub('_moveTokenTo', async (tok, x, y) => { tok.x_pct = x; tok.y_pct = y; });
+  T.stub('logCombat', () => {});
+  T.token('T_mage', 10, 10);
+  T.stub('_pathFindToken', () => mapTokens.T_mage);
+  T.stub('getEntity', () => ({ name: 'Zed' }));
+  await _teleportMove('character::mage', { name: 'Blink', teleportFt: 30 }, 30, 10);
+  T.eq(fx.map(f => [f.kind, f.token, f.from, f.to]), [['teleport', 'T_mage', { x: 10, y: 10 }, { x: 30, y: 10 }]]);
+  await _teleportMove('character::mage', { name: 'Quiet Step', teleportFt: 30, castFx: 'none' }, 40, 10);
+  T.eq(fx.length, 1, 'castFx none: no columns');
+  T.eq([mapTokens.T_mage.x_pct, mapTokens.T_mage.y_pct], [40, 10], 'the move itself still happens');
+});
+test('Spell effects', 'a caster mid-windup gets a glyph in the color of the spell\'s magic, growing each round, gone on release', async T => {
+  T.map();
+  const keep = { list: atCombatants, active: atCombatActive };
+  const canvas = document.getElementById('map-canvas');
+  const d = document.createElement('div'); d.id = 'token-T_mage'; d.className = 'map-token'; canvas.appendChild(d);
+  try {
+    T.token('T_mage', 30, 30);
+    T.stub('_pathFindToken', cid => (cid === 'character::mage' ? mapTokens.T_mage : null));
+    let round = 3;
+    T.stub('_atSharedRound', () => round);
+    T.stubObj(SPELLS, 'find', fn => [{ name: 'Hellfire', magicClass: 'Demonic' }, { name: 'Hush', magicClass: 'Arcane', castFx: 'none' }].find(fn));
+    atCombatActive = true;
+    atCombatants = [{ id: 'character::mage', slots: { full: { label: 'Casting: Hellfire', startRound: 3 } } }];
+    _sfxSyncGlyph('T_mage');
+    let gl = d.querySelector(':scope > .sfx-glyph');
+    T.ok(gl && gl.innerHTML.includes(SFX_GLYPH.Demonic), 'a red glyph for demonic magic');
+    T.eq(gl.querySelectorAll('circle').length, 2, 'first round: the plain circle');
+    round = 5; _sfxSyncGlyph('T_mage');
+    gl = d.querySelector(':scope > .sfx-glyph');
+    T.eq(gl.querySelectorAll('circle').length, 4, 'two rounds on: two more rings');
+    atCombatants[0].slots.full = null; _sfxSyncGlyph('T_mage');
+    T.ok(!d.querySelector('.sfx-glyph'), 'released: gone');
+    atCombatants[0].slots.full = { label: 'Casting: Hush', startRound: 5 }; _sfxSyncGlyph('T_mage');
+    T.ok(!d.querySelector('.sfx-glyph'), 'castFx none: no glyph');
+    atCombatants[0].slots.full = { label: 'Casting: Hellfire', startRound: 5 }; atCombatActive = false; _sfxSyncGlyph('T_mage');
+    T.ok(!d.querySelector('.sfx-glyph'), 'out of combat: no glyph');
+  } finally { atCombatants = keep.list; atCombatActive = keep.active; }
+});
 test('Containers', 'a pile or chest reads back from its marker; only a chest can be locked; junk is ignored', async T => {
   const mk = d => ({ entity_type: 'item', conditions: ['x', 'container:' + JSON.stringify(d)] });
   T.eq(_containerOf(mk({ type: 'chest', locked: true, coins: 250.4, items: [{ kind: 'weapon', record: { name: 'Mace' } }, { nope: 1 }] })),
