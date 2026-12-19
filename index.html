@@ -9573,7 +9573,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218g';
+const VERSION = 'v0.1.20261218h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -20853,7 +20853,7 @@ function tokenHtml(t) {
   // Ground items share one piece of art (unless a token carries its own avatar).
   const itemIcon = (t.entity_type === 'item' && !t.avatar_url && !contDef) ? _itemIconUrl(t.label) : '';
   const itemArt = (t.entity_type === 'item' && !t.avatar_url && !contDef) ? (itemIcon || (_lightEntryFor(t.label) ? LIGHT_TOKEN_ICON : ITEM_TOKEN_ICON)) : '';
-  const displayUrl = liveAvatar || t.avatar_url || speciesAvatar || itemArt;
+  const displayUrl = liveAvatar || t.avatar_url || speciesAvatar || itemArt || (contDef ? contDef.art : '');
   const inner = displayUrl
     ? `<img src="${displayUrl}" alt=""
          onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
@@ -28508,7 +28508,14 @@ async function _placeItemAt(name, x_pct, y_pct) {
 //          after the table has played the moment out. An emptied chest stays.
 // Looting follows the body rules: within LOOT_REACH_FT, a free hand, and in combat one item (or the coins) is the
 // whole round, on your own turn.
-const CONTAINER_TYPES = { chest: { label: 'Chest', icon: '🧰', lockable: true }, pile: { label: 'Item Pile', icon: '💰', lockable: false } };
+const CONTAINER_TYPES = {
+  chest: { label: 'Chest', icon: '🧰', art: 'container_chest.png', lockable: true },
+  pile:  { label: 'Item Pile', icon: '💰', art: 'container_pile.png', lockable: false },
+};
+// The picture for a container's panel and loot window (the emoji stands in if the file is missing).
+function _containerArtHtml(def, px) {
+  return `<img src="${def.art}" alt="" style="width:${px}px;height:${px}px;object-fit:contain;" onerror="this.replaceWith(document.createTextNode('${def.icon}'))">`;
+}
 function _containerOf(token) {
   if (!token || token.entity_type !== 'item') return null;
   const m = (Array.isArray(token.conditions) ? token.conditions : []).find(c => typeof c === 'string' && c.startsWith('container:'));
@@ -28643,7 +28650,7 @@ function _containerRender() {
   const rows = _containerRows(c);
   const coins = c.coins ? `<tr><td>💰 ${_paEsc(formatMoney(c.coins))}</td><td></td><td style="text-align:right;"><button class="btn" style="padding:4px 12px;font-size:0.78rem;" onclick="containerTakeCoins()">Take</button></td></tr>` : '';
   ov.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:18px 20px;min-width:340px;max-width:92vw;max-height:84vh;overflow:auto;font-family:var(--ui-font);color:var(--text);box-shadow:0 8px 30px rgba(0,0,0,0.6);">
-      <h3 style="margin:0 0 2px;">${def.icon} ${_paEsc(def.label)}</h3>
+      <h3 style="margin:0 0 2px;display:flex;align-items:center;gap:8px;">${_containerArtHtml(def, 44)} ${_paEsc(def.label)}</h3>
       <div style="font-size:0.75rem;color:var(--text-dim);margin-bottom:10px;">${combat ? 'In combat: taking one item (or the coins) is your whole round.' : 'Out of combat: take whatever you want.'}
         ${_paEsc(looter?.name || 'You')} is carrying ${Math.round(((looter?.carriedWeight || 0) - (looter?.attrs?._weight || 0)) * 10) / 10} lbs of gear.</div>
       ${rows || coins ? `<table class="loadout-table" style="width:100%;"><tbody>${coins}${rows}</tbody></table>` : '<div style="color:var(--text-dim);font-style:italic;margin:8px 0;">Nothing here.</div>'}
@@ -28826,7 +28833,7 @@ function renderContainerPanel(token) {
   el.innerHTML = `
     <button onclick="backToMyCharacter()" style="font-size:0.7rem;color:var(--text-dim);background:none;border:1px solid var(--border);border-radius:3px;padding:2px 8px;cursor:pointer;margin-bottom:10px;">← Back</button>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
-      <div style="font-size:1.6rem;">${def.icon}</div>
+      <div style="font-size:1.6rem;">${_containerArtHtml(def, 56)}</div>
       <div style="font-size:1rem;color:var(--gold2);font-weight:bold;">${_paEsc(def.label)}${c.locked ? ' 🔒' : ''}</div>
     </div>
     <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:4px;">${c.type === 'pile' ? 'Anyone close enough can take what they like.' : (c.locked ? 'Locked.' : 'Unlocked.')}</div>
