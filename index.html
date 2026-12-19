@@ -3970,6 +3970,7 @@ function _builderKnownSpells() {
 // empty buttons).
 let spellBookFilter = 'All';
 let spellBookType = 'All';
+let spellBookHome = 'Any'; // only spells at home for this class (its own school, or listed for it in Game Config)
 var _spellBookOpen = new Set(); // spells whose detail card is expanded in the learn list
 function toggleSpellBookDetail(name) {
   if (_spellBookOpen.has(name)) _spellBookOpen.delete(name); else _spellBookOpen.add(name);
@@ -3996,6 +3997,15 @@ function buildSpellBookFilters() {
     ${['All', ...types].map(t => `<option value="${_paEsc(t)}"${t === spellBookType ? ' selected' : ''}>${_paEsc(t)}</option>`).join('')}</select>`;
   label.querySelector('select').onchange = e => { spellBookType = e.target.value; buildSpellBookPanel(); };
   container.appendChild(label);
+  // Third filter: spells at home for a class (its own school plus any listed for it, like a Monk's or Scout's short list).
+  if (spellBookHome !== 'Any' && !TECHNIQUE_CLASSES.includes(spellBookHome)) spellBookHome = 'Any';
+  const home = document.createElement('label');
+  home.style.cssText = label.style.cssText;
+  home.title = 'Show only the spells this class casts at the normal cost: its own school, plus any spells listed for it in Game Config.';
+  home.innerHTML = `At home for <select id="spellbook-home" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:4px;font-family:var(--ui-font);font-size:0.8rem;padding:2px 4px;">
+    ${['Any', ...TECHNIQUE_CLASSES].map(c => `<option value="${_paEsc(c)}"${c === spellBookHome ? ' selected' : ''}>${_paEsc(c === 'Any' ? 'Any class' : c)}</option>`).join('')}</select>`;
+  home.querySelector('select').onchange = e => { spellBookHome = e.target.value; buildSpellBookPanel(); };
+  container.appendChild(home);
 }
 
 // The Character Builder's interactive Spell Book tab: a Memory Points bar
@@ -4048,7 +4058,8 @@ function buildSpellBookPanel(attrs) {
   const filtered = (spellBookFilter === 'All' ? SPELLS
     : spellBookFilter === 'Known' ? SPELLS.filter(s => characterKnownSpells.includes(s.name))
     : SPELLS.filter(s => s.magicClass === spellBookFilter))
-    .filter(s => spellBookType === 'All' || s.spellType === spellBookType);
+    .filter(s => spellBookType === 'All' || s.spellType === spellBookType)
+    .filter(s => spellBookHome === 'Any' || _classSpellMatch(spellBookHome, s));
 
   if (!filtered.length) {
     container.innerHTML = '<p style="color:var(--text-dim);font-size:0.85rem;">No spells match this filter.</p>';
@@ -9680,7 +9691,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261219d';
+const VERSION = 'v0.1.20261219e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not

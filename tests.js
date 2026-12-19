@@ -3241,3 +3241,15 @@ test('Characters', 'Monster NPC unlocks monster species and shows under its own 
     T.eq(gatherCharacterData().monsterNpc, true, 'and it is saved');
   } finally { chk.checked = was[0]; tmpl.checked = was[1]; buildCharSelects(); sel.value = was[2]; }
 });
+test('Spells', 'the Spell Book "at home for" filter keeps a class\'s own school and the spells listed for it', async T => {
+  const sp = SPELLS.find(s => s.magicClass);
+  const savedAlso = sp.alsoClasses, savedFilter = spellBookHome;
+  try {
+    sp.alsoClasses = ['Monk'];
+    T.ok(_classSpellMatch('Monk', sp), 'listed for Monk');
+    T.ok(!_classSpellMatch('Warrior', sp) || CLASS_MAGIC.Warrior === sp.magicClass, 'not for an unrelated class');
+    spellBookHome = 'Monk'; buildSpellBookFilters();
+    const selEl = document.getElementById('spellbook-home');
+    T.ok(selEl && [...selEl.options].some(o => o.value === 'Scout') && selEl.value === 'Monk', 'the filter lists the classes and shows the choice');
+  } finally { sp.alsoClasses = savedAlso; spellBookHome = savedFilter; buildSpellBookFilters(); }
+});
