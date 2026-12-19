@@ -9577,7 +9577,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218i';
+const VERSION = 'v0.1.20261218j';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -25134,6 +25134,13 @@ function _wallPctToVp(pt) {
            y: (pt.y_pct / 100) * mapImgH * mapScale + mapOffsetY };
 }
 
+// Holding Ctrl while drawing a line/polygon wall locks the new segment to horizontal or vertical,
+// whichever the cursor is nearer to, measured from the previous point.
+function _wallConstrain(e, x, y) {
+  if (!e.ctrlKey || !wallDrawPoints.length) return { x, y };
+  const last = wallDrawPoints[wallDrawPoints.length - 1];
+  return Math.abs(x - last.x) >= Math.abs(y - last.y) ? { x, y: last.y } : { x: last.x, y };
+}
 function wallMouseDown(e) {
   if (!wallMode) return false;
   const vp   = document.getElementById('map-viewport');
@@ -25154,7 +25161,7 @@ function wallMouseDown(e) {
   if (_wallIsChain(shape)) {
     if (e.button === 2) { _wallCommitLine(); return true; }
     if (e.detail === 2 && wallDrawPoints.length >= 1) { _wallCommitLine(); return true; }
-    wallDrawPoints.push({ x, y });
+    wallDrawPoints.push(_wallConstrain(e, x, y));
     drawWalls(null, null);
     return true;
   }
@@ -25255,7 +25262,8 @@ function wallMouseMove(e) {
   const x = e.clientX - rect.left, y = e.clientY - rect.top;
   if (_wallIsChain(_wallShape())) {
     if (wallDrawPoints.length === 0) return;
-    drawWalls(x, y);
+    const c = _wallConstrain(e, x, y);
+    drawWalls(c.x, c.y);
   } else if (wallDragging && wallDragStart) {
     drawWalls(x, y);
   }

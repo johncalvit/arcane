@@ -3160,3 +3160,14 @@ test('Containers', 'random stocking: each kind rolls from its own pool; armor si
   for (let i = 0; i < 60; i++) { const r = _randomContainerPick('any', rng); seen.add(r.armor != null ? 'armor' : _lookupItemKind(r.name)); }
   T.ok(seen.has('armor') && seen.has('weapon') && seen.has('equipment'), 'anything covers armor, weapons and gear: ' + [...seen]);
 });
+test('Walls', 'holding Ctrl locks the next wall point to horizontal or vertical from the last point', async T => {
+  const saved = wallDrawPoints;
+  try {
+    wallDrawPoints = [{ x: 100, y: 100 }];
+    T.eq(_wallConstrain({ ctrlKey: true }, 180, 110), { x: 180, y: 100 }, 'mostly sideways -> horizontal');
+    T.eq(_wallConstrain({ ctrlKey: true }, 110, 190), { x: 100, y: 190 }, 'mostly down -> vertical');
+    T.eq(_wallConstrain({ ctrlKey: false }, 180, 110), { x: 180, y: 110 }, 'no Ctrl -> free');
+    wallDrawPoints = [];
+    T.eq(_wallConstrain({ ctrlKey: true }, 50, 60), { x: 50, y: 60 }, 'first point is free');
+  } finally { wallDrawPoints = saved; }
+});
