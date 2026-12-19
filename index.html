@@ -490,11 +490,21 @@
   @keyframes sfx-tight { 0%,100% { transform: translate(-50%,-50%) scale(1); } 50% { transform: translate(-50%,-50%) scale(.86); } }
   /* A sleeper's markers stay inside their own token circle, so it is plain who is asleep even when tokens touch:
      z's rise over the token's face (not off it), a violet ring hugs the rim and the art dims. */
-  .sfx-zzz { position: absolute; left: 50%; pointer-events: none; z-index: 3; font-family: var(--ui-font); font-weight: bold; color: #efe8ff; text-shadow: 0 0 2px #1c1340, 0 0 2px #1c1340, 0 0 5px #7a62d8; }
+  .sfx-zzz { position: absolute; left: 50%; pointer-events: none; z-index: 6; font-family: var(--ui-font); font-weight: bold; color: #efe8ff; text-shadow: 0 0 2px #1c1340, 0 0 2px #1c1340, 0 0 5px #7a62d8; }
   .sfx-zzz span { position: absolute; left: 0; bottom: 0; opacity: 0; transform: translateX(-50%); animation: sfx-z 2.7s ease-out infinite; }
   .sfx-zzz span:nth-child(2) { animation-delay: .9s; } .sfx-zzz span:nth-child(3) { animation-delay: 1.8s; }
   @keyframes sfx-z { 0% { transform: translate(-50%,0) scale(.6); opacity: 0; } 20% { opacity: 1; } 50% { transform: translate(calc(-50% + var(--sfx-zx, 4px)), calc(var(--sfx-zy, -20px) * .5)) scale(.9); }
     100% { transform: translate(calc(-50% - var(--sfx-zx, 4px)), var(--sfx-zy, -20px)) scale(1.05); opacity: 0; } }
+  .sfx-zzz.sfx-ko { color: #e4e4ea; text-shadow: 0 0 2px #111, 0 0 2px #111, 0 0 5px #666; } /* knocked out, not magically asleep */
+  /* Stunned: sparkles circling over the token's head, inside its own width. Each star runs a sideways and an up-down
+     swing a quarter-turn apart, which traces an ellipse; the depth scale makes the far side smaller. */
+  .sfx-stars { position: absolute; left: 50%; pointer-events: none; z-index: 6; transform: translateX(-50%); }
+  .sfx-stars i { position: absolute; left: 0; top: 0; font-style: normal; animation: sfx-orbx 1.6s ease-in-out infinite alternate; }
+  .sfx-stars b { display: block; transform: translate(-50%, -50%); color: #ffe48a; text-shadow: 0 0 3px #000, 0 0 6px #ffb800;
+    animation: sfx-orby 1.6s ease-in-out infinite alternate, sfx-twinkle .9s ease-in-out infinite; }
+  @keyframes sfx-orbx { from { left: 0%; } to { left: 100%; } }
+  @keyframes sfx-orby { from { transform: translate(-50%, -50%) scale(1.15); } to { transform: translate(-50%, calc(-50% + var(--sfx-oh, 10px))) scale(.7); } }
+  @keyframes sfx-twinkle { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
   .sfx-sleepring { position: absolute; left: 50%; pointer-events: none; z-index: 2; transform: translate(-50%, -50%); }
   .sfx-sleepring svg { animation: sfx-spin 14s linear infinite; }
   .map-token.sfx-asleep .token-ring img, .map-token.sfx-asleep .token-ring .token-icon { filter: saturate(.4) brightness(.72); }
@@ -517,6 +527,7 @@
   @media (prefers-reduced-motion: reduce) {
     .sfx-shackles .sfx-spin, .sfx-shackles .sfx-spin2, .sfx-shackles.sfx-tight, .map-token.sfx-jolt .token-ring { animation: none; }
     .sfx-zzz span { animation: none; opacity: 1; transform: translate(-50%, calc(var(--sfx-zy, -20px) * .5)); } .sfx-zzz span:nth-child(2), .sfx-zzz span:nth-child(3) { display: none; }
+    .sfx-stars i, .sfx-stars b { animation: none; }
     .sfx-sleepring svg, .sfx-glyph .sfx-spin, .sfx-glyph .sfx-spin2, .sfx-glyph .sfx-breathe, .map-token.sfx-materialize .token-ring { animation: none; }
   }
   @keyframes map-ping-pulse { 0%{transform:translate(-50%,-50%) scale(.2);opacity:.95} 100%{transform:translate(-50%,-50%) scale(1);opacity:0} }
@@ -9600,7 +9611,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218k';
+const VERSION = 'v0.1.20261218l';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -20261,7 +20272,7 @@ function _blowbackFx(tok, fromPct, text, slam) {
 // (_sfxSyncToken, _sfxSyncTethers, _sfxSyncGlyph):
 //   a lockon: marker draws a crackling tether from caster to target; Paralyzed with a resave: marker draws turning rune
 //   shackles; Asleep draws z's rising over the token, a violet ring on its rim and dims its art, all inside the token's
-//   own circle; a caster mid-windup ("Casting: X") gets a turning rune circle underneath, in the color of the spell's
+//   own circle; Unconscious (not asleep, not dead) draws grey z's; Stunned draws sparkles circling over the head; a caster mid-windup ("Casting: X") gets a turning rune circle underneath, in the color of the spell's
 //   magic, brighter for each round it has been forming.
 // A spell's Cast Animation (spell.castFx) can be 'none' to switch all of its passing effects off.
 const SFX_COLORS = { shock: '#a8dcff', burn: '#ff8a3d', freeze: '#8ff3ff', corrode: '#9be35a', crush: '#e2cfa6', slash: '#ececec', pierce: '#ececec' };
@@ -20517,16 +20528,18 @@ function _sfxSyncToken(tokenId) {
   } else if (!held && sh) { sh.remove(); sh = null; }
   if (sh) { sh.style.width = sh.style.height = (tp * 1.75) + 'px'; sh.style.top = (tp / 2) + 'px'; }
   // Asleep: everything stays inside the sleeper's own circle (tokens often touch, so nothing may spill onto a neighbor).
-  const asleep = conds.has('asleep');
+  // Unconscious by other means (knocked out) gets the z's too, in grey and without the violet ring; the dead get none.
+  const dead = conds.has('dead'), asleep = conds.has('asleep') && !dead, ko = !asleep && conds.has('unconscious') && !dead;
   el.classList.toggle('sfx-asleep', asleep);
   let zz = el.querySelector(':scope > .sfx-zzz');
-  if (asleep && !zz) {
+  if ((asleep || ko) && !zz) {
     zz = document.createElement('div');
     zz.className = 'sfx-zzz';
     zz.innerHTML = '<span>z</span><span>z</span><span>Z</span>';
     el.appendChild(zz);
-  } else if (!asleep && zz) { zz.remove(); zz = null; }
-  if (zz) { // rise from just below the centre to just under the top rim, swaying a little either side
+  } else if (!asleep && !ko && zz) { zz.remove(); zz = null; }
+  if (zz) {
+    zz.classList.toggle('sfx-ko', ko); // rise from just below the centre to just under the top rim, swaying a little either side
     zz.style.top = (tp * 0.72) + 'px';
     zz.style.fontSize = Math.max(10, Math.round(tp * 0.3)) + 'px';
     zz.style.setProperty('--sfx-zy', (-tp * 0.5) + 'px');
@@ -20540,6 +20553,20 @@ function _sfxSyncToken(tokenId) {
     el.appendChild(ring);
   } else if (!asleep && ring) { ring.remove(); ring = null; }
   if (ring) { ring.style.width = ring.style.height = tp + 'px'; ring.style.top = (tp / 2) + 'px'; }
+  // Stunned: four sparkles circling over the head, a quarter-turn apart, within the token's width.
+  const stunned = conds.has('stunned') && !dead;
+  let st = el.querySelector(':scope > .sfx-stars');
+  if (stunned && !st) {
+    st = document.createElement('div');
+    st.className = 'sfx-stars';
+    st.innerHTML = [0, 1, 2, 3].map(i => `<i style="animation-delay:${-i * 0.8}s"><b style="animation-delay:${-i * 0.8 - 0.8}s, ${-i * 0.22}s">${i % 2 ? '✧' : '✦'}</b></i>`).join('');
+    el.appendChild(st);
+  } else if (!stunned && st) { st.remove(); st = null; }
+  if (st) {
+    st.style.width = (tp * 0.7) + 'px'; st.style.top = (tp * 0.08) + 'px';
+    st.style.fontSize = Math.max(9, Math.round(tp * 0.24)) + 'px';
+    st.style.setProperty('--sfx-oh', (tp * 0.22) + 'px');
+  }
   _sfxSyncGlyph(tokenId);
   _sfxSyncTethers();
 }

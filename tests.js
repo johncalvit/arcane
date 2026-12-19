@@ -3078,6 +3078,29 @@ test('Spell effects', 'a sleeper\'s markers stay inside its own token circle; Sl
     document.getElementById('sfx-top')?.remove(); document.getElementById('sfx-ground')?.remove();
   }
 });
+test('Spell effects', 'condition markers beyond spells: grey z\'s for the knocked out, circling sparkles for the stunned, none for the dead', async T => {
+  T.map();
+  const canvas = document.getElementById('map-canvas');
+  const mk = id => { T.token(id, 30, 30); const d = document.createElement('div'); d.id = 'token-' + id; d.className = 'map-token'; canvas.appendChild(d); return d; };
+  T.stub('_sfxReduced', () => true);
+  const el = mk('T_brute'), tp = getTokenSize(mapTokens.T_brute);
+  mapTokens.T_brute.conditions = ['unconscious'];
+  _sfxSyncToken('T_brute');
+  T.ok(el.querySelector(':scope > .sfx-zzz.sfx-ko'), 'knocked out: grey z\'s');
+  T.ok(!el.querySelector('.sfx-sleepring') && !el.classList.contains('sfx-asleep'), 'but not the sleep ring');
+  mapTokens.T_brute.conditions = ['asleep', 'unconscious'];
+  _sfxSyncToken('T_brute');
+  T.ok(el.querySelector('.sfx-zzz') && !el.querySelector('.sfx-zzz.sfx-ko') && el.querySelector('.sfx-sleepring'), 'asleep: the violet version');
+  mapTokens.T_brute.conditions = ['stunned'];
+  _sfxSyncToken('T_brute');
+  const st = el.querySelector(':scope > .sfx-stars');
+  T.ok(!el.querySelector('.sfx-zzz'), 'woke up');
+  T.eq(st && st.querySelectorAll('i').length, 4, 'four sparkles');
+  T.ok(parseFloat(st.style.width) <= tp, 'circling within the token\'s width');
+  mapTokens.T_brute.conditions = ['dead', 'unconscious', 'stunned'];
+  _sfxSyncToken('T_brute');
+  T.ok(!el.querySelector('.sfx-stars') && !el.querySelector('.sfx-zzz'), 'the dead get no markers');
+});
 test('Spell effects', 'cones and beams start at the caster and point where the spell was aimed', async T => {
   T.map();
   const keep = { ch: mapChannel, map: activeMapId };
