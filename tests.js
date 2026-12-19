@@ -3253,3 +3253,18 @@ test('Spells', 'the Spell Book "at home for" filter keeps a class\'s own school 
     T.ok(selEl && [...selEl.options].some(o => o.value === 'Scout') && selEl.value === 'Monk', 'the filter lists the classes and shows the choice');
   } finally { sp.alsoClasses = savedAlso; spellBookHome = savedFilter; buildSpellBookFilters(); }
 });
+test('Characters', 'Load Character list: kind filter and search by name, species or player', async T => {
+  const rows = [
+    { id: '1', name: 'Nev Kamrath', species: 'Orc', player_name: 'Sam', kind: 'player' },
+    { id: '2', name: 'Barkeep', species: 'Human', kind: 'npc' },
+    { id: '3', name: 'Orc Captain', species: 'Orc', kind: 'monsternpc' },
+    { id: '4', name: 'Zombie', species: 'Zombie', kind: 'template' },
+  ];
+  const ids = (f, q) => rows.filter(c => _charListMatches(c, f, q)).map(c => c.id);
+  T.eq(ids('All', ''), ['1', '2', '3', '4']);
+  T.eq(ids('player', ''), ['1']);
+  T.eq(ids('monsternpc', ''), ['3']);
+  T.eq(ids('All', 'orc'), ['1', '3'], 'search matches species too, any case');
+  T.eq(ids('All', 'sam'), ['1'], 'and the player name');
+  T.eq(ids('template', 'orc'), [], 'filter and search combine');
+});

@@ -9390,7 +9390,7 @@ async function showCharacterListModal() {
 
   let query = sb
     .from('characters')
-    .select('id, name, species, sex, updated_at, user_id, player_name:stats->>PlayerName')
+    .select('id, name, species, sex, updated_at, user_id, player_name:stats->>PlayerName, monster_npc:stats->>MonsterNpc')
     .eq('campaign_id', currentCampaignId)
     .eq('is_template', false)
     .order('updated_at', { ascending: false });
@@ -9403,49 +9403,53 @@ async function showCharacterListModal() {
     list.innerHTML = '';
     return;
   }
-  if (!data.length) {
-    list.innerHTML = '<span style="color:var(--text-dim);font-size:0.82rem;">No saved characters in this campaign yet.</span>';
+  await _loadMemberNames();
+  const rows = data.map(c => ({ ...c, kind: c.monster_npc === 'true' ? 'monsternpc' : (c.user_id === currentCampaignGmId ? 'npc' : 'player') }));
+  // Monster templates (GM only) are listed in the same place, under their own filter.
+  if (isGM()) {
+    const { data: tmpls } = await sb.from('characters').select('id, name, species, updated_at, user_id')
+      .eq('user_id', currentUser.id).eq('is_template', true).order('name', { ascending: true });
+    (tmpls || []).forEach(c => rows.push({ ...c, kind: 'template' }));
+  }
+  _charListRows = rows;
+  const search = document.getElementById('character-search'); if (search) search.value = '';
+  document.getElementById('template-list-section').style.display = 'none';
+  _renderCharacterList();
+}
+
+// The Load Character list: a kind filter (All, Players, NPCs, Monster NPCs, Monster Templates) and a text search.
+let _charListRows = [], _charListFilter = 'All';
+const CHAR_LIST_KINDS = [['All', 'All'], ['player', 'Players'], ['npc', 'NPCs'], ['monsternpc', 'Monster NPCs'], ['template', 'Monster Templates']];
+function _charListMatches(c, filter, text) {
+  if (filter !== 'All' && c.kind !== filter) return false;
+  const q = (text || '').trim().toLowerCase();
+  return !q || [c.name, c.species, c.player_name].some(v => String(v || '').toLowerCase().includes(q));
+}
+function _renderCharacterList() {
+  const list = document.getElementById('character-list');
+  const bar = document.getElementById('character-filters');
+  if (!list) return;
+  if (bar) {
+    bar.style.display = isGM() ? '' : 'none'; // a player only ever sees their own characters
+    bar.innerHTML = CHAR_LIST_KINDS.map(([k, label]) => {
+      const n = _charListRows.filter(c => k === 'All' || c.kind === k).length;
+      return `<button class="filter-btn${k === _charListFilter ? ' active' : ''}" onclick="_charListFilter='${k}';_renderCharacterList()">${label} (${n})</button>`;
+    }).join('');
+  }
+  const shown = _charListRows.filter(c => _charListMatches(c, isGM() ? _charListFilter : 'All', document.getElementById('character-search')?.value));
+  if (!shown.length) {
+    list.innerHTML = `<span style="color:var(--text-dim);font-size:0.82rem;">${_charListRows.length ? 'No characters match.' : 'No saved characters in this campaign yet.'}</span>`;
     return;
   }
-
-  await _loadMemberNames();
-  list.innerHTML = data.map(c => `
+  list.innerHTML = shown.map(c => `
     <div style="display:flex;align-items:center;justify-content:space-between;
       padding:10px 14px;border:1px solid var(--border);border-radius:4px;margin-bottom:8px;">
       <div style="cursor:pointer;flex:1;" onclick="loadCharacter('${c.id}')">
-        <div style="color:var(--text-bright);font-size:0.9rem;">${_paEsc(_withOwner(c.name, _ownerTag(c.user_id, c.player_name)))}</div>
-        <div style="color:var(--text-dim);font-size:0.72rem;">${c.species || ''}${c.sex ? ' · ' + c.sex : ''} · Saved ${new Date(c.updated_at).toLocaleDateString()}</div>
+        <div style="color:var(--text-bright);font-size:0.9rem;">${_paEsc(c.kind === 'template' ? c.name : _withOwner(c.name, _ownerTag(c.user_id, c.player_name)))}</div>
+        <div style="color:var(--text-dim);font-size:0.72rem;">${_paEsc(c.species || '')}${c.sex ? ' · ' + _paEsc(c.sex) : ''}${c.kind === 'template' ? ' · Template' : c.kind === 'monsternpc' ? ' · Monster NPC' : ''} · Saved ${new Date(c.updated_at).toLocaleDateString()}</div>
       </div>
-      <button class="remove-btn" title="Delete character" data-name="${_paEsc(c.name)}" onclick="deleteCharacter('${c.id}', this.dataset.name)">✕</button>
+      <button class="remove-btn" title="Delete ${c.kind === 'template' ? 'template' : 'character'}" data-name="${_paEsc(c.name)}" onclick="deleteCharacter('${c.id}', this.dataset.name)">✕</button>
     </div>`).join('');
-
-  // Templates section — GMs only
-  const tmplSection = document.getElementById('template-list-section');
-  const tmplList    = document.getElementById('template-list');
-  if (isGM()) {
-    const { data: tmpls } = await sb
-      .from('characters')
-      .select('id, name, species, updated_at')
-      .eq('user_id', currentUser.id)
-      .eq('is_template', true)
-      .order('name', { ascending: true });
-    if (tmpls && tmpls.length) {
-      tmplSection.style.display = '';
-      tmplList.innerHTML = tmpls.map(c => `
-        <div style="display:flex;align-items:center;justify-content:space-between;
-          padding:10px 14px;border:1px solid var(--border);border-radius:4px;margin-bottom:8px;">
-          <div style="cursor:pointer;flex:1;" onclick="loadCharacter('${c.id}')">
-            <div style="color:var(--text-bright);font-size:0.9rem;">${_paEsc(c.name)}</div>
-            <div style="color:var(--text-dim);font-size:0.72rem;">${c.species || ''} · Template · Saved ${new Date(c.updated_at).toLocaleDateString()}</div>
-          </div>
-          <button class="remove-btn" title="Delete template" data-name="${_paEsc(c.name)}" onclick="deleteCharacter('${c.id}', this.dataset.name)">✕</button>
-        </div>`).join('');
-    } else {
-      tmplSection.style.display = 'none';
-    }
-  } else {
-    tmplSection.style.display = 'none';
-  }
 }
 
 function hideCharacterListModal() {
@@ -9691,7 +9695,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261219e';
+const VERSION = 'v0.1.20261219f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -29372,7 +29376,10 @@ async function _deleteMapPin(pinId) {
     padding:28px 32px; width:460px; max-width:94vw;">
     <h2 style="margin-bottom:16px;">Load Character</h2>
     <div id="character-list-error" style="display:none; color:#e06060; font-size:0.82rem; margin-bottom:12px; padding:8px; background:rgba(180,30,30,0.15); border-radius:4px;"></div>
-    <div id="character-list" style="max-height:240px; overflow-y:auto; margin-bottom:16px;"></div>
+    <input type="search" id="character-search" placeholder="Search by name, species or player..." oninput="_renderCharacterList()" autocomplete="off"
+      style="width:100%;margin-bottom:8px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:6px 10px;font-family:var(--ui-font);">
+    <div id="character-filters" class="skill-filter" style="margin-bottom:10px;"></div>
+    <div id="character-list" style="max-height:300px; overflow-y:auto; margin-bottom:16px;"></div>
     <div id="template-list-section" style="display:none;">
       <div style="font-size:0.75rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">Monster Templates</div>
       <div id="template-list" style="max-height:180px; overflow-y:auto; margin-bottom:16px;"></div>
