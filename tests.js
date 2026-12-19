@@ -3142,3 +3142,21 @@ test('Containers', 'armor: stocked at a size with its weight and cost, taken as 
   } finally { delete sessionCreatureCache.ZZA1; }
   T.eq(_containerItemLabel(entry), `${piece.name} (size 6)`);
 });
+test('Containers', 'random stocking: each kind rolls from its own pool; armor sizes bell-curve around 5 and stay within 1-10', async T => {
+  const sizes = Array.from({ length: 4000 }, () => _randomArmorSize());
+  const mean = sizes.reduce((a, b) => a + b, 0) / sizes.length;
+  T.near(mean, 5, 0.15, 'centred on 5');
+  T.ok(sizes.every(s => s >= 1 && s <= 10 && Number.isInteger(s)), 'whole sizes within 1-10');
+  const share = n => sizes.filter(s => s === n).length / sizes.length;
+  T.ok(share(5) > share(3) && share(5) > share(7) && share(3) > share(1) && share(7) > share(9), 'most are near 5, few at the edges');
+  const c = { type: 'pile', coins: 0, items: [] };
+  _containerPutRandom(c, 'armor', 6);
+  T.eq([c.items.length, c.items.every(i => i.kind === 'armor' && i.record.size >= 1 && i.record.weight > 0 && !i.record.id)], [6, true]);
+  const w = { type: 'pile', coins: 0, items: [] };
+  _containerPutRandom(w, 'weapon', 5);
+  T.ok(w.items.length === 5 && w.items.every(i => i.kind === 'weapon'), 'weapons only');
+  let n = 0; const seen = new Set();
+  const rng = () => ((n++ * 0.37) % 1);
+  for (let i = 0; i < 60; i++) { const r = _randomContainerPick('any', rng); seen.add(r.armor != null ? 'armor' : _lookupItemKind(r.name)); }
+  T.ok(seen.has('armor') && seen.has('weapon') && seen.has('equipment'), 'anything covers armor, weapons and gear: ' + [...seen]);
+});

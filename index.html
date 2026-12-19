@@ -9573,7 +9573,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218f';
+const VERSION = 'v0.1.20261218g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -28724,17 +28724,53 @@ function containerSetCoins(tokenId) {
   const cr = Math.max(0, parseInt(document.getElementById('cont-crowns')?.value, 10) || 0), p = Math.max(0, parseInt(document.getElementById('cont-pence')?.value, 10) || 0);
   _containerEdit(tokenId, c => { c.coins = cr * PENCE_PER_CROWN + p; });
 }
+function _containerPutItem(c, name, qty) {
+  const kind = _lookupItemKind(name), rec = _catalogItemRecord(name);
+  const same = kind === 'equipment' ? c.items.find(x => x.kind === 'equipment' && x.record.name === name) : null;
+  if (same) same.record.qty = (parseFloat(same.record.qty) || 1) + qty;
+  else if (kind === 'equipment') c.items.push({ kind, record: { ...rec, qty } });
+  else for (let k = 0; k < qty; k++) c.items.push({ kind, record: { ...rec } });
+}
 function containerAddItem(tokenId) {
   const name = document.getElementById('cont-add')?.value;
   const qty = Math.max(1, parseInt(document.getElementById('cont-qty')?.value, 10) || 1);
   if (!name) { showToast('Pick an item first.', 'warn'); return; }
-  _containerEdit(tokenId, c => {
-    const kind = _lookupItemKind(name), rec = _catalogItemRecord(name);
-    const same = kind === 'equipment' ? c.items.find(x => x.kind === 'equipment' && x.record.name === name) : null;
-    if (same) same.record.qty = (parseFloat(same.record.qty) || 1) + qty;
-    else if (kind === 'equipment') c.items.push({ kind, record: { ...rec, qty } });
-    else for (let k = 0; k < qty; k++) c.items.push({ kind, record: { ...rec } });
-  });
+  _containerEdit(tokenId, c => _containerPutItem(c, name, qty));
+}
+// ── Random stocking ──
+// An armor size bell-curved around 5 (sum of three uniforms: mean 5, spread about 1.5), whole numbers, kept to 1-10.
+const RANDOM_ARMOR_SIZE_MEAN = 5, RANDOM_ARMOR_SIZE_SPREAD = 1.5;
+function _randomArmorSize(rng) {
+  rng = rng || Math.random;
+  const z = ((rng() + rng() + rng()) - 1.5) / 0.5; // roughly standard normal, within +-3
+  return Math.max(1, Math.min(10, Math.round(RANDOM_ARMOR_SIZE_MEAN + z * RANDOM_ARMOR_SIZE_SPREAD)));
+}
+// One random entry. what: 'any' (each kind equally likely, then an even pick within it), 'weapon', 'equipment',
+// 'consumable' or 'armor'. Returns { name } for a catalog item or { armor, size }, or null when that pool is empty.
+function _randomContainerPick(what, rng) {
+  rng = rng || Math.random;
+  const groups = _itemToolCatalog();
+  const pools = { weapon: groups.find(g => g.group === 'Weapons')?.names || [], equipment: groups.find(g => g.group === 'Equipment')?.names || [],
+    consumable: groups.find(g => g.group === 'Consumables')?.names || [], armor: ARMOR_PIECES.map((p, i) => i) };
+  let kind = what;
+  if (!pools[kind]) { const live = Object.keys(pools).filter(k => pools[k].length); if (!live.length) return null; kind = live[Math.floor(rng() * live.length)]; }
+  const pool = pools[kind];
+  if (!pool.length) return null;
+  const pick = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+  return kind === 'armor' ? { armor: pick, size: _randomArmorSize(rng) } : { name: pick };
+}
+function _containerPutRandom(c, what, count, rng) {
+  for (let k = 0; k < count; k++) {
+    const r = _randomContainerPick(what, rng);
+    if (!r) break;
+    if (r.armor != null) { const { id, ...rec } = _newArmorInstance(ARMOR_PIECES[r.armor], r.size); c.items.push({ kind: 'armor', record: rec }); }
+    else _containerPutItem(c, r.name, 1);
+  }
+}
+function containerAddRandom(tokenId) {
+  const what = document.getElementById('cont-rand-kind')?.value || 'any';
+  const count = Math.max(1, Math.min(50, parseInt(document.getElementById('cont-rand-count')?.value, 10) || 1));
+  _containerEdit(tokenId, c => _containerPutRandom(c, what, count));
 }
 function containerAddArmor(tokenId) {
   const piece = ARMOR_PIECES[parseInt(document.getElementById('cont-armor')?.value, 10)];
@@ -28778,6 +28814,10 @@ function renderContainerPanel(token) {
       <div style="display:flex;gap:6px;margin-top:8px;"><select id="cont-add" style="flex:1;min-width:0;">${cat}</select>
         <input id="cont-qty" type="number" min="1" value="1" style="${inp}" title="How many">
         <button class="btn" style="padding:3px 10px;" onclick="containerAddItem('${token.id}')">Add</button></div>
+      <div style="display:flex;gap:6px;margin-top:6px;align-items:center;" title="Roll items at random. Armor comes in sizes bell-curved around 5."><span style="font-size:0.78rem;">🎲</span>
+        <select id="cont-rand-kind" style="flex:1;min-width:0;"><option value="any">Anything</option><option value="weapon">Weapons</option><option value="equipment">Equipment</option><option value="consumable">Consumables</option><option value="armor">Armor</option></select>
+        <input id="cont-rand-count" type="number" min="1" max="50" value="1" style="${inp}" title="How many to roll">
+        <button class="btn" style="padding:3px 10px;" onclick="containerAddRandom('${token.id}')">Roll</button></div>
       <div style="display:flex;gap:6px;margin-top:6px;"><select id="cont-armor" style="flex:1;min-width:0;" title="An armor piece, made for the size you enter">${ARMOR_PIECES.map((p, i) => `<option value="${i}">${_paEsc(p.name)}</option>`).join('')}</select>
         <input id="cont-armor-size" type="number" min="1" step="0.5" value="6" style="${inp}" title="Size the piece is made for (Target Size)">
         <input id="cont-armor-qty" type="number" min="1" value="1" style="${inp}" title="How many">
