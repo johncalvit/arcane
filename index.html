@@ -627,6 +627,10 @@
   .token-ring.type-creature { border-color: #0c0c10; } /* near-black so it can't be mistaken for the red Blood ring */
   .token-ring.type-item     { border-color: #708090; border-radius: 4px; }
   /* light-source art: just the torch — no ring, no backing, soft shadow so it reads on any map */
+  .token-ring.type-container { border-color: transparent; background: transparent; overflow: visible; }
+  .token-ring.type-container img { object-fit: contain; object-position: center; transform: scale(1.25); filter: drop-shadow(0 1px 3px rgba(0,0,0,0.85)); }
+  .map-token.selected .token-ring.type-container { border-color: transparent; box-shadow: none; }
+  .map-token.selected .token-ring.type-container img { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 6px rgba(255,255,255,0.7)); }
   .token-ring.type-light { border-color: transparent; background: transparent; overflow: visible; }
   .token-ring.type-light img { object-fit: contain; object-position: center; transform: scale(1.5); filter: drop-shadow(0 1px 3px rgba(0,0,0,0.85)); }
   .map-token.selected .token-ring.type-light { border-color: transparent; box-shadow: none; }
@@ -9573,7 +9577,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261218h';
+const VERSION = 'v0.1.20261218i';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -20867,7 +20871,7 @@ function tokenHtml(t) {
     style="left:${t.x_pct}%;top:${t.y_pct}%;${hiddenStyle}"
     onmousedown="startTokenDrag(event,'${t.id}')"
     ondblclick="onTokenDblClick(event,'${t.id}')">
-    <div class="token-ring ${typeClass}${(itemArt === LIGHT_TOKEN_ICON || itemIcon) ? ' type-light' : ''}" style="width:${size}px;height:${size}px;">${inner}</div>
+    <div class="token-ring ${typeClass}${(itemArt === LIGHT_TOKEN_ICON || itemIcon) ? ' type-light' : ''}${contDef ? ' type-container' : ''}" style="width:${size}px;height:${size}px;">${inner}</div>
     <div class="token-label"><span class="token-label-text">${t.label}</span></div>
   </div>`;
 }
