@@ -64,10 +64,13 @@ A melee critical miss (an attack roll of 96 or more always misses) can go wrong:
 
 **Spell animations.** Spells animate on the map, and everyone at the table sees the same thing:
 - **Bolts:** a single-target spell that hits streaks from caster to target, colored by damage type (a jagged arc for Shock, orange for Burn, cyan for Freeze, green for Corrode), then bursts on impact.
-- **Area spells:** a damaging circle flashes a blast ring; a harmless one such as Sleep rolls out a soft violet mist.
+- **Area spells:** a damaging circle flashes a blast ring; a harmless one such as Sleep rolls out a soft violet mist that stays inside the spell's edge, with the edge itself drawn. A cone (Fire Rose) fans out from the caster, and a line (Lightning Bolt) shoots out as a beam to its full length.
 - **Witch Bolt:** while locked on, a crackling beam stays drawn between caster and target and flares on each automatic strike.
 - **Hold Person:** a held creature wears turning golden rune shackles, which pinch on each failed retry and shatter when it breaks free.
-- **Sleep:** a sleeper has z's drifting up, and a startled "!" pops when damage wakes them.
+- **Sleep:** a sleeper's token dims and gets a violet ring on its rim, with z's rising over its face. Everything stays inside that token's own circle, so it's plain who is asleep even in a tight pack. A startled "!" pops when damage wakes them.
+- **Knocked out and stunned:** these markers come from conditions, not spells, so they show however the condition was set. An Unconscious creature that isn't asleep gets grey z's (no violet ring), and a Stunned one has sparkles circling over its head. The dead get neither.
+- **Teleports (Blink and the like):** a shimmering column of light where the caster leaves and another where they arrive, as the token flickers into being.
+- **Wind-up:** while a spell is forming, a turning rune circle glows under the caster in the color of its magic (violet Arcane, gold Deific, red Demonic, green Nature), with an extra ring for each round it has been building.
 - **Mage Hand and Minor Illusion:** a spectral hand, or a rainbow shimmer, at the caster.
 
 Nothing gives away what you can't see: effects in fog stay under the fog, and a bolt from a caster hidden from you shows only its impact. With your system's "reduce motion" setting on, the passing effects are skipped and the lasting markers stand still. A spell's **Cast Animation** (Game Config > Spells) picks a flourish or turns its animations off.
