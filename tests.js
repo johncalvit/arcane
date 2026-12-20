@@ -3291,3 +3291,10 @@ test('Config', 'with a campaign open, its own configuration row is loaded and sa
     T.eq(currentConfigId, null, 'no row of its own: a save will create one, not overwrite another campaign');
   } finally { currentCampaignId = saved[0]; currentConfigId = saved[1]; }
 });
+test('Reports', 'a player\'s bug report is inserted without reading it back (they are not allowed to see it)', async T => {
+  const sent = [];
+  T.stubObj(sb, 'from', table => ({ insert: async row => { sent.push([table, row]); return { error: null }; } })); // no select(): calling it would throw
+  T.stub('_writeErrorToast', () => {});
+  T.eq(await _insertReport({ scope: 'campaign', title: 'x', visible_to_players: false }), true);
+  T.eq([sent.length, sent[0][0], sent[0][1].visible_to_players], [1, 'documents', false]);
+});

@@ -9695,7 +9695,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261219g';
+const VERSION = 'v0.1.20261220a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -27334,6 +27334,14 @@ async function saveDocument(doc) {
   return data;
 }
 
+// A report is private to the GM, so the player who files it may not read it back. That means no `.select()` after the
+// insert (saveDocument does one): asking for the new row is refused by the database and the whole insert is undone.
+async function _insertReport(doc) {
+  const { error } = await sb.from('documents').insert({ ...doc, created_by: currentUser?.id || null });
+  if (error) { _writeErrorToast(error, 'documents (report)'); return false; }
+  return true;
+}
+
 async function deleteDocument(id) {
   const { error } = await sb.from('documents').delete().eq('id', id);
   if (error) { _writeErrorToast(error, 'documents (delete)'); return false; }
@@ -27499,7 +27507,7 @@ async function _bugReportSubmit() {
   ];
   if (screenshotUrl) bodyLines.push('', `![screenshot](${screenshotUrl})`);
 
-  const saved = await saveDocument({
+  const saved = await _insertReport({
     scope: 'campaign',
     campaign_id: currentCampaignId,
     title: `${type === 'feature' ? '💡 Feature' : '🐛 Bug'}: ${title}`,
