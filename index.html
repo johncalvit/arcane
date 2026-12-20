@@ -9739,7 +9739,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220c';
+const VERSION = 'v0.1.20261220d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -20958,7 +20958,8 @@ function _restorePanelWidths() {
     panel.style.width = Math.min(maxW, Math.max(minW, w), Math.max(minW, Math.round(window.innerWidth * 0.4))) + 'px';
   }
 }
-_restorePanelWidths();
+// The panels are further down the page than this script, so wait until the page has been read before sizing them.
+document.addEventListener('DOMContentLoaded', _restorePanelWidths);
 document.addEventListener('mouseup', () => {
   if (!_resizeSide) return;
   _savePanelWidth(_resizeSide);
