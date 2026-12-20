@@ -2287,6 +2287,9 @@
       <h3 style="margin-top:22px;">Innate Abilities</h3>
       <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:10px;font-style:italic;">Magic built into the creature itself: an enchantment from Game Config > Enchantments with no item to carry, lose or loot. It casts at the enchantment's fixed success and cost, whatever the creature's Logic or Knowledge. The GM assigns these. On a Monster Template they pass to every spawn.</p>
       <div id="innate-fields"></div>
+      <h3 style="margin-top:22px;">Natural Weapons</h3>
+      <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:10px;font-style:italic;">Bites, claws and other body weapons come from the species. Only the GM can change them for an individual.</p>
+      <div id="natural-fields" style="max-width:520px;"></div>
     </div>
 
     <!-- SPELL BOOK -->
@@ -7868,9 +7871,41 @@ function buildInnateFields() {
       <button class="btn" onclick="addInnate()">Add</button></div>` : '';
   box.innerHTML = (rows || `<div style="color:var(--text-dim);font-size:0.8rem;font-style:italic;">None.</div>`) + add;
 }
+// Natural weapons: the species sets them; the GM may override a slot for one character (stats.Natural, '' = none there).
+var characterNatural = {};
+const HUMANOID_NATURAL_KEYS = ['head', 'hands', 'feet'], BEAST_NATURAL_KEYS = ['head', 'forelegs', 'hindlegs', 'tail'];
+function _naturalHeld(species, override) {
+  const out = _speciesNaturalDefaults(species);
+  for (const [k, v] of Object.entries(override || {})) { if (v) out[k] = v; else delete out[k]; }
+  return out;
+}
+function setNaturalWeapon(slot, value) {
+  if (!isGM()) return;
+  if (value === '*') delete characterNatural[slot]; else characterNatural[slot] = value;
+  buildNaturalFields(); recalc();
+}
+function buildNaturalFields() {
+  const box = document.getElementById('natural-fields');
+  if (!box) return;
+  const species = document.getElementById('sel-race')?.value;
+  const humanoid = (document.getElementById('sel-bodytype')?.value || 'Humanoid') === 'Humanoid';
+  const defaults = _speciesNaturalDefaults(species), now = _naturalHeld(species, characterNatural), gm = isGM();
+  const slots = NATURAL_SLOTS.filter(s => (humanoid ? HUMANOID_NATURAL_KEYS : BEAST_NATURAL_KEYS).includes(s.key) && (gm || now[s.key]));
+  box.innerHTML = slots.map(s => {
+    let val = _paEsc(now[s.key] || 'None');
+    if (gm) {
+      const cur = s.key in characterNatural ? characterNatural[s.key] : '*';
+      const opts = [['*', `Species default (${defaults[s.key] || 'None'})`], ['', 'None'],
+        ...[...new Set(MELEE_WEAPONS.filter(r => r.naturalSlot === s.key).map(r => r.weapon))].map(n => [n, n])];
+      val = `<select onchange="setNaturalWeapon('${s.key}',this.value)">${opts.map(([v, t]) => `<option value="${_paEsc(v)}"${v === cur ? ' selected' : ''}>${_paEsc(t)}</option>`).join('')}</select>`;
+    }
+    return `<div class="ps-row"><span class="ps-label">${_paEsc(s.label.replace(' (humanoid)', ''))}</span><span class="ps-val">${val}</span></div>`;
+  }).join('') || `<div style="color:var(--text-dim);font-size:0.8rem;font-style:italic;">None.</div>`;
+}
 function buildWornFields() {
   buildHandFields();
   buildInnateFields();
+  buildNaturalFields();
   const box = document.getElementById('worn-fields');
   if (!box) return;
   const carried = _carriedEquipNames();
@@ -9124,6 +9159,7 @@ function gatherCharacterData() {
     armorEquipped: getEquippedArmorIds(),
     worn: { ...characterWorn },
     innate: [...characterInnate],
+    natural: { ...characterNatural },
     monsterNpc: !!document.getElementById('is-monsternpc-chk')?.checked,
     heldItems: getHeldItems(),
     avatarUrl,
@@ -9242,7 +9278,7 @@ async function saveCharacter() {
     stats:       { ...data.stats, Level: data.level, XP: data.xp, Pence: data.pence, KnownSpells: data.knownSpells, QuickSpells: data.quickSpells,
                    CharClass: data.charClass, LevelPicks: data.levelPicks, Techniques: data.techniques,
                    Storage: data.storage, Given: data.given,
-                   ArmorOwned: data.armorOwned, ArmorEquipped: data.armorEquipped, Worn: data.worn, Innate: data.innate, MonsterNpc: !!data.monsterNpc || undefined, Language: data.language,
+                   ArmorOwned: data.armorOwned, ArmorEquipped: data.armorEquipped, Worn: data.worn, Innate: data.innate, Natural: data.natural, MonsterNpc: !!data.monsterNpc || undefined, Language: data.language,
                    PlayerName: (currentUser?.user_metadata?.display_name || '').trim() || data.stats?.PlayerName || '' },
     notes:       data.notes || '',
     features:    data.features,
@@ -9565,7 +9601,7 @@ function _doNewCharacter() {
   _charOwnerId = null; _xpGmEdited = false;
   characterPence = 0; // real starting amount is derived at this character's first save — see saveCharacter
   updatePurseDisplay();
-  characterKnownSpells = []; characterQuickSpells = []; characterWorn = {}; characterInnate = [];
+  characterKnownSpells = []; characterQuickSpells = []; characterWorn = {}; characterInnate = []; characterNatural = {};
   characterClass = 'Warrior'; characterTechniques = [];
   characterStorage = []; characterGiven = [];
   const newLangSel = document.getElementById('sel-language');
@@ -9703,7 +9739,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220b';
+const VERSION = 'v0.1.20261220c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11067,6 +11103,7 @@ function applyCharacterData(data) {
   // that never needed to know about pieces at all).
   characterWorn = (data.stats?.Worn && typeof data.stats.Worn === 'object') ? { ...data.stats.Worn } : {};
   characterInnate = Array.isArray(data.stats?.Innate) ? data.stats.Innate.filter(n => typeof n === 'string') : [];
+  characterNatural = { ...(data.stats?.Natural || {}) };
   const armorStats = _genericToSlotStats(data.stats, data.bodyType || 'Humanoid') || {};
   const ownedArmor = Array.isArray(armorStats.ArmorOwned) ? armorStats.ArmorOwned : [];
   // Always replace the list: a character with no armor must not keep the one loaded before it (and then save it).
@@ -12351,7 +12388,11 @@ function getEntity(ref) {
     // together. Don't mutate this — it's the memoized row cache, shared.
     baseAttrs: row._attrs,
     carriedWeight,
-    held:      Object.assign(_speciesNaturalDefaults(row.species), row.held_items || {}),
+    // Characters: hands from held_items, natural weapons only from species + the GM's override (players can't pick them).
+    // Creatures are GM-run, so their held_items may still override a natural slot.
+    held:      isChar
+      ? Object.assign({ right: row.held_items?.right ?? null, left: row.held_items?.left ?? null }, _naturalHeld(row.species, row.stats?.Natural))
+      : Object.assign(_speciesNaturalDefaults(row.species), row.held_items || {}),
     armor:     row.armor || {},
     armorOwned, armorEquipped, armorNoise, arcaneImpedance: arcaneImpedance * (isChar ? _classImpedanceMult(row.stats?.CharClass) : 1),
     damage:    row.damage || { toughness: 0, stamina: 0, blood: 0, quintessence: 0 },
@@ -18637,6 +18678,15 @@ async function _acSetHand(entityType, entityId, side, value) {
   const ref = (entityType === 'char' ? 'char::' : 'creature::') + entityId;
   const ent = getEntity(ref);
   if (!ent) return;
+  if (side !== 'right' && side !== 'left') { // a natural weapon slot: GM only
+    if (!isGM()) return;
+    if (entityType === 'char') {
+      const natural = Object.assign({}, ent.stats?.Natural, { [side]: value || '' });
+      if (entityId === currentCharacterId) { characterNatural = { ...natural }; buildNaturalFields(); }
+      await updateEntity(ref, { stats: Object.assign({}, ent.stats, { Natural: natural }) });
+      return;
+    }
+  }
   const held = Object.assign({}, ent.held);
   held[side] = value || null;
   await updateEntity(ref, { held_items: held });

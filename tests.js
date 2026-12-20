@@ -3311,3 +3311,17 @@ test('Techniques', 'the Selected view lists only the chosen techniques, whatever
     T.ok(document.getElementById('techniques-list').textContent.includes('No techniques selected'), 'empty message');
   } finally { characterTechniques = saved[0]; techniqueView = saved[1]; buildTechniquesPanel(); }
 });
+test('Natural weapons', 'species sets them; only a GM override changes a character\'s, and a player-picked held_items entry is ignored', async T => {
+  const race = Object.keys(RACE_DATA)[0], saved = RACE_DATA[race].NaturalHead;
+  try {
+    RACE_DATA[race].NaturalHead = 'Fangs';
+    T.eq(_naturalHeld(race, {}).head, 'Fangs');
+    T.eq(_naturalHeld(race, { head: 'Beak' }).head, 'Beak');
+    T.eq(_naturalHeld(race, { head: '' }).head, undefined);
+    const ref = T.char('nat', { species: race, held_items: { head: 'Horns', right: null }, stats: {} });
+    T.eq(getEntity(ref).held.head, 'Fangs', 'held_items cannot override a character\'s bite');
+    T.stub('isGM', () => false);
+    T.stub('updateEntity', async () => { throw new Error('a player must not change a natural weapon'); });
+    await _acSetHand('char', ref.slice(6), 'head', 'Beak');
+  } finally { RACE_DATA[race].NaturalHead = saved; }
+});

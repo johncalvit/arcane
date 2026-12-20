@@ -397,7 +397,7 @@ function _paSecEquip(ent, attrs, canEdit, loadoutOverride) {
   if (isNatural) {
     html += plan.map(slot => {
       const cur = held[slot.key] || '';
-      if (canEdit) {
+      if (canEdit && isGM()) {
         const options = [...new Set(MELEE_WEAPONS.filter(r => r.naturalSlot === slot.key).map(r => r.weapon))];
         const opts = ['', ...options].map(n =>
           `<option value="${_paEsc(n)}"${n === cur ? ' selected' : ''}>${_paEsc(n) || '— None —'}</option>`).join('');
@@ -1399,7 +1399,7 @@ function _dlgRender(body) {
       // a GM picks something different for this specific creature — same
       // override relationship a character's starting loadout has with
       // whatever they later equip by hand.
-      chips += handSelect(ch.key, naturalItemsFor(ch.key), '— None —');
+      if (isGM()) chips += handSelect(ch.key, naturalItemsFor(ch.key), '— None —'); // players fight with what they were born with
       if (held) chips += weaponChips(held, ch.key);
     }
     const heldNote = ` — ${held || (isArm ? 'Bare Handed' : 'None')}`;
