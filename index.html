@@ -9748,7 +9748,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220g';
+const VERSION = 'v0.1.20261220h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -16951,6 +16951,8 @@ async function _resolveSpellAttack(casterEnt, spell, targetToken, castThreshold)
       atkPower,
       actionLabel: spell.name,
       attackerCombatantId: casterEnt.ref,
+      // What the spell does beyond damage (a web, a condition) goes with it to whoever it hits instead.
+      spell, damageCategory: damageContext.damageCategory,
     };
   }
 
@@ -19878,6 +19880,8 @@ function _triggerStrayShot(roll, threshold, ctx) {
     weaponRow:   ctx.weaponRow,
     actionLabel: ctx.actionLabel,
     attackerCombatantId: ctx.attackerCombatantId,
+    spell: ctx.spell,
+    damageCategory: ctx.damageCategory,
   };
 
   // Close the original roller, show the ray, then prompt for stray roll

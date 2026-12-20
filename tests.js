@@ -3392,3 +3392,20 @@ test('Shared rules', 'play uses the published rules and saves nothing; the publi
     if (saved[4] === null) localStorage.removeItem(RULES_CACHE_KEY); else localStorage.setItem(RULES_CACHE_KEY, saved[4]);
   }
 });
+test('Stray shot', 'a stray spell keeps its spell, so whoever it hits gets the effect', async T => {
+  const spell = SPELLS.find(x => x.name === 'Web') || { name: 'Web', setsCondition: 'webbed' };
+  T.token('atk', 10, 50, 'creature', 'a'); T.token('tgt', 50, 50, 'creature', 'b');
+  let got = null;
+  T.stub('getTokensInPath', () => [{ token: { id: 'other', entity_type: 'creature', entity_id: 'c', label: 'Friend', species: '' } }]);
+  T.stub('drawStrayRay', () => {}); T.stub('_showStrayPrompt', (t, d, th, loc, dmg) => { got = dmg; });
+  const ppf = mapScalePPF, ch = mapChannel;
+  try {
+    mapScalePPF = 10; mapChannel = null;
+    _triggerStrayShot(90, 40, { atkImgX: 0, atkImgY: 0, tgtImgX: 100, tgtImgY: 0, tgtTokenId: 'tgt', atkTokenId: 'atk', hitValue: 10, rangeFt: 30,
+      weaponRow: { damageMax: 0 }, actionLabel: 'Web', spell, damageCategory: undefined });
+    await new Promise(r => setTimeout(r, 600));
+    T.ok(got && got.spell === spell, 'the spell reached the stray hit');
+    const eff = HIT_EFFECTS.find(e => e.key === 'webbed');
+    T.ok(eff.gate({ conds: new Set(), weaponRow: got.weaponRow, spell: got.spell }), 'so the web can take hold');
+  } finally { mapScalePPF = ppf; mapChannel = ch; }
+});
