@@ -3360,3 +3360,35 @@ test('Species pictures', 'the default portrait follows the species; a portrait o
     RACE_DATA[a].avatarUrl = saved[3]; RACE_DATA[b].avatarUrl = saved[4]; applySpeciesDefaultAvatar(); setAvatarUrl(saved[1]);
   }
 });
+test('Shared rules', 'play uses the published rules and saves nothing; the publisher\'s config mode edits the draft', async T => {
+  const saved = [sharedRulesVersion, configIsDraft, _corePublisher, currentUser, localStorage.getItem(RULES_CACHE_KEY)];
+  const writes = [], applied = [];
+  T.stubObj(sb, 'from', table => {
+    const q = { select: () => q, eq: () => q, order: () => q,
+      limit: async () => ({ data: table === 'core_rules' ? [{ version: 7 }] : [{ config: { from: 'draft' }, dirty: true }], error: null }),
+      single: async () => ({ data: { config: { from: 'published' } }, error: null }),
+      upsert: async row => { writes.push([table, row.dirty]); return { error: null }; } };
+    return q;
+  });
+  let inConfig = false;
+  for (const [n, f] of [['_inConfigMode', () => inConfig], ['_refreshCorePublisher', async () => {}], ['applyConfigData', c => applied.push(c.from)],
+    ['gatherConfigData', () => ({})], ['rebuildAllConfigUI', () => {}], ['buildSpeciesManagerTable', () => {}], ['setConfigStatus', () => {}], ['recalc', () => {}]]) T.stub(n, f);
+  try {
+    localStorage.removeItem(RULES_CACHE_KEY);
+    currentUser = { id: 'u1' }; _corePublisher = true;
+    T.eq(await _loadSharedRules(), true);
+    T.eq([sharedRulesVersion, configIsDraft, applied.at(-1)], [7, false, 'published']);
+    await writeConfigToSupabase();
+    T.eq(writes.length, 0, 'playing saves nothing');
+    inConfig = true; await _loadSharedRules();
+    T.eq([configIsDraft, applied.at(-1)], [true, 'draft']);
+    writeConfigToDisk(); inConfig = false; await _leaveDraft();
+    T.eq([writes, configIsDraft, applied.at(-1)], [[['core_rules_draft', true]], false, 'published'], 'a pending edit is saved on the way out');
+    _corePublisher = false; inConfig = true; await _loadSharedRules();
+    T.eq(configIsDraft, false, 'someone else never gets the draft');
+    T.eq(_canEditRules(true), false, 'and a GM who is not a publisher cannot edit');
+  } finally {
+    [sharedRulesVersion, configIsDraft, _corePublisher, currentUser] = saved;
+    if (saved[4] === null) localStorage.removeItem(RULES_CACHE_KEY); else localStorage.setItem(RULES_CACHE_KEY, saved[4]);
+  }
+});

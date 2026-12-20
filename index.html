@@ -8860,6 +8860,7 @@ function enterConfigMode(panel) {
   // function itself from being called directly (devtools console, or simply
   // an old cached page that hadn't picked up the hide yet).
   if (!isGM()) { alert('Only the GM can open Game Configuration.'); return; }
+  if (sharedRulesVersion && _corePublisher !== true) { alert('Grim Toll uses one shared rule set for every campaign, so Game Configuration is not editable.'); return; }
   document.getElementById('char-nav').style.display       = 'none';
   document.getElementById('gm-config-nav').style.display  = '';
   const cfgBtn = document.getElementById('config-mode-btn');
@@ -8868,6 +8869,7 @@ function enterConfigMode(panel) {
   document.getElementById('app-title').textContent        = 'Grim Toll Game Configuration';
   document.title = 'Grim Toll - Game Configuration';
   showPanel(panel || 'skillmgr');
+  if (sharedRulesVersion) _loadDraft().then(ok => { if (ok && _inConfigMode()) showPanel(panel || 'skillmgr'); });
 }
 
 function exitConfigMode() {
@@ -8878,6 +8880,7 @@ function exitConfigMode() {
   cfgBtn.onclick = _enterConfigModeFromCharDesign;
   _updateBuilderTitle();
   showPanel('overview');
+  _leaveDraft();
 }
 
 // ── Species Manager ───────────────────────────────────────────────────────────
@@ -9032,6 +9035,10 @@ function saveSpecies() {
   // stop matching). See _renameSpeciesEverywhere for the DB-side half.
   const oldName  = _speciesEditName;
   const isRename = oldName && oldName !== nameInput;
+  if (isRename && sharedRulesVersion) {
+    alert('Species cannot be renamed under shared rules: characters in every campaign refer to them by name. Add a new species instead.');
+    return;
+  }
   if (isRename && RACE_DATA[nameInput]) {
     alert(`A species named "${nameInput}" already exists — pick a different name, or delete that one first.`);
     return;
@@ -9741,7 +9748,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220f';
+const VERSION = 'v0.1.20261220g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10315,7 +10322,9 @@ async function selectCampaign(id, name, gmId) {
   const cfgBtn = document.getElementById('config-mode-btn');
   if (cfgBtn) cfgBtn.style.display = userIsGm ? '' : 'none';
   await loadConfigFromSupabase();
-  if (userIsGm) checkCoreRulesUpdate(); // background: updates the 📚 button, nudges once if an update is waiting
+  if (sharedRulesVersion) await _refreshCorePublisher();
+  _applyRulesUI(userIsGm);
+  if (userIsGm && !sharedRulesVersion) checkCoreRulesUpdate(); // background: updates the 📚 button, nudges once if an update is waiting
   document.querySelectorAll('.landing-campaign-item').forEach(el => {
     el.classList.toggle('selected', el.dataset.id === id);
   });
@@ -10332,7 +10341,7 @@ function setConfigStatus(text, ok) {
 let _writeTimer = null;
 function writeConfigToDisk() {
   clearTimeout(_writeTimer);
-  _writeTimer = setTimeout(writeConfigToSupabase, 1500);
+  _writeTimer = setTimeout(() => { _writeTimer = null; writeConfigToSupabase(); }, 1500);
 }
 
 // ── Shared config ─────────────────────────────────────────────────────────────
@@ -10350,16 +10359,23 @@ function isConfigOwner() {
 
 var _corePublisher = null;   // true / false once core_rules_owners has been read for the signed-in user, else null
 var _corePublisherFor = null; // the user id that value belongs to
+var _corePublisherCheck = null;
 async function _refreshCorePublisher() {
-  if (!currentUser || _corePublisherFor === currentUser.id) return;
-  _corePublisherFor = currentUser.id;
-  try {
-    const { data, error } = await sb.from('core_rules_owners').select('user_id').eq('user_id', currentUser.id).limit(1);
-    _corePublisher = error ? null : !!(data && data.length);
-  } catch (e) { _corePublisher = null; }
-  const pubBtn = document.getElementById('core-publish-btn');
-  if (pubBtn) pubBtn.style.display = (_corePublisher === null ? isConfigOwner() : _corePublisher) ? '' : 'none';
-  document.querySelectorAll('.core-publisher-only').forEach(el => { el.style.display = _corePublisher ? '' : 'none'; });
+  if (!currentUser) return;
+  if (_corePublisherFor !== currentUser.id) {
+    const id = _corePublisherFor = currentUser.id;
+    _corePublisherCheck = (async () => {
+      try {
+        const { data, error } = await sb.from('core_rules_owners').select('user_id').eq('user_id', id).limit(1);
+        _corePublisher = error ? null : !!(data && data.length);
+      } catch (e) { _corePublisher = null; }
+      const pubBtn = document.getElementById('core-publish-btn');
+      if (pubBtn) pubBtn.style.display = (_corePublisher === null ? isConfigOwner() : _corePublisher) ? '' : 'none';
+      document.querySelectorAll('.core-publisher-only').forEach(el => { el.style.display = _corePublisher ? '' : 'none'; });
+      if (_corePublisher === null) _corePublisherFor = null; // could not tell: ask again next time
+    })();
+  }
+  await _corePublisherCheck;
 }
 function updateOwnerButtonVisibility() {
   const btn = document.getElementById('save-owner-default-btn');
@@ -10409,8 +10425,124 @@ async function moveRulesPicturesClicked() {
   setConfigStatus(`Moved ${moved} species picture(s)` + (failed ? `, ${failed} failed.` : '.'), !failed);
 }
 
-async function writeConfigToSupabase() {
+// ═══ ONE RULE SET ════════════════════════════════════════════════════════════
+// Every campaign plays on the newest published Core Rules marked sharedRules (supabase-rules-draft.sql). GM Config
+// Mode, for a rules publisher only, edits one draft; nothing in it reaches play until it is published. Until the
+// first such version is published, each campaign keeps its own configuration as before.
+var sharedRulesVersion = 0;     // the published version in use; 0 = not switched over
+var sharedRulesDate = '';
+var configIsDraft = false;      // what is in memory is the unpublished draft, so saving writes it back
+const RULES_CACHE_KEY = 'gt_rules_cache';
+
+function _inConfigMode() { const nav = document.getElementById('gm-config-nav'); return !!nav && nav.style.display !== 'none'; }
+function _canEditRules(userIsGm) { return sharedRulesVersion ? _corePublisher === true : !!userIsGm; }
+function _applyRulesUI(userIsGm) {
+  for (const id of ['config-mode-btn', 'play-config-btn']) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = _canEditRules(userIsGm) ? '' : 'none';
+  }
+  const review = document.getElementById('core-rules-btn'); // the per-campaign "merge an update" review
+  if (review) review.style.display = sharedRulesVersion ? 'none' : '';
+}
+
+// The newest shared version; 0 if none has been published yet; null if it could not be checked.
+async function _latestSharedVersion() {
+  const { data, error } = await sb.from('core_rules').select('version, published_at')
+    .eq('config->>sharedRules', 'true').order('version', { ascending: false }).limit(1);
+  if (error) return null;
+  return data && data[0] ? { version: data[0].version, date: data[0].published_at || '' } : 0;
+}
+// A published version never changes, so it is downloaded once per browser and then reused.
+async function _publishedRules(version) {
+  try {
+    const c = JSON.parse(localStorage.getItem(RULES_CACHE_KEY));
+    if (c && c.version === version) return c.config;
+  } catch (e) {}
+  const { data, error } = await sb.from('core_rules').select('config').eq('version', version).single();
+  if (error || !data) return null;
+  try { localStorage.setItem(RULES_CACHE_KEY, JSON.stringify({ version, config: data.config })); } catch (e) {}
+  return data.config;
+}
+function _applyRules(config) {
+  _deferDefaultsFill = true; // published rules are already complete
+  try { applyConfigData(config); } finally { _deferDefaultsFill = false; }
+}
+function _draftStatus(dirty) {
+  setConfigStatus(dirty ? 'Unpublished changes. Publish Core Rules to put them into play.'
+                        : `Draft matches the published Rules v${sharedRulesVersion}.`, !dirty);
+}
+async function _flushConfigWrite() {
+  if (!_writeTimer) return;
+  clearTimeout(_writeTimer); _writeTimer = null;
+  await writeConfigToSupabase();
+}
+async function _loadDraft() {
+  const { data, error } = await sb.from('core_rules_draft').select('config, dirty').eq('id', 1).limit(1);
+  if (error) { setConfigStatus('Could not open the rules draft, so nothing can be saved: ' + error.message, false); return false; }
+  const row = data && data[0];
+  const config = row ? row.config : await _publishedRules(sharedRulesVersion);
+  if (!config) { setConfigStatus('Could not load the rules draft.', false); return false; }
+  _applyRules(config);
+  configIsDraft = true;
+  rebuildAllConfigUI();
+  buildSpeciesManagerTable();
+  _draftStatus(!!row?.dirty);
+  return true;
+}
+async function _loadPublished() {
+  const config = await _publishedRules(sharedRulesVersion);
+  if (!config) { setConfigStatus('Could not load the game rules.', false); return; }
+  _applyRules(config);
+  setConfigStatus(`Rules v${sharedRulesVersion}.`, true);
+}
+// Leaving GM Config Mode: save what is waiting, then go back to the rules everyone else is playing on.
+async function _leaveDraft() {
+  if (!configIsDraft) return;
+  const saving = _flushConfigWrite(); // reads the draft out of memory before the published rules replace it
+  configIsDraft = false;
+  await saving;
+  await _loadPublished();
+  if (typeof recalc === 'function') recalc();
+}
+// Returns true when shared rules are in force (and have been loaded); false = use the campaign's own configuration.
+async function _loadSharedRules() {
+  await _flushConfigWrite();
+  const latest = await _latestSharedVersion();
+  if (latest === null && !sharedRulesVersion) return false;
+  if (latest === 0) { sharedRulesVersion = 0; configIsDraft = false; return false; }
+  if (latest) { sharedRulesVersion = latest.version; sharedRulesDate = latest.date; }
+  await _refreshCorePublisher();
+  if (_inConfigMode() && _corePublisher === true) await _loadDraft();
+  else { configIsDraft = false; await _loadPublished(); }
+  return true;
+}
+// Tell anyone already in a session that newer rules were published.
+function _showNewRulesNotice(version) {
+  if (document.getElementById('new-rules-notice')) return;
+  const box = document.createElement('div');
+  box.id = 'new-rules-notice';
+  box.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9800;background:var(--bg2);border:1px solid var(--gold);border-radius:6px;padding:8px 14px;display:flex;gap:12px;align-items:center;font-family:var(--ui-font);color:var(--text);';
+  box.innerHTML = `<span>New game rules (v${Number(version)}) are available.</span><button class="btn" onclick="location.reload()">Reload</button>`;
+  document.body.appendChild(box);
+}
+async function _checkForNewRules() {
+  if (!currentUser || document.hidden) return;
+  const latest = await _latestSharedVersion();
+  if (latest && latest.version > sharedRulesVersion) _showNewRulesNotice(latest.version);
+}
+setInterval(_checkForNewRules, 3 * 60 * 1000);
+document.addEventListener('visibilitychange', _checkForNewRules);
+
+async function writeConfigToSupabase(dirty = true) {
   if (!currentUser) return { error: { message: 'Not logged in' } };
+  if (sharedRulesVersion) {
+    if (!configIsDraft) return { error: null }; // playing on the published rules: there is nothing of ours to save
+    const { error } = await sb.from('core_rules_draft')
+      .upsert({ id: 1, config: gatherConfigData(), dirty: dirty === true, updated_by: currentUser.id, updated_at: new Date().toISOString() });
+    if (error) { console.error('Draft save failed:', error); setConfigStatus('Draft not saved: ' + error.message, false); }
+    else _draftStatus(dirty === true);
+    return { error };
+  }
   const config = gatherConfigData();
   if (currentConfigId) {
     const { error } = await sb.from('game_configs')
@@ -10544,6 +10676,7 @@ async function _applyCoreDefaults() {
 
 async function loadConfigFromSupabase() {
   setConfigStatus('Loading configuration…', false);
+  if (currentUser && await _loadSharedRules()) return;
 
   // Each campaign has its own configuration row: with a campaign open, always load THAT one. (Loading "whatever this
   // browser used last" let a GM edit another campaign's copy while their players read this campaign's stale one.)
@@ -10715,6 +10848,7 @@ function _refreshCoreRulesButton() {
 // the button and nudges once with a toast; manual=true (the button) opens the
 // review dialog, or says you're up to date.
 async function checkCoreRulesUpdate(manual) {
+  if (sharedRulesVersion) { if (manual) showToast(`Every campaign uses the shared Rules v${sharedRulesVersion}.`, 'good'); return null; }
   if (!isGM()) return null;
   const { data, error } = await sb.from('core_rules').select('id, version, notes, published_at, published_by')
     .order('version', { ascending: false }).limit(1);
@@ -10739,14 +10873,19 @@ async function checkCoreRulesUpdate(manual) {
 
 async function publishCoreRules() {
   if (!currentUser) { setConfigStatus('Sign in to publish Core Rules.', false); return; } // the database decides who may (core_rules_owners)
-  const notes = prompt('Publish your current config as the next Core Rules version.\n\nWhat changed? (shown to GMs in the update dialog)');
+  if (sharedRulesVersion && !configIsDraft) { alert('Open GM Config Mode first: publishing puts the rules draft into play.'); return; }
+  const { error: noDraft } = await sb.from('core_rules_draft').select('id').limit(1);
+  if (noDraft) { alert('The rules draft is not set up yet — run supabase-rules-draft.sql in the Supabase SQL editor first.\n\n' + noDraft.message); return; }
+  if (!sharedRulesVersion && !confirm(`This switches EVERY campaign to one shared rule set, made from the configuration loaded now (campaign: ${document.getElementById('nav-campaign')?.textContent || 'none'}).\n\nContinue?`)) return;
+  const notes = prompt('Publish the rules as the next version. Every campaign plays on it.\n\nWhat changed?');
   if (notes === null) return;
+  await _flushConfigWrite();
   const { data: latest, error: e1 } = await sb.from('core_rules').select('version').order('version', { ascending: false }).limit(1);
   if (e1) { alert('Core Rules aren\'t set up yet — run supabase-core-rules.sql in the Supabase SQL editor first.\n\n' + e1.message); return; }
   const version = ((latest && latest[0] && latest[0].version) || 0) + 1;
   const pictures = await moveRulesPicturesToStore();
   if (pictures.failed && !confirm(`${pictures.failed} species picture(s) could not be moved to the picture store (${pictures.reason}). Publish with them inside the rules anyway?`)) return;
-  const config = { ...gatherConfigData(), coreRulesVersion: version };
+  const config = { ...gatherConfigData(), coreRulesVersion: version, sharedRules: true };
   const { error } = await sb.from('core_rules').insert({ version, config, notes: notes.trim(), published_by: currentUser.id });
   if (error) {
     alert('Could not publish Core Rules: ' + error.message +
@@ -10757,8 +10896,12 @@ async function publishCoreRules() {
   // This campaign IS the source of that version, so it's already up to date with it.
   _coreAppliedVersion = version;
   _coreLatest = { version, notes: notes.trim(), published_by: currentUser.id };
-  await writeConfigToSupabase();
+  sharedRulesVersion = version;
+  configIsDraft = true;
+  await writeConfigToSupabase(false); // the draft now matches what was published
+  if (!_inConfigMode()) configIsDraft = false;
   _refreshCoreRulesButton();
+  _applyRulesUI(isGM());
   setConfigStatus(`Published Core Rules v${version}.`, true);
   showToast(`Core Rules v${version} published.`, 'good');
 }
@@ -11332,7 +11475,7 @@ function enterPlayMode() {
   // entry point instead, since they never see gmPanel at all.
   const playerNotesBtn = document.getElementById('player-notes-btn');
   const playCfgBtn = document.getElementById('play-config-btn'); // players never get the GM's configuration button
-  if (playCfgBtn) playCfgBtn.style.display = isGM() ? '' : 'none';
+  if (playCfgBtn) playCfgBtn.style.display = _canEditRules(isGM()) ? '' : 'none';
   if (typeof _refreshXpEditor === 'function') _refreshXpEditor();
   if (isGM()) {
     gmPanel.style.display = 'flex';
@@ -21024,8 +21167,7 @@ selectCampaign = async function(id, name, gmId) {
     // only had whatever gmId the campaign list already had cached, which
     // isn't guaranteed correct) — same reasoning as inviteSection/gmTools
     // just above.
-    const cfgBtn = document.getElementById('config-mode-btn');
-    if (cfgBtn) cfgBtn.style.display = userIsGm ? '' : 'none';
+    _applyRulesUI(userIsGm);
   }
 };
 
