@@ -3471,11 +3471,11 @@ function applySpeciesDefaultAvatar() {
   // (Quadruped gets Forelegs/Hindlegs/Tail, not Arms/Legs) instead of
   // leaving whatever slots the PREVIOUS body type had on screen.
   if (typeof buildArmorFields === 'function') buildArmorFields();
-  // Apply species default avatar only if no custom avatar set
-  if (!avatarUrl) {
-    const speciesAvatar = rd.avatarUrl || '';
-    if (speciesAvatar) setAvatarUrl(speciesAvatar);
-  }
+  // Apply the species default picture unless the character has one of its own. Another species' default is not
+  // "its own": it follows the species, or a new character would keep the first species' face for ever.
+  const usingDefault = !avatarUrl || (!avatarStoragePath && Object.values(RACE_DATA).some(d => d.avatarUrl === avatarUrl));
+  const speciesAvatar = rd.avatarUrl || '';
+  if (usingDefault && speciesAvatar !== avatarUrl) setAvatarUrl(speciesAvatar);
 }
 
 function setAvatarUrl(url) {
@@ -9741,7 +9741,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220e';
+const VERSION = 'v0.1.20261220f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not

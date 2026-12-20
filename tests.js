@@ -3344,3 +3344,19 @@ test('Rules pictures', 'species pictures move to the store and leave a link; a f
     T.eq([r.moved, r.failed, RACE_DATA.A.avatarUrl], [0, 1, png]);
   } finally { for (const k of Object.keys(RACE_DATA)) delete RACE_DATA[k]; Object.assign(RACE_DATA, saved); }
 });
+test('Species pictures', 'the default portrait follows the species; a portrait of the character\'s own stays', async T => {
+  const sel = document.getElementById('sel-race');
+  const [a, b] = [...sel.options].map(o => o.value);
+  const saved = [sel.value, avatarUrl, avatarStoragePath, RACE_DATA[a].avatarUrl, RACE_DATA[b].avatarUrl];
+  try {
+    RACE_DATA[a].avatarUrl = 'https://x.example/a.png'; RACE_DATA[b].avatarUrl = 'https://x.example/b.png';
+    avatarStoragePath = ''; setAvatarUrl('');
+    sel.value = a; applySpeciesDefaultAvatar(); T.eq(avatarUrl, 'https://x.example/a.png');
+    sel.value = b; applySpeciesDefaultAvatar(); T.eq(avatarUrl, 'https://x.example/b.png');
+    setAvatarUrl('https://x.example/mine.png');
+    sel.value = a; applySpeciesDefaultAvatar(); T.eq(avatarUrl, 'https://x.example/mine.png');
+  } finally {
+    sel.value = saved[0]; avatarStoragePath = saved[2]; setAvatarUrl(saved[1]);
+    RACE_DATA[a].avatarUrl = saved[3]; RACE_DATA[b].avatarUrl = saved[4]; applySpeciesDefaultAvatar(); setAvatarUrl(saved[1]);
+  }
+});
