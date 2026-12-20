@@ -2311,6 +2311,7 @@
       <h2>Techniques</h2>
       <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:10px;font-style:italic;">Techniques are fighting skills tied to a weapon type (Axe, Longsword, ...). Choose them up to your class's allowance per level × your Level; each is gated by the level shown. They only apply while using a weapon of that type. You can respec freely while the game is in development.</p>
       <div class="points-bar" id="techniques-bar" style="display:block;"></div>
+      <div class="skill-filter" id="techniques-filters" style="margin:8px 0;"></div>
       <div id="techniques-list"></div>
     </div>
 
@@ -6967,6 +6968,7 @@ function _techniquesListHTML(ids) {
     <span>${_escWeaponType(t.name)}</span><span style="color:var(--gold2);text-align:right;">${_escWeaponType(_techniqueSummary(t))}</span></div>`).join('');
 }
 
+let techniqueView = 'All'; // the Techniques tab shows 'All' on offer, or only the 'Selected' ones
 function buildTechniquesPanel() {
   const list = document.getElementById('techniques-list');
   if (!list) return;
@@ -6978,9 +6980,15 @@ function buildTechniquesPanel() {
     + `<span style="color:${left < 0 ? '#e05555' : 'var(--gold2)'};font-weight:bold;">${used} of ${total}</span> techniques chosen`
     + ` <span style="color:var(--text-dim);">(${TECHNIQUE_ALLOWANCE[characterClass] ?? 0} per level)</span>`
     + `<button class="btn" style="margin-left:14px;padding:3px 10px;font-size:0.75rem;" onclick="respecTechniques()" ${used ? '' : 'disabled'}>Respec (clear all)</button>`;
+  const filters = document.getElementById('techniques-filters');
+  if (filters) filters.innerHTML = ['All', 'Selected'].map(v =>
+    `<button class="filter-btn${v === techniqueView ? ' active' : ''}" onclick="techniqueView='${v}';buildTechniquesPanel()">${v === 'All' ? 'All' : `Selected (${used})`}</button>`).join('');
   if (!TECHNIQUES.length) { list.innerHTML = '<p style="color:var(--text-dim);font-size:0.85rem;">No techniques configured yet.</p>'; return; }
   const byType = {};
-  for (const t of TECHNIQUES) if (_techAvailableToClass(t, characterClass)) (byType[t.weaponType || 'Other'] ||= []).push(t);
+  // Selected lists everything chosen, even a technique the current class could no longer pick.
+  const shown = t => techniqueView === 'Selected' ? characterTechniques.includes(t.id) : _techAvailableToClass(t, characterClass);
+  for (const t of TECHNIQUES) if (shown(t)) (byType[t.weaponType || 'Other'] ||= []).push(t);
+  if (!Object.keys(byType).length) { list.innerHTML = `<p style="color:var(--text-dim);font-size:0.85rem;">${techniqueView === 'Selected' ? 'No techniques selected yet.' : 'No techniques for this class.'}</p>`; return; }
   list.innerHTML = Object.keys(byType).sort().map(type => `
     <h4 style="margin:14px 0 6px;color:var(--gold2);">${_escWeaponType(type)}</h4>
     ${byType[type].sort((a, b) => (a.minLevel || 1) - (b.minLevel || 1) || a.name.localeCompare(b.name)).map(t => {
@@ -9695,7 +9703,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220a';
+const VERSION = 'v0.1.20261220b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not

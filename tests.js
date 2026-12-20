@@ -3298,3 +3298,16 @@ test('Reports', 'a player\'s bug report is inserted without reading it back (the
   T.eq(await _insertReport({ scope: 'campaign', title: 'x', visible_to_players: false }), true);
   T.eq([sent.length, sent[0][0], sent[0][1].visible_to_players], [1, 'documents', false]);
 });
+test('Techniques', 'the Selected view lists only the chosen techniques, whatever the class', async T => {
+  const saved = [characterTechniques, techniqueView];
+  const a = TECHNIQUES[0], b = TECHNIQUES.find(t => t.name !== a.name && t.weaponType !== a.weaponType) || TECHNIQUES[1];
+  try {
+    characterTechniques = [b.id]; techniqueView = 'Selected'; buildTechniquesPanel();
+    const text = document.getElementById('techniques-list').textContent;
+    T.ok(text.includes(b.name), 'the chosen one is listed');
+    T.eq(document.querySelectorAll('#techniques-list .ps-block').length, 1, 'and nothing else');
+    T.ok(document.getElementById('techniques-filters').textContent.includes('Selected (1)'), 'with its count');
+    characterTechniques = []; buildTechniquesPanel();
+    T.ok(document.getElementById('techniques-list').textContent.includes('No techniques selected'), 'empty message');
+  } finally { characterTechniques = saved[0]; techniqueView = saved[1]; buildTechniquesPanel(); }
+});
