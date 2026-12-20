@@ -3268,3 +3268,26 @@ test('Characters', 'Load Character list: kind filter and search by name, species
   T.eq(ids('All', 'sam'), ['1'], 'and the player name');
   T.eq(ids('template', 'orc'), [], 'filter and search combine');
 });
+test('Config', 'with a campaign open, its own configuration row is loaded and saved to; one without a row never borrows another\'s id', async T => {
+  const saved = [currentCampaignId, currentConfigId];
+  const asked = [];
+  let ownRows = [{ id: 'cfg-own', config: {} }];
+  T.stubObj(sb, 'from', () => {
+    const q = { select: () => q, eq: (k, v) => { asked.push([k, v]); q._own = q._own || k === 'campaign_id'; return q; }, order: () => q,
+      limit: async () => ({ data: q._own ? ownRows : [{ id: 'cfg-other', config: {} }], error: null }),
+      single: async () => ({ data: { id: 'cfg-other', config: {} }, error: null }) };
+    return q;
+  });
+  const applied = [];
+  T.stub('_applyLoadedConfig', async c => { applied.push(c); });
+  T.stub('setConfigStatus', () => {});
+  try {
+    currentCampaignId = 'camp-1'; currentConfigId = 'stale-id';
+    await loadConfigFromSupabase();
+    T.eq(currentConfigId, 'cfg-own');
+    T.ok(asked.some(([k, v]) => k === 'campaign_id' && v === 'camp-1'), 'asked for this campaign\'s row');
+    ownRows = []; currentConfigId = 'stale-id';
+    await loadConfigFromSupabase();
+    T.eq(currentConfigId, null, 'no row of its own: a save will create one, not overwrite another campaign');
+  } finally { currentCampaignId = saved[0]; currentConfigId = saved[1]; }
+});

@@ -9695,7 +9695,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261219f';
+const VERSION = 'v0.1.20261219g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10464,12 +10464,30 @@ async function _applyCoreDefaults() {
 async function loadConfigFromSupabase() {
   setConfigStatus('Loading configuration…', false);
 
+  // Each campaign has its own configuration row: with a campaign open, always load THAT one. (Loading "whatever this
+  // browser used last" let a GM edit another campaign's copy while their players read this campaign's stale one.)
+  if (currentCampaignId) {
+    const campaignId = currentCampaignId;
+    const { data: own, error } = await sb.from('game_configs')
+      .select('id, config').eq('campaign_id', campaignId)
+      .order('updated_at', { ascending: false }).limit(1);
+    if (campaignId !== currentCampaignId) return; // switched campaigns while this was loading
+    if (error) { setConfigStatus('Could not load this campaign\'s configuration: ' + error.message, false); return; }
+    if (own && own[0]) {
+      currentConfigId = own[0].id;
+      await _applyLoadedConfig(own[0].config);
+      setConfigStatus('Configuration loaded.', true);
+      return;
+    }
+    currentConfigId = null; // no row yet: what loads below is only a starting point, and a GM save creates this campaign's own
+  }
+
   // Try cached row ID first
   const cachedId = localStorage.getItem(SHARED_CONFIG_LS_KEY);
   if (cachedId) {
     const { data } = await sb.from('game_configs').select('id, config').eq('id', cachedId).single();
     if (data) {
-      currentConfigId = data.id;
+      if (!currentCampaignId) currentConfigId = data.id;
       await _applyLoadedConfig(data.config);
       setConfigStatus('Configuration loaded.', true);
       return;
@@ -10484,8 +10502,7 @@ async function loadConfigFromSupabase() {
     .limit(1);
   const row = rows && rows[0];
   if (row) {
-    currentConfigId = row.id;
-    localStorage.setItem(SHARED_CONFIG_LS_KEY, row.id);
+    if (!currentCampaignId) { currentConfigId = row.id; localStorage.setItem(SHARED_CONFIG_LS_KEY, row.id); }
     await _applyLoadedConfig(row.config);
     setConfigStatus('Configuration loaded.', true);
     return;
