@@ -1519,6 +1519,7 @@
       </p>
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
         <button class="btn" onclick="openSpeciesForm(null)">+ Add New Species</button>
+        <button class="btn core-publisher-only" style="display:none;" onclick="moveRulesPicturesClicked()" title="Stores species pictures separately, so the rules hold only a link to each">Move pictures to store</button>
         <div style="margin-left:auto;display:flex;gap:6px;">
           <button id="smgr-filter-all" class="filter-btn active" onclick="setSpeciesMgrFilter(true)">All</button>
           <button id="smgr-filter-players" class="filter-btn" onclick="setSpeciesMgrFilter(false)">Players Only</button>
@@ -9069,6 +9070,7 @@ function saveSpecies() {
   buildSpeciesManagerTable();
   closeSpeciesForm();
   writeConfigToSupabase();
+  if (_corePublisher) moveRulesPicturesToStore(); // a newly chosen picture goes to the store, leaving a link
   if (isRename) _renameSpeciesEverywhere(oldName, nameInput);
 }
 
@@ -9739,7 +9741,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220d';
+const VERSION = 'v0.1.20261220e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -10357,6 +10359,7 @@ async function _refreshCorePublisher() {
   } catch (e) { _corePublisher = null; }
   const pubBtn = document.getElementById('core-publish-btn');
   if (pubBtn) pubBtn.style.display = (_corePublisher === null ? isConfigOwner() : _corePublisher) ? '' : 'none';
+  document.querySelectorAll('.core-publisher-only').forEach(el => { el.style.display = _corePublisher ? '' : 'none'; });
 }
 function updateOwnerButtonVisibility() {
   const btn = document.getElementById('save-owner-default-btn');
@@ -10370,6 +10373,40 @@ function updateOwnerButtonVisibility() {
   if (tmplRow) tmplRow.style.display = currentUser ? 'flex' : 'none';
   const mnRow = document.getElementById('is-monsternpc-row');
   if (mnRow) mnRow.style.display = currentUser ? 'flex' : 'none';
+}
+
+// ── Rules pictures ───────────────────────────────────────────────────────────
+// Pictures that are part of the rules (species images) live in the 'rules-art' storage bucket (supabase-rules-art.sql)
+// and the rules keep only their link, so each published version stays small. Files are named after their contents,
+// so the same picture is stored once and an older version's link never changes underneath it.
+const RULES_ART_BUCKET = 'rules-art';
+async function _storeRulesPicture(dataUrl) {
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))]
+      .slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
+    const path = `species/${hash}.${(blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+    const { error } = await sb.storage.from(RULES_ART_BUCKET).upload(path, blob, { contentType: blob.type, upsert: false, cacheControl: '31536000' });
+    if (error && !/exists|duplicate/i.test(error.message || '')) return { error: error.message };
+    return { url: sb.storage.from(RULES_ART_BUCKET).getPublicUrl(path).data.publicUrl };
+  } catch (e) { return { error: e.message || String(e) }; }
+}
+// Replaces every species picture still held inside the rules with a link. A picture that fails to upload stays as it is.
+async function moveRulesPicturesToStore() {
+  let moved = 0, failed = 0, reason = '';
+  for (const d of Object.values(RACE_DATA)) {
+    if (!String(d.avatarUrl || '').startsWith('data:image/')) continue;
+    const { url, error } = await _storeRulesPicture(d.avatarUrl);
+    if (url) { d.avatarUrl = url; moved++; } else { failed++; reason = error; }
+  }
+  if (moved) await writeConfigToSupabase();
+  return { moved, failed, reason };
+}
+async function moveRulesPicturesClicked() {
+  setConfigStatus('Moving species pictures to the picture store…', false);
+  const { moved, failed, reason } = await moveRulesPicturesToStore();
+  if (failed) { alert(`${failed} picture(s) could not be moved: ${reason}\n\nHas supabase-rules-art.sql been run for this database?`); }
+  setConfigStatus(`Moved ${moved} species picture(s)` + (failed ? `, ${failed} failed.` : '.'), !failed);
 }
 
 async function writeConfigToSupabase() {
@@ -10707,6 +10744,8 @@ async function publishCoreRules() {
   const { data: latest, error: e1 } = await sb.from('core_rules').select('version').order('version', { ascending: false }).limit(1);
   if (e1) { alert('Core Rules aren\'t set up yet — run supabase-core-rules.sql in the Supabase SQL editor first.\n\n' + e1.message); return; }
   const version = ((latest && latest[0] && latest[0].version) || 0) + 1;
+  const pictures = await moveRulesPicturesToStore();
+  if (pictures.failed && !confirm(`${pictures.failed} species picture(s) could not be moved to the picture store (${pictures.reason}). Publish with them inside the rules anyway?`)) return;
   const config = { ...gatherConfigData(), coreRulesVersion: version };
   const { error } = await sb.from('core_rules').insert({ version, config, notes: notes.trim(), published_by: currentUser.id });
   if (error) {

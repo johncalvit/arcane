@@ -3325,3 +3325,22 @@ test('Natural weapons', 'species sets them; only a GM override changes a charact
     await _acSetHand('char', ref.slice(6), 'head', 'Beak');
   } finally { RACE_DATA[race].NaturalHead = saved; }
 });
+test('Rules pictures', 'species pictures move to the store and leave a link; a failed upload keeps the picture', async T => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const saved = Object.assign({}, RACE_DATA);
+  let fail = false, uploads = [];
+  T.stubObj(sb.storage, 'from', () => ({ upload: async path => { uploads.push(path); return { error: fail ? { message: 'no bucket' } : null }; },
+    getPublicUrl: path => ({ data: { publicUrl: 'https://store.example/' + path } }) }));
+  T.stub('writeConfigToSupabase', async () => ({}));
+  try {
+    for (const k of Object.keys(RACE_DATA)) delete RACE_DATA[k];
+    RACE_DATA.A = { avatarUrl: png }; RACE_DATA.B = { avatarUrl: 'https://already.example/x.png' };
+    let r = await moveRulesPicturesToStore();
+    T.eq([r.moved, r.failed, uploads.length], [1, 0, 1]);
+    T.ok(/^https:\/\/store\.example\/species\/[0-9a-f]{32}\.png$/.test(RACE_DATA.A.avatarUrl), RACE_DATA.A.avatarUrl);
+    T.eq(resolveAvatarUrl(RACE_DATA.A.avatarUrl), RACE_DATA.A.avatarUrl);
+    fail = true; RACE_DATA.A = { avatarUrl: png };
+    r = await moveRulesPicturesToStore();
+    T.eq([r.moved, r.failed, RACE_DATA.A.avatarUrl], [0, 1, png]);
+  } finally { for (const k of Object.keys(RACE_DATA)) delete RACE_DATA[k]; Object.assign(RACE_DATA, saved); }
+});
