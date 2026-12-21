@@ -1171,6 +1171,13 @@ test('Damage', 'doubling happens before armor; technique damage is added after t
   role = 'torso'; got = null;
   await _applyDamageAfterHit(Object.assign({}, ctx, { stealth: true }), 'Torso', 'Torso', 50);
   T.eq(got, 9, 'stealth doubles before armor too');
+  T.stub('getConditions', () => new Set(['unconscious', 'asleep']));
+  T.stub('_runHitEffects', async () => {}); T.stub('_checkDownedState', async () => null); T.stub('logCombat', () => {});
+  T.stub('getEntity', () => ({ bodyType: 'Humanoid', baseAttrs: { Toughness: 10 }, conditions: new Set() }));
+  got = null;
+  await _applyDamageAfterHit(Object.assign({}, ctx, { targetTokenId: 't' }), 'Torso', 'Torso', 50);
+  T.eq(got, 9, 'an unconscious target takes double too');
+  T.stub('getConditions', () => new Set());
   T.stub('_combatantTechBonus', () => ({ damage: 10, dmgNames: ['x'] }));
   got = null;
   await _applyDamageAfterHit(Object.assign({}, ctx), 'Torso', 'Torso', 50);

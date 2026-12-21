@@ -9779,7 +9779,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221e';
+const VERSION = 'v0.1.20261221f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11953,7 +11953,7 @@ const CONDITION_DEFS = [
   { key:'asleep',      label:'Asleep',      icon:'😴', color:'#9a8fd0',
     desc:'Magically asleep (Sleep): Unconscious until they take any damage or the spell wears off. Setting Asleep also sets Unconscious; clearing it wakes them.' },
   { key:'unconscious', label:'Unconscious', icon:'💤', svg:'dizzy', color:'#888888',
-    desc:'Unconscious or asleep; cannot act. If downed by 0 Toughness in combat, has a small automatic chance each round (roll under Toughness%) to stabilize at 1 Toughness on their own.' },
+    desc:'Unconscious or asleep; cannot act. Attacks on them do double damage. If downed by 0 Toughness in combat, has a small automatic chance each round (roll under Toughness%) to stabilize at 1 Toughness on their own.' },
   { key:'dead',        label:'Dead',        icon:'☠', color:'#cc2222',
     desc:'Killed in combat.' },
   { key:'bleeding',    label:'Bleeding',    icon:'🩸', color:'#c02020',
@@ -17515,11 +17515,12 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
   const isPreciseHit = hitRoll != null && hitRoll <= 3 && dmgCap > 0;
   const bonusRoll   = Math.random() * (maxRoll - 1) + 1;
   const rawRoll     = isPreciseHit ? baseCap + bonusRoll : bonusRoll;
-  // Head hits and stealth attacks double the damage BEFORE armor is subtracted (so armor matters less against them).
+  // Head hits, stealth attacks and hits on the unconscious (or asleep) double the damage BEFORE armor is subtracted (so armor matters less against them).
   const _tgtBody  = getEntity(_entityRef(targetEntityType, targetEntityId))?.bodyType || 'Humanoid';
   const isHeadHit = dmgCap > 0 && _partRole(_tgtBody, hitPart) === 'head';
   const isStealthHit = dmgCap > 0 && !!ctx.stealth;
-  const mult        = (isHeadHit ? 2 : 1) * (isStealthHit ? 2 : 1);
+  const isHelpless  = dmgCap > 0 && !!targetTokenId && getConditions(targetTokenId).has('unconscious'); // read before the damage can wake a sleeper
+  const mult        = (isHeadHit ? 2 : 1) * (isStealthHit ? 2 : 1) * (isHelpless ? 2 : 1);
   const afterArmor  = Math.max(0, rawRoll * mult - dr);
   // The weapon part is capped at its max damage (doubled too); technique damage rides on top once armor is penetrated.
   const weaponDmg   = isPreciseHit ? afterArmor : Math.min(afterArmor, baseCap * mult);
@@ -17555,7 +17556,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
             ? `Roll ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''} − ${dr} armor = ${Math.round(afterArmor)}${capNote}${addNote}`
             : `Roll ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''}${capNote}${addNote}`;
       dmgEl.innerHTML = `
-        <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:2px;">${partLabel} · ${armorType} · ${category}${isHeadHit ? ' · 🎯 headshot ×2' : ''}${isStealthHit ? ' · 🗡 stealth ×2' : ''}${gapHit ? ' · 🗡 gap!' : ''}${gapMult > 1 ? ` · 🎯 ${gapTech.gapNames.join(', ')} (gap ${baseGap}→${armorGap})` : ''}${isPreciseHit ? ' · ⚡ precise!' : ''}${whirlCut ? ` · 🌀 Whirlwind (max dmg -${whirlCut})` : ''}${techDmg ? ` · 🥋 +${techDmg} ${[...(techDmgB ? techDmgB.dmgNames : []), ...(heavyDmg ? [ctx.heavy.name] : [])].join(', ')}` : ''}${enchDmg ? ` · ✨ ${_signed(enchDmg)} ${enchDmgB.name}` : ''}</div>
+        <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:2px;">${partLabel} · ${armorType} · ${category}${isHeadHit ? ' · 🎯 headshot ×2' : ''}${isStealthHit ? ' · 🗡 stealth ×2' : ''}${isHelpless ? ' · 💤 unconscious ×2' : ''}${gapHit ? ' · 🗡 gap!' : ''}${gapMult > 1 ? ` · 🎯 ${gapTech.gapNames.join(', ')} (gap ${baseGap}→${armorGap})` : ''}${isPreciseHit ? ' · ⚡ precise!' : ''}${whirlCut ? ` · 🌀 Whirlwind (max dmg -${whirlCut})` : ''}${techDmg ? ` · 🥋 +${techDmg} ${[...(techDmgB ? techDmgB.dmgNames : []), ...(heavyDmg ? [ctx.heavy.name] : [])].join(', ')}` : ''}${enchDmg ? ` · ✨ ${_signed(enchDmg)} ${enchDmgB.name}` : ''}</div>
         <div style="font-size:0.68rem;color:var(--text-dim);margin-bottom:6px;">${rollLine}</div>
         <div style="font-size:1.7rem;font-weight:bold;color:${finalDamage > 0 ? '#e05555' : 'var(--text-dim)'};">${finalDamage > 0 ? '−' + finalDamage : 'Absorbed'}</div>
         <div style="font-size:0.7rem;color:var(--text-dim);margin-top:2px;">damage to Toughness</div>`;
