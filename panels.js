@@ -253,37 +253,14 @@ function _paSecConditions(ent) {
 // it's rolled. Everything else (actions, done, queued readout) lives in the
 // persistent active-turn banner. Players can't see the GM's right-panel
 // tracker, so this is their initiative entry point; it vanishes once rolled.
-// GM "View as": see the map (fog, light, darkness, Night Vision) as this character sees it. Lives in the Actions and
-// Explore dialogs; the banner over the map (or the same button) returns to the GM view.
-function _povChip(ref) {
-  const tok = isGM() && typeof _pathFindToken === 'function' ? _pathFindToken(ref) : null;
-  if (!tok) return '';
-  const on = _povTokenId === tok.id;
-  return `<button class="at-btn${on ? ' primary' : ''}" data-dact="povview" style="margin-bottom:8px;" title="${on ? 'Return to the GM view' : 'View the map as this character sees it'}">🔭 ${on ? 'Back to GM view' : 'See what they see'}</button>`;
-}
-function _povToggle(ref) {
-  const tok = _pathFindToken(ref);
-  if (!tok) return;
-  atCloseModal(); // out of the way of the map
-  setPovToken(_povTokenId === tok.id ? null : tok.id);
-}
-
 // Out of combat: the Explore button (stance, cast, gear - all free, untimed).
 function _paSecExplore(ent, canEdit) {
-  // In combat the Actions dialog only opens on a combatant's own turn, so anyone else gets the telescope here.
-  if (_atIsCombatActive()) return _atSharedActive()?.id === ent.ref ? '' : _povPanelButton(ent.ref);
-  if (!canEdit) return '';
+  if (!canEdit || _atIsCombatActive()) return '';
   return _paSection('Explore', `
     <div class="at-action-row">
       <span style="font-size:0.85rem;color:var(--text);">Stance, spells, checks, rest, gear</span>
       <button class="pa-view-btn" data-pa="explore" data-id="${_paEsc(ent.ref)}" style="margin-left:auto;">🧭 Explore</button>
     </div>`);
-}
-
-function _povPanelButton(ref) {
-  const tok = isGM() && typeof _pathFindToken === 'function' ? _pathFindToken(ref) : null;
-  if (!tok) return '';
-  return `<div class="at-action-row"><button class="pa-view-btn" data-pa="povview" data-id="${_paEsc(ref)}">🔭 ${_povTokenId === tok.id ? 'Back to GM view' : 'See what they see'}</button></div>`;
 }
 
 function _paSecCombat(ent, canEdit, prefixHtml) {
@@ -541,7 +518,6 @@ function _paBind(el, ctx) {
       case 'open-spellbook': _openPlaySpellBookModal(d.cid); break;
       case 'roll-init': atRollInitiative(d.id); break;
       case 'explore': atOpenExploreDialog(d.id); break;
-      case 'povview': _povToggle(d.id); break;
       case 'open-slot': atOpenSlotModal(d.id, d.slot); break;
       case 'clear-slot': atClearSlot(d.id, d.slot); break;
       case 'drop-hand': dropHeldItem(ctx.ent.ref, d.side); break;
@@ -1588,7 +1564,6 @@ function _dlgRender(body) {
   body.innerHTML = `
     <h3 style="margin:0 0 2px;">${_paEsc(c.name)} — Round ${round}</h3>
     <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:8px;">${_paEsc(summary)}</div>
-    ${_povChip(combatantId)}
     ${banner}
     ${escapeHtml}
     ${recoverHtml}
@@ -2182,7 +2157,7 @@ function _exploreRender(body) {
   body.innerHTML = `
     <h3 style="margin:0 0 2px;">${_paEsc(ent.name)} - Explore</h3>
     <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:8px;">Out of combat: free and untimed.</div>
-    ${_povChip(id)}${banner}${stanceHtml}${spellHtml}${c ? _enchantSectionHtml(ent, 'xenchact', false) : ''}${checkHtml}${grabHtml}${_exploreRestHtml(ent)}${gearHtml}${consumeHtml}
+    ${banner}${stanceHtml}${spellHtml}${c ? _enchantSectionHtml(ent, 'xenchact', false) : ''}${checkHtml}${grabHtml}${_exploreRestHtml(ent)}${gearHtml}${consumeHtml}
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
       <button class="at-btn" data-dact="close">Close</button>
     </div>`;
@@ -2198,7 +2173,6 @@ async function _exploreClick(e) {
   const body = document.getElementById('at-dialog-body');
   try {
     switch (d.dact) {
-      case 'povview': _povToggle(id); break;
       case 'xset':
         if (d.label === 'Hide' && !_hideCheck(id)) { _exploreRender(body); break; }
         await atSetSlot(id, 'full', d.label, 99, true); // lock-on stance, free
@@ -2365,7 +2339,6 @@ async function _dlgClick(e) {
 
 async function _dlgAct(d, id, body) {
   switch (d.dact) {
-    case 'povview': _povToggle(id); break;
     case 'set': {
       if (d.label === 'Hide' && !_hideCheck(id)) { _dlgRender(body); break; }
       // Sentinel/Evade/Go Prone/Load end the round outright — see

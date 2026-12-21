@@ -230,6 +230,7 @@
   .at-comb-name { font-size: 0.85rem; font-weight: 600; color: var(--text-bright); flex: 1; }
   .at-comb-t    { font-size: 0.72rem; color: var(--text-dim); font-family: monospace; }
   .at-comb-init { font-size: 0.68rem; color: var(--gold2); font-family: monospace; background: rgba(201,168,76,0.1); padding: 1px 5px; border-radius: 3px; }
+  .at-comb-header .at-comb-init { flex: 0 0 52px; text-align: center; white-space: nowrap; }
   .at-action-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .at-action-label { font-size: 0.78rem; color: var(--gold); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .at-action-pending { color: var(--text-dim); font-style: italic; }
@@ -9778,7 +9779,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221a';
+const VERSION = 'v0.1.20261221b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -18779,8 +18780,14 @@ function renderAtList() {
       : '';
     const removeBtn = isGM() ? `<button class="at-btn danger" onclick="atRemoveCombatant('${safeId}')">✕</button>` : '';
 
+    // GM "View as": see the map (fog, light, darkness, Night Vision) as this combatant sees it; press again to go back.
+    const povOn  = !!token && _povTokenId === token.id;
+    const povBtn = isGM() && token
+      ? `<button class="at-btn at-comb-pov${povOn ? ' primary' : ''}" onclick="setPovToken(${povOn ? 'null' : `'${token.id}'`})" title="${povOn ? 'Viewing as this character - click to return to the GM view' : 'View the map as this character sees it'}">🔭</button>`
+      : '';
+
     div.innerHTML = `
-      <div class="at-comb-header">${nameEl}${initBadge}${zzzBtn}${dropBtn}${rollBtn}${removeBtn}</div>`;
+      <div class="at-comb-header">${initBadge}${nameEl}${povBtn}${zzzBtn}${dropBtn}${rollBtn}${removeBtn}</div>`;
 
     list.appendChild(div);
   }
@@ -26555,6 +26562,7 @@ function setPovToken(tokenId) {
   drawFog();
   scheduleLights();
   renderOnMapTokens();
+  renderAtList();
   _updatePovBanner();
 }
 function _updatePovBanner() {
