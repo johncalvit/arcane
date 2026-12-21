@@ -3551,3 +3551,14 @@ test('Lock on', 'ending the maintained spell or the combat ends the lock and its
     T.ok(!mapTokens.T_cast.conditions.some(c => c.startsWith('lockon:')), 'a leftover lock is cleared too');
   } finally { if (!keep) SPELLS.splice(SPELLS.findIndex(x => x.name === 'Witch Bolt'), 1); }
 });
+test('View as', 'the GM gets the telescope in the action dialogs, and it is gone from the Tokens list', async T => {
+  T.map(); T.token('T_pov', 10, 10, 'creature', 'pov');
+  let gm = true, set = [];
+  T.stub('isGM', () => gm); T.stub('atCloseModal', () => {}); T.stub('setPovToken', id => set.push(id));
+  T.ok(_povChip('creature::T_pov').includes('data-dact="povview"'), 'GM sees it');
+  _povToggle('creature::T_pov');
+  T.eq(set, ['T_pov']);
+  gm = false;
+  T.eq(_povChip('creature::T_pov'), '', 'players do not');
+  T.ok(!renderOnMapTokens.toString().includes('setPovToken'), 'no longer on the Tokens tab');
+});

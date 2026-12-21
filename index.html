@@ -9778,7 +9778,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220k';
+const VERSION = 'v0.1.20261221a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -24344,16 +24344,9 @@ function renderOnMapTokens() {
     const foeBtn = (t.entity_type !== 'item')
       ? `<button class="btn-sm" onclick="toggleTokenFoe('${t.id}')" title="${isFoe ? 'Foe — hostile to the party. Click to mark as not a foe.' : 'Not currently a foe. Click to mark hostile to the party.'}" style="padding:2px 6px;${isFoe ? 'border-color:#e05050;opacity:1;' : 'opacity:0.4;'}">${_foeIconHtml()}</button>`
       : '';
-    // GM "View as": see the map (fog, light, darkness, Night Vision) from this
-    // token's point of view. Click again to go back to the GM view.
-    const povOn = _povTokenId === t.id;
-    const povBtn = (t.entity_type !== 'item')
-      ? `<button class="btn-sm" onclick="setPovToken(${povOn ? 'null' : `'${t.id}'`})" title="${povOn ? 'Viewing as this token — click to return to the GM view' : 'View the map as this token sees it'}" style="padding:2px 6px;${povOn ? 'color:var(--gold2);border-color:var(--gold);' : ''}">🔭</button>`
-      : '';
     return `<div class="token-on-map-row">
       <span class="t-dot" style="background:${dot};"></span>
       <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${t.label}</span>
-      ${povBtn}
       ${combatBtn}
       ${foeBtn}
       <button class="btn-sm" onclick="toggleTokenVisibility('${t.id}')" title="${t.visible ? 'Hide from players' : 'Show to players'}" style="padding:2px 6px;">${eye}</button>
