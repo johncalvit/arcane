@@ -3591,3 +3591,35 @@ test('Disease', 'fighting it off is a flat Toughness roll that clears it', async
   await roll.onComplete(9);
   T.eq(cleared, 'diseased');
 });
+test('Bleeding', 'wounds bleed 1 to 3 a round and pile up', async T => {
+  T.map(); T.token('T_cut', 10, 10, 'creature', 'cut');
+  T.eq([_woundBleed(2, 12), _woundBleed(4, 12), _woundBleed(8, 12)], [1, 2, 3]);
+  const eff = HIT_EFFECTS.find(e => e.key === 'bleeding');
+  T.eq(Math.round(eff.chance({ category: 'pierce', finalDamage: 3, toughnessMax: 12 }) * 100), 50);
+  T.eq(Math.round(eff.chance({ category: 'slash', finalDamage: 4, toughnessMax: 12 }) * 100), 50);
+  T.stub('setConditions', async (id, ch) => { const set = new Set(mapTokens[id].conditions || []); ch.forEach(([c, on]) => on ? set.add(c) : set.delete(c)); mapTokens[id].conditions = [...set]; });
+  const hit = () => eff.onHit({ targetTokenId: 'T_cut', finalDamage: 5, toughnessMax: 12 });
+  await hit(); T.eq(_bleedRate(getConditions('T_cut')), 2);
+  await hit(); T.eq(_bleedRate(getConditions('T_cut')), 3);
+  T.ok(!eff.gate({ category: 'slash', finalDamage: 1, conds: getConditions('T_cut') }), 'no more once at 3');
+  let lost = 0; T.stub('applyBloodLoss', async (e, n) => { lost = n; });
+  await eff.onTick({}, mapTokens.T_cut);
+  T.eq(lost, 3);
+});
+test('Interrupted casting', 'a hurt caster rolls to miscast, and loses the spell above 50', async T => {
+  const spell = SPELLS.find(s => !s.noCastRoll);
+  const saved = atCombatants;
+  let roll = null, cleared = 0;
+  T.stub('getEntity', () => ({ ref: 'creature::m', name: 'Mage', conditions: new Set(), attrs: {} }));
+  T.stub('_resolveSpellMiscast', async (e, sp, o) => { roll = o.onRoll; });
+  T.stub('atClearSlot', () => { cleared++; });
+  atCombatants = [{ id: 'creature::m', slots: { full: { label: 'Casting: ' + spell.name } } }];
+  try {
+    await _castInterrupt('creature::m', 'hurt');
+    roll(40); T.eq(cleared, 0, 'holds on a low roll');
+    await _castInterrupt('creature::m', 'running');
+    roll(75); T.eq(cleared, 1, 'lost on a high roll');
+    atCombatants = [{ id: 'creature::m', slots: {} }];
+    T.eq(_castInterrupt('creature::m', 'hurt'), null, 'nothing building, no roll');
+  } finally { atCombatants = saved; }
+});

@@ -9779,7 +9779,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221d';
+const VERSION = 'v0.1.20261221e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11957,7 +11957,7 @@ const CONDITION_DEFS = [
   { key:'dead',        label:'Dead',        icon:'☠', color:'#cc2222',
     desc:'Killed in combat.' },
   { key:'bleeding',    label:'Bleeding',    icon:'🩸', color:'#c02020',
-    desc:'Losing Blood each round. Blood lost also weakens every physical stat but Toughness by that same % (restored as Blood heals). Clear the condition (or bind wounds) to stop.' },
+    desc:'Losing 1 to 3 Blood each round (deeper and repeated wounds bleed faster). Blood lost also weakens every physical stat but Toughness by that same % (restored as Blood heals). Clear the condition (or bind wounds) to stop.' },
   { key:'diseased',    label:'Diseased',    icon:'🤢', color:'#9aa63a', noArt:true,
     desc:'Sick: loses 1 Blood each combat round (which also weakens every physical stat but Toughness). Fight it off with a Toughness roll (uses your turn; the odds don\'t improve), or be cured by a spell or potion that clears it.' },
   { key:'deafened',    label:'Deafened',    icon:'🔇', color:'#888888',
@@ -12093,6 +12093,7 @@ async function setCondition(tokenId, condition, active, opts) {
   if (!active) {
     const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
+    if (condition === 'bleeding') for (const c of [...current]) if (c.startsWith('bleedrate:')) current.delete(c);
   }
   _dropStunIfDown(current);
   const newConds = [...current];
@@ -12134,6 +12135,7 @@ async function setConditions(tokenId, changes) {
     current.delete(condition);
     const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
+    if (condition === 'bleeding') for (const c of [...current]) if (c.startsWith('bleedrate:')) current.delete(c);
   }
   const asleepChange = changes.filter(c => c[0] === 'asleep').pop();
   if (asleepChange) _linkAsleep(tokenId, current, !!asleepChange[1]);
@@ -12955,6 +12957,7 @@ async function applyDamage(entityType, entityId, toughnessDmg, staminaDmg) {
     quintessence: ent.damage.quintessence || 0, // damage is written wholesale, not merged — preserve it
   }});
   if (toughnessDmg > 0) await _wakeOnHurt(ref); // a magical sleeper wakes when hurt (see _linkAsleep)
+  if (toughnessDmg > 0) _castInterrupt(ref, 'hurt'); // ongoing drains (bleeding, fire) go another way and don't count
 }
 
 async function recoverStamina(entityType, entityId, amount) {
@@ -13223,7 +13226,11 @@ function healthBarsHtml(toughnessMax, staminaMax, damage, entityType, entityId, 
 // atNext. Effects are announced in the roller and are reversible (conditions
 // clear via the chooser) — manage, don't enforce.
 
-const _BLEED_RATE = 1; // Blood lost per round while bleeding (v1 flat; will vary/scale later)
+const _BLEED_MAX = 3; // most Blood a bleeding creature loses per round
+// How fast a wound bleeds: 1 Blood a round, 2 if it did a third of max Toughness, 3 if two thirds.
+function _woundBleed(damage, toughnessMax) { const f = damage / toughnessMax; return f >= 2 / 3 ? 3 : f >= 1 / 3 ? 2 : 1; }
+// Blood per round for a bleeding token (the 'bleedrate:N' marker; none = 1).
+function _bleedRate(conds) { const m = [...conds].find(c => c.startsWith('bleedrate:')); return m ? Math.min(_BLEED_MAX, Math.max(1, parseInt(m.slice(10), 10) || 1)) : 1; }
 const _DISEASE_RATE = 1; // Blood lost per round while diseased
 
 // Location-effect chance modifiers by damage type (0 = that type can't cause it).
@@ -14024,19 +14031,25 @@ const HIT_EFFECTS = [
     key: 'bleeding', label: 'Bleeding', icon: '🩸',
     // Slashing/piercing wounds that break through bleed; crush never does
     // (so smashing weapons can subdue without opening veins). Don't re-roll
-    // if already bleeding (v1: no stacking).
-    gate: ctx => ['slash', 'pierce'].includes(ctx.category) && ctx.finalDamage > 0 && !ctx.conds.has('bleeding'),
+    // if already bleeding at the maximum; a further wound makes the bleeding worse.
+    gate: ctx => ['slash', 'pierce'].includes(ctx.category) && ctx.finalDamage > 0 && !(ctx.conds.has('bleeding') && _bleedRate(ctx.conds) >= _BLEED_MAX),
     // Chance = (fraction of max Toughness dealt this hit) × a per-attack
-    // multiplier: stab (pierce) opens veins most at 1.0; slash 0.75.
+    // multiplier: stab (pierce) opens veins most at 2.0; slash 1.5.
     chance: ctx => {
-      const mult = ctx.category === 'pierce' ? 1.0 : 0.75;
+      const mult = ctx.category === 'pierce' ? 2.0 : 1.5;
       return Math.max(0, Math.min(1, mult * (ctx.finalDamage / ctx.toughnessMax)));
     },
     onHit: async ctx => {
-      await setCondition(ctx.targetTokenId, 'bleeding', true);
-      await setCondition(ctx.targetTokenId, 'bleedsince:' + _atSharedRound(), true);
+      const conds = getConditions(ctx.targetTokenId);
+      const had = conds.has('bleeding') ? _bleedRate(conds) : 0;
+      const rate = Math.min(_BLEED_MAX, had + _woundBleed(ctx.finalDamage, ctx.toughnessMax));
+      const changes = [...conds].filter(c => c.startsWith('bleedrate:')).map(c => [c, false]);
+      changes.push(['bleeding', true], ['bleedrate:' + rate, true]);
+      if (!had) changes.push(['bleedsince:' + _atSharedRound(), true]);
+      await setConditions(ctx.targetTokenId, changes);
+      logCombat(`${mapTokens[ctx.targetTokenId]?.label || 'The target'} is bleeding - ${rate} Blood a round.`, 'hit');
     },
-    onTick: async ent => { await applyBloodLoss(ent, _BLEED_RATE); }, // drain stays automatic
+    onTick: async (ent, token) => { await applyBloodLoss(ent, _bleedRate(getConditions(token.id))); }, // drain stays automatic
     deathMsg: 'bled out',
   },
   {
@@ -16275,6 +16288,7 @@ async function _applyAttributeDrain(spell, ent, token) {
   if (!attrDef) return '';
   const dmgCap = spell.damageMax || 0;
   if (dmgCap <= 0) return '';
+  if (attrDef.key === 'Quintessence') _castInterrupt(ent.ref, 'disrupted');
   const raw = Math.random() * (dmgCap - 1) + 1;
 
   const poolKey = _DRAIN_POOL_KEYS[attrDef.key];
@@ -16677,15 +16691,37 @@ function _paidCostNote(paid) {
 // called — opening the miscast roller right away replaced it before the player
 // could read the outcome. So wait until that roller is closed, THEN open the
 // miscast roll (which, like any roll, waits for a click to stop it).
-async function _resolveSpellMiscast(casterEnt, spell) {
+// ── Interrupted casting ─────────────────────────────────────────────────────
+// A caster still building up a spell (the "Casting: X" slot) who is hurt, loses Quintessence to a drain, or runs
+// makes a miscast roll. "No Issue" keeps the spell building; anything worse loses it, with the table's consequences.
+const _interrupting = new Set();
+function _castInterrupt(casterRef, why) {
+  const c = atCombatants.find(x => x.id === casterRef);
+  const label = c?.slots?.full?.label;
+  if (typeof label !== 'string' || !label.startsWith('Casting: ') || _interrupting.has(casterRef)) return null;
+  const spell = SPELLS.find(s => s.name === label.slice('Casting: '.length));
+  const ent = getEntity(casterRef);
+  if (!spell || !ent || spell.noCastRoll || ent.conditions?.has('dead') || ent.conditions?.has('unconscious')) return null;
+  _interrupting.add(casterRef);
+  logCombat(`${ent.name} is ${why} while casting ${spell.name} - miscast roll.`, 'roll');
+  // Not awaited by callers: the roll waits for a click, and must not hold up the damage that caused it.
+  return _resolveSpellMiscast(ent, spell, {
+    onRoll: roll => {
+      if (roll <= 50) { logCombat(`${ent.name} keeps hold of ${spell.name}.`, 'good'); return; }
+      if (atCombatants.find(x => x.id === casterRef)?.slots?.full?.label === label) atClearSlot(casterRef, 'full');
+      logCombat(`${ent.name} loses the ${spell.name} they were building.`, 'roll');
+    },
+  }).finally(() => _interrupting.delete(casterRef));
+}
+async function _resolveSpellMiscast(casterEnt, spell, opts) {
   if (typeof _roller !== 'undefined' && _roller && !_roller.mirror) {
     return new Promise(resolve => {
-      _rollerCloseCbs.push(() => { _resolveSpellMiscastNow(casterEnt, spell).then(resolve, resolve); });
+      _rollerCloseCbs.push(() => { _resolveSpellMiscastNow(casterEnt, spell, opts).then(resolve, resolve); });
     });
   }
-  return _resolveSpellMiscastNow(casterEnt, spell);
+  return _resolveSpellMiscastNow(casterEnt, spell, opts);
 }
-async function _resolveSpellMiscastNow(casterEnt, spell) {
+async function _resolveSpellMiscastNow(casterEnt, spell, opts) {
   const cost = _spellQuintCost(casterEnt, spell);
   const modifier = _spellMiscastModifier(casterEnt, spell);
   const modLabel = modifier ? ` (+${modifier} deficiency)` : '';
@@ -16695,6 +16731,7 @@ async function _resolveSpellMiscastNow(casterEnt, spell) {
       label: `Miscast — ${spell.name}${modLabel}`,
       onComplete: async (d100) => {
         const roll = d100 + modifier;
+        opts?.onRoll?.(roll); // first, so the table's own backlash can't count as a new interruption
         const lines = [];
         const note = (msg, kind = 'roll') => { lines.push(msg); logCombat(msg, kind); };
         let resultLabel, resultClass;
@@ -25494,6 +25531,10 @@ function _commitMoveSlot(combId, feet) {
   const durationRounds = Math.max(1, Math.ceil(secs / 3));
   c.slots.move = { label, startRound: atRound, durationRounds,
                    locksAll: false, feet: Math.round(totalFeet) };
+  if (_atIsCombatActive() && gait === 2 && c._castRunRound !== atRound) {
+    c._castRunRound = atRound; // one roll a round for running
+    _castInterrupt(combId, 'running');
+  }
   // Gait Stamina (Jog 1, Run 2) is for the whole round's movement, so a second move this round
   // only pays the difference. Only in combat - out of it there's no clock to spend against.
   if (_atIsCombatActive() && totalFeet > 0) {
