@@ -3566,3 +3566,15 @@ test('View as', 'the combat list shows initiative, name, then the GM telescope',
   } finally { atCombatants = saved; gm = true; renderAtList(); }
   T.ok(!renderOnMapTokens.toString().includes('setPovToken'), 'not on the Tokens tab');
 });
+test('Disease', 'a spell can set Diseased, which drains 1 Blood each round', async T => {
+  T.map(); T.token('T_sick', 10, 10, 'creature', 'sick');
+  let lost = 0;
+  T.stub('applyBloodLoss', async (ent, n) => { lost += n; });
+  T.stub('getEntity', () => ({ ref: 'creature::T_sick', name: 'Sick', conditions: new Set(), attrs: {}, baseAttrs: {}, damage: {} }));
+  T.stub('_checkDownedState', async () => null);
+  T.stub('setConditions', async (id, ch) => { mapTokens[id].conditions = ch.filter(c => c[1]).map(c => c[0]); });
+  await _applySpellCondition('T_sick', 'Disease', null, null);
+  T.eq(mapTokens.T_sick.conditions, ['diseased']);
+  await _tickHitEffects('creature::T_sick');
+  T.eq(lost, 1);
+});

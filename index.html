@@ -9779,7 +9779,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221b';
+const VERSION = 'v0.1.20261221c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11958,6 +11958,8 @@ const CONDITION_DEFS = [
     desc:'Killed in combat.' },
   { key:'bleeding',    label:'Bleeding',    icon:'🩸', color:'#c02020',
     desc:'Losing Blood each round. Blood lost also weakens every physical stat but Toughness by that same % (restored as Blood heals). Clear the condition (or bind wounds) to stop.' },
+  { key:'diseased',    label:'Diseased',    icon:'🤢', color:'#9aa63a', noArt:true,
+    desc:'Sick: loses 1 Blood each combat round (which also weakens every physical stat but Toughness). Lasts until cured: clear the condition, or use a spell or potion that clears it.' },
   { key:'deafened',    label:'Deafened',    icon:'🔇', color:'#888888',
     desc:'Cannot hear.' },
   { key:'held',        label:'Held',        icon:'✊', color:'#d98c40',
@@ -11990,7 +11992,7 @@ const CONDITION_DEFS = [
 ];
 
 // Painted art for every default condition (icons/conditions/<key>.png).
-CONDITION_DEFS.forEach(d => { d.art = 'icons/conditions/' + d.key + '.png'; });
+CONDITION_DEFS.forEach(d => { if (!d.noArt) d.art = 'icons/conditions/' + d.key + '.png'; });
 
 // One place that draws a condition's icon as HTML, so every panel, dialog and
 // log line shows the same painted art as the map token (emoji if it fails).
@@ -13222,6 +13224,7 @@ function healthBarsHtml(toughnessMax, staminaMax, damage, entityType, entityId, 
 // clear via the chooser) — manage, don't enforce.
 
 const _BLEED_RATE = 1; // Blood lost per round while bleeding (v1 flat; will vary/scale later)
+const _DISEASE_RATE = 1; // Blood lost per round while diseased
 
 // Location-effect chance modifiers by damage type (0 = that type can't cause it).
 // Base chance is damage÷maxToughness (same as bleeding); this multiplies it.
@@ -14035,6 +14038,13 @@ const HIT_EFFECTS = [
     },
     onTick: async ent => { await applyBloodLoss(ent, _BLEED_RATE); }, // drain stays automatic
     deathMsg: 'bled out',
+  },
+  {
+    // Disease: a slow Blood drain, only ever set directly (a spell's condition field), with no save to shake it off.
+    key: 'diseased', label: 'Diseased', icon: '🤢',
+    gate: () => false,
+    onTick: async ent => { await applyBloodLoss(ent, _DISEASE_RATE); },
+    deathMsg: 'died of disease',
   },
   {
     // Acid Shower's residual burn — a plain damage-over-time tick, no onHit
@@ -16363,7 +16373,8 @@ async function _applyAoeFailure(casterEnt, spell, ent, token, opts = {}) {
 // shared by guaranteed spell effects (_applySpellEffectToTarget) and the
 // chance-rolled 'spell-secondary' HIT_EFFECTS entry below.
 async function _applySpellCondition(tokenId, conditionKey, casterEnt, spell) {
-  const condDef = CONDITION_DEFS.find(d => d.key === conditionKey || d.label.toLowerCase() === conditionKey.toLowerCase());
+  const wanted = /^disease$/i.test(conditionKey) ? 'diseased' : conditionKey; // the spell may name the illness, not the state
+  const condDef = CONDITION_DEFS.find(d => d.key === wanted || d.label.toLowerCase() === wanted.toLowerCase());
   if (!condDef) return;
   if (condDef.key === 'webbed') { await applyWeb(tokenId, _webStrength(casterEnt, 'spell')); if (spell) await _addSpellEffect(tokenId, spell, casterEnt, { cond: 'webbed' }); return; } // strength comes from the caster; a timed Web also dissolves on the clock
   const changes = [[condDef.key, true]];
