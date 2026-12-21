@@ -9779,7 +9779,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221c';
+const VERSION = 'v0.1.20261221d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11959,7 +11959,7 @@ const CONDITION_DEFS = [
   { key:'bleeding',    label:'Bleeding',    icon:'🩸', color:'#c02020',
     desc:'Losing Blood each round. Blood lost also weakens every physical stat but Toughness by that same % (restored as Blood heals). Clear the condition (or bind wounds) to stop.' },
   { key:'diseased',    label:'Diseased',    icon:'🤢', color:'#9aa63a', noArt:true,
-    desc:'Sick: loses 1 Blood each combat round (which also weakens every physical stat but Toughness). Lasts until cured: clear the condition, or use a spell or potion that clears it.' },
+    desc:'Sick: loses 1 Blood each combat round (which also weakens every physical stat but Toughness). Fight it off with a Toughness roll (uses your turn; the odds don\'t improve), or be cured by a spell or potion that clears it.' },
   { key:'deafened',    label:'Deafened',    icon:'🔇', color:'#888888',
     desc:'Cannot hear.' },
   { key:'held',        label:'Held',        icon:'✊', color:'#d98c40',
@@ -14440,6 +14440,8 @@ function _recoverTarget(ent, tokenId, effectKey) {
     const pct = Math.round(100 * P / (P + info.strength) + WEB.roundBonus * (rounds - 1));
     return { pct: Math.max(WEB.floorPct, Math.min(WEB.capPct, pct)), rounds };
   }
+  // Disease doesn't wear off with time: the same Toughness roll every try, no escalation.
+  if (effectKey === 'diseased') return { pct: Math.max(1, Math.round(ent?.baseAttrs?.Toughness ?? ent?.attrs?.Toughness ?? 10)), rounds: 1 };
   // Slowed (spell-inflicted) and Corroding escalate the same way, just off a
   // different base stat: Power for a save-off Slow, Toughness (same as Stun)
   // for Corroding.
@@ -14512,15 +14514,17 @@ async function atResolveRecovery(combatantId, effectKey, endsTurn) {
     corroding: { label: 'Neutralize Acid' },
     burning:   { label: 'Quench Flame' },
     webbed:    { label: 'Break Free' },
+    diseased:  { label: 'Fight Off Disease' },
   }[effectKey];
   if (!cfg) return;
   openRoller({
-    label: `${cfg.label} — ${ent?.name || 'Target'} (round ${rounds})`,
+    label: `${cfg.label} — ${ent?.name || 'Target'}${effectKey === 'diseased' ? '' : ` (round ${rounds})`}`,
     target, targetLabel: 'roll under to recover',
     onComplete: async (n) => {
       const success = n <= 5 || (n < 96 && n <= target); // mirror the roller's crit rules
       if (success) await setCondition(token.id, effectKey, false); // sweep clears the since marker
       if (effectKey === "stunned") await endTurn("Shake Off Stun");
+      if (effectKey === 'diseased') await endTurn('Fight Off Disease'); // one try a turn
     },
   });
 }

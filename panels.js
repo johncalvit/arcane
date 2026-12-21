@@ -1508,6 +1508,7 @@ function _dlgRender(body) {
   if (conds.has('webbed'))      recoverable.push({ key: 'webbed',      label: 'Break Free' });
   if (conds.has('corroding'))   recoverable.push({ key: 'corroding',   label: 'Neutralize Acid' });
   if (conds.has('burning'))     recoverable.push({ key: 'burning',     label: 'Quench Flame' });
+  if (conds.has('diseased'))    recoverable.push({ key: 'diseased',    label: 'Fight Off Disease' });
   // Resuscitate is only for a Toughness knockout — _checkDownedState (index.html)
   // sets unconscious AND dead together once Blood also maxes out (the real
   // death trigger, separate from Toughness), and this action only ever fixed
@@ -1517,7 +1518,7 @@ function _dlgRender(body) {
   if (recoverable.length) {
     recoverHtml = _dlgSection('🎲 Recover', recoverable.map(r => {
       const t = (typeof _recoverTarget === 'function' && ent && ent.tokenId) ? _recoverTarget(ent, ent.tokenId, r.key) : null;
-      const sub = t ? `${t.pct}%${r.key !== 'unconscious' ? ` (rd ${t.rounds})` : ''}` : 'save';
+      const sub = t ? `${t.pct}%${r.key !== 'unconscious' && r.key !== 'diseased' ? ` (rd ${t.rounds})` : ''}` : 'save';
       return _dlgChip({
         label: r.label, sub, iconHtml: _condIco(r.key),
         title: 'Roll a percentile save to shake off this condition',
@@ -2465,7 +2466,7 @@ async function _dlgAct(d, id, body) {
       break;
     case 'recover':
       atCloseModal();
-      await atResolveRecovery(id, d.key, d.key === 'stunned' || d.key === 'unconscious' || d.key === 'webbed'); // manual save roll to shed the condition
+      await atResolveRecovery(id, d.key, d.key === 'stunned' || d.key === 'unconscious' || d.key === 'webbed' || d.key === 'diseased'); // manual save roll to shed the condition
       break;
     case 'carry': {
       const depTok = mapTokens[document.getElementById('dlg-carry-target')?.value];

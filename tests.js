@@ -3578,3 +3578,16 @@ test('Disease', 'a spell can set Diseased, which drains 1 Blood each round', asy
   await _tickHitEffects('creature::T_sick');
   T.eq(lost, 1);
 });
+test('Disease', 'fighting it off is a flat Toughness roll that clears it', async T => {
+  T.map(); T.token('T_sick', 10, 10, 'creature', 'sick', ['diseased']);
+  T.stub('getEntity', () => ({ ref: 'creature::T_sick', name: 'Sick', conditions: new Set(['diseased']), attrs: { Toughness: 14 }, baseAttrs: { Toughness: 14 }, damage: {} }));
+  T.eq(_recoverTarget(getEntity('creature::T_sick'), 'T_sick', 'diseased').pct, 14);
+  let cleared = null, roll;
+  T.stub('openRoller', o => { roll = o; });
+  T.stub('setCondition', async (id, c, on) => { if (!on) cleared = c; });
+  await atResolveRecovery('creature::T_sick', 'diseased', false);
+  await roll.onComplete(50);
+  T.eq(cleared, null);
+  await roll.onComplete(9);
+  T.eq(cleared, 'diseased');
+});
