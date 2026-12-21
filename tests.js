@@ -3630,3 +3630,25 @@ test('Interrupted casting', 'a hurt caster rolls to miscast, and loses the spell
     T.eq(_castInterrupt('creature::m', 'hurt'), null, 'nothing building, no roll');
   } finally { atCombatants = saved; }
 });
+test('Fetch', 'lists loose objects in range and sight, and brings one over with no free hand', async T => {
+  T.map(); T.token('T_f', 10, 10, 'creature', 'f');
+  T.token('T_near', 12, 10, 'item', null); T.token('T_far', 90, 90, 'item', null); T.token('T_wall', 10, 12, 'item', null);
+  mapTokens.T_near.label = 'Key'; mapTokens.T_far.label = 'Gem'; mapTokens.T_wall.label = 'Ring';
+  T.stub('_pctDistFt', (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by));
+  T.stub('_sentinelLineOfSight', (ax, ay, bx, by) => by !== 12);
+  const spell = { name: 'Fetch', fetch: true, range: '60 feet', targetType: 'Item' };
+  T.eq(_fetchTargets('creature::T_f', spell).map(o => o.name), ['Key']);
+  T.ok(!_spellNotBuilt(spell), 'an Item-target Fetch spell can be cast');
+  let patch = null, gone = null, moved = null;
+  T.stub('getEntity', () => ({ name: 'F', held: { right: 'A', left: 'B' } }));
+  T.stub('_entityCacheRow', () => ({ weapons: [], equipment: [] }));
+  T.stub('updateEntity', async (ref, p) => { patch = p; return true; });
+  T.stub('removeToken', async id => { gone = id; });
+  T.stub('_syncOwnBuilder', () => {}); T.stub('refreshUI', () => {}); T.stub('_lookupItemKind', () => 'equipment');
+  await pickUpItem('T_near', 'creature::T_f', { noHand: true });
+  T.eq(gone, 'T_near'); T.eq(patch.equipment.map(e => e.name), ['Key']); T.eq(patch.held_items, { right: 'A', left: 'B' });
+  T.stub('_entityCacheRow', () => ({}));
+  T.stub('_moveItemTo', async id => { moved = id; });
+  await pickUpItem('T_far', 'creature::T_f', { noHand: true });
+  T.eq(moved, 'T_far', 'no pack and hands full: it lands at their feet');
+});

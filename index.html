@@ -2123,6 +2123,9 @@
           <div class="field"><label>Lock On (single-target attacks)</label>
             <select id="spf-lockon"><option value="0">No</option><option value="1">Yes - after a hit it strikes again automatically on each of the caster's later turns (maintained)</option></select>
           </div>
+          <div class="field"><label>Fetch (pull an object to you)</label>
+            <select id="spf-fetch"><option value="0">No</option><option value="1">Yes - after casting, pick a loose object you can see within the spell's Range; it comes to you</option></select>
+          </div>
           <div class="field"><label>Save Each Turn (condition spells)</label>
             <select id="spf-saverepeats"><option value="0">No - the condition lasts its course</option><option value="1">Yes - the target retries the save at the end of each of its turns</option></select>
           </div>
@@ -7806,7 +7809,7 @@ async function atActivateEnchant(cid, itemName) {
   const hit = ent && _entityActivations(ent).find(x => x.item === itemName);
   if (!hit) { showToast(`${itemName} can't be activated right now.`, 'warn'); return false; }
   const ench = hit.ench, spell = SPELLS.find(s => s.name === ench.spell);
-  if (spell.targetType === 'Item' || (spell.targetType === 'Area' && !_BUILT_AOE_SHAPES.includes(spell.aoeShape))) {
+  if (_spellNotBuilt(spell)) {
     showToast(`${spell.name} isn't buildable yet.`, 'error'); return false;
   }
   if (!_enchantCostFor(ent, ench)) {
@@ -7816,7 +7819,7 @@ async function atActivateEnchant(cid, itemName) {
   _castPendingRounds = 1;
   _dlgReopenId = cid;
   _dlgRoundEndPendingId = cid;
-  if (spell.targetType === 'Self') { await _resolveSpellCast(cid, spell.name, cid); return true; }
+  if (spell.targetType === 'Self' || _isFetch(spell)) { await _resolveSpellCast(cid, spell.name, cid); return true; }
   atCloseModal();
   if (spell.targetType === 'Area') {
     if (spell.spellType === 'Creation') enterObstacleCastMode(cid, spell); else enterAoeCastMode(cid, spell);
@@ -8302,6 +8305,7 @@ function openSpellForm(index, copyFrom) {
   document.getElementById('spf-halfonsave').value      = row && row.halfOnSave ? '1' : '0';
   document.getElementById('spf-saverepeats').value     = row && row.saveRepeats ? '1' : '0';
   document.getElementById('spf-lockon').value          = row && row.lockOn ? '1' : '0';
+  document.getElementById('spf-fetch').value           = row && row.fetch ? '1' : '0';
   document.getElementById('spf-castfx').value          = row ? (row.castFx || '') : '';
   document.getElementById('spf-nocastroll').value      = row && row.noCastRoll ? '1' : '0';
   document.getElementById('spf-blowback').value        = row && row.blowback ? row.blowback : '';
@@ -8377,6 +8381,7 @@ function saveSpell() {
     halfOnSave: document.getElementById('spf-halfonsave').value === '1',
     saveRepeats: document.getElementById('spf-saverepeats').value === '1',
     lockOn: document.getElementById('spf-lockon').value === '1',
+    fetch: document.getElementById('spf-fetch').value === '1',
     castFx: document.getElementById('spf-castfx').value,
     noCastRoll: document.getElementById('spf-nocastroll').value === '1',
     blowback: parseFloat(document.getElementById('spf-blowback').value) || 0,
@@ -8423,7 +8428,7 @@ const SPELL_FIELD_DEFAULTS = {
   difficultyStat: 'Logic', difficultyValue: 0, magicClass: 'Arcane', alsoClasses: [],
   targetType: 'Self', aoeShape: '', aoeSize: '', spellType: 'Attack',
   damageStat: '', damageCategory: '', damageMax: 0, hitFormula: '', saveFormula: '', drainAttribute: '',
-  halfOnSave: false, saveRepeats: false, lockOn: false, noCastRoll: false, castFx: '', blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
+  halfOnSave: false, saveRepeats: false, lockOn: false, fetch: false, noCastRoll: false, castFx: '', blowback: 0, igniteRadius: 0, teleportFt: 0, teleportSight: true, reaction: false, shieldStat: '', shieldMult: 0, nullifies: '', obstacleHp: 0,
   restoreToughness: 0, restoreStamina: 0, restoreBlood: 0, clears: '', setsCondition: '', secondaryChance: 0,
   buffAttr: '', buffAmount: 0, buffMinutes: '', durationN: 0, durationUnit: '', description: '',
 };
@@ -9779,7 +9784,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221f';
+const VERSION = 'v0.1.20261221g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -13588,7 +13593,7 @@ async function dropHeldItem(ref, side, nearTokenId, scatterMaxFt) {
 }
 // `grabberRef` (character OR creature) grabs the ground item into a free hand.
 // Characters also stash it in their inventory array; creatures just hold it.
-async function pickUpItem(itemTokenId, grabberRef) {
+async function pickUpItem(itemTokenId, grabberRef, opts) {
   const item = mapTokens[itemTokenId];
   if (!item || item.entity_type !== 'item') return;
   if (_containerOf(item)) { openContainer(itemTokenId, grabberRef); return; } // chests and piles are opened, not carried off
@@ -13604,7 +13609,8 @@ async function pickUpItem(itemTokenId, grabberRef) {
   if (!ent || !row) return;
   // Need a free hand to hold it.
   const held = Object.assign({}, ent.held || {});
-  if (held.right && held.left) { showToast(`${ent.name || 'They'} have no free hand for ${name}`, 'warn'); return; }
+  const handsFull = !!(held.right && held.left);
+  if (handsFull && !opts?.noHand) { showToast(`${ent.name || 'They'} have no free hand for ${name}`, 'warn'); return; }
   const patch = { held_items: held };
   // Stash it in the inventory array too, if this entity tracks one (characters
   // always; creatures once the session_creatures columns exist).
@@ -13620,13 +13626,68 @@ async function pickUpItem(itemTokenId, grabberRef) {
       patch.weapons = [...(row.weapons || []), record];
     }
   }
-  if (!held.right) held.right = name; else held.left = name; // into the free hand
+  if (handsFull && !tracksInv) { // nowhere to stow it: it comes to rest at their feet
+    const me = _pathFindToken(grabberRef);
+    if (me) await _moveItemTo(itemTokenId, me.x_pct, me.y_pct);
+    showToast(`${name} lands at ${ent.name || 'their'}'s feet`, 'good');
+    return;
+  }
+  if (!held.right) held.right = name; else if (!held.left) held.left = name; // into the free hand, else just the pack
   await updateEntity(grabberRef, patch);
   _syncOwnBuilder(grabberRef);
   await removeToken(itemTokenId);
   showToast((ent.name || 'They') + ' picked up ' + name, 'good');
   refreshUI();
 }
+// ── Fetch ────────────────────────────────────────────────────────────────────
+// A spell with `fetch` pulls a loose object to its caster: anything on the ground within the spell's Range that no
+// wall hides. No free hand is needed - with both full it goes into the pack.
+function _isFetch(spell) { return !!spell?.fetch; }
+async function _moveItemTo(tokenId, x_pct, y_pct) {
+  const t = mapTokens[tokenId];
+  if (!t) return;
+  t.x_pct = x_pct; t.y_pct = y_pct;
+  const el = document.getElementById('token-' + tokenId);
+  if (el) { el.style.left = x_pct + '%'; el.style.top = y_pct + '%'; }
+  tokenChannel?.send({ type: 'broadcast', event: 'token-move', payload: { id: tokenId, x_pct, y_pct } });
+  const { error } = await sb.from('map_tokens').update({ x_pct, y_pct }).eq('id', tokenId);
+  if (error) _writeErrorToast(error, 'map_tokens (fetch)');
+}
+function _fetchTargets(casterCid, spell) {
+  const me = _pathFindToken(casterCid);
+  if (!me) return [];
+  const rangeFt = _parseSpellRangeFt(spell.range);
+  return Object.values(mapTokens || {})
+    .filter(t => t.entity_type === 'item' && !_containerOf(t) && !_isFixedLight(t.label) && !_itemIsBurning(t)
+      && (isGM() || t.visible !== false))
+    .map(t => ({ id: t.id, name: t.label || 'item', ft: _pctDistFt(me.x_pct, me.y_pct, t.x_pct, t.y_pct), t }))
+    .filter(o => (o.ft == null || o.ft <= rangeFt) && _sentinelLineOfSight(me.x_pct, me.y_pct, o.t.x_pct, o.t.y_pct))
+    .sort((a, b) => (a.ft || 0) - (b.ft || 0));
+}
+function openFetchModal(casterCid, spell) {
+  document.getElementById('fetch-modal')?.remove();
+  const list = _fetchTargets(casterCid, spell);
+  if (!list.length) { showToast(`Nothing to fetch - no loose object in sight within ${_parseSpellRangeFt(spell.range)} ft.`, 'warn'); return; }
+  const ov = document.createElement('div');
+  ov.id = 'fetch-modal';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:3200;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;';
+  ov.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--gold);border-radius:8px;padding:18px 20px;min-width:300px;max-width:92vw;max-height:80vh;overflow:auto;font-family:var(--ui-font);color:var(--text);">
+      <h3 style="margin:0 0 10px;">✨ ${_paEsc(spell.name)} - what comes to you?</h3>
+      ${list.map(o => `<button class="at-btn" style="display:flex;justify-content:space-between;gap:16px;width:100%;margin-bottom:5px;" data-fetch="${_paEsc(o.id)}"><span>${_paEsc(o.name)}</span><span style="color:var(--text-dim);">${o.ft == null ? '' : Math.round(o.ft) + ' ft'}</span></button>`).join('')}
+      <div style="display:flex;justify-content:flex-end;margin-top:10px;"><button class="at-btn" data-fetch="">Nothing</button></div>
+    </div>`;
+  ov.onclick = async e => {
+    const b = e.target.closest('[data-fetch]');
+    if (!b) return;
+    ov.remove();
+    const id = b.dataset.fetch;
+    if (!id || !mapTokens[id]) return;
+    logCombat(`${getEntity(casterCid)?.name || 'Someone'} fetches the ${mapTokens[id].label || 'object'} with ${spell.name}.`, 'good');
+    await pickUpItem(id, casterCid, { noHand: true });
+  };
+  document.body.appendChild(ov);
+}
+
 // ═══ LOOTING ══════════════════════════════════════════════════════════════════
 // A selective grab on an incapacitated body (dead, unconscious or paralyzed) within reach. It needs a free
 // hand to start. The looter picks from the body's weapons and equipment; each item moves from the body's
@@ -14617,7 +14678,7 @@ function _openSpellPickerModal(combatantId) {
   }
 
   known.forEach(spell => {
-    const notBuilt = spell.targetType === 'Item' || (spell.targetType === 'Area' && !_BUILT_AOE_SHAPES.includes(spell.aoeShape));
+    const notBuilt = _spellNotBuilt(spell);
     const round1Pct = _castOdds(ent, spell, 1);
     const offClass = _spellOffClass(ent, spell);
     const costLabel = `${_spellQuintCost(ent, spell)}${spell.maintained ? '/rd' : ''}q${offClass ? ' ×2' : ''}`;
@@ -14683,7 +14744,7 @@ function _openSpellPickerModal(combatantId) {
       head.textContent = `📖 ${t.book} — written in ${t.language}`;
       card.appendChild(head);
     }
-    const notBuilt = spell.targetType === 'Item' || (spell.targetType === 'Area' && !_BUILT_AOE_SHAPES.includes(spell.aoeShape));
+    const notBuilt = _spellNotBuilt(spell);
     const canRead = _literacyPct(ent, t.language) > 0;
     const saved = _tomeCast;
     _tomeCast = { ref: ent.ref, spellName: spell.name, book: t.book, language: t.language };
@@ -14783,7 +14844,7 @@ async function atCastSpell(casterCid, spellName) {
   if (!spell) return;
   const ent = getEntity(casterCid);
   if (!ent) return;
-  if (spell.targetType === 'Item' || (spell.targetType === 'Area' && !_BUILT_AOE_SHAPES.includes(spell.aoeShape))) {
+  if (_spellNotBuilt(spell)) {
     showToast(`${spell.name} isn't buildable yet.`, 'error');
     return;
   }
@@ -14839,7 +14900,7 @@ async function atCompleteCast(casterCid, spellName) {
   // as the other round-ending actions) — Esc during targeting undoes this.
   _dlgReopenId = casterCid;
   _dlgRoundEndPendingId = casterCid;
-  if (spell.targetType === 'Self') {
+  if (spell.targetType === 'Self' || _isFetch(spell)) {
     await _resolveSpellCast(casterCid, spellName, casterCid);
     return;
   }
@@ -14878,6 +14939,9 @@ function _spellIsRanged(spell) {
 // Rectangle (Ice Shield) stays out of this list — a persistent wall needs
 // the deferred obstacle/drawing-tools system, not the click-to-burst flow.
 const _BUILT_AOE_SHAPES = ['Circle', 'Sector', 'Line'];
+function _spellNotBuilt(spell) {
+  return !_isFetch(spell) && (spell.targetType === 'Item' || (spell.targetType === 'Area' && !_BUILT_AOE_SHAPES.includes(spell.aoeShape)));
+}
 // "20 ft diameter" / "45°, 15 ft radius" / "60 ft long, 5 ft wide" →
 // { radius, angle, length, width }. angle > 0 means Sector (emanates from the
 // caster, oriented toward the clicked point); radius > 0 with angle === 0
@@ -16930,6 +16994,7 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
           _sfxAfterCast(spell, casterEnt, null); // a cast flourish, e.g. Mage Hand's hand (see SPELL EFFECTS)
           // A teleport picks its destination once this roll is off the screen.
           if (_isTeleport(spell)) _tpRollerClosed().then(() => startTeleportPick(casterCid, spell));
+          if (_isFetch(spell)) _tpRollerClosed().then(() => openFetchModal(casterCid, spell));
           if (spell.maintained) await _startMaintaining(casterEnt, spell, targetRef);
           const targetEnt = getEntity(targetRef);
           const selfCast = targetRef === casterCid;
