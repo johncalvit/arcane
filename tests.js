@@ -3016,7 +3016,7 @@ test('Spell effects', 'lasting markers follow conditions: shackles for a retryab
     mapTokens.T_ogre.conditions = ['asleep', 'unconscious'];
     _sfxSyncToken('T_ogre');
     T.eq(ogre.querySelectorAll(':scope > .sfx-zzz span').length, 3);
-    mapTokens.T_mage.conditions = ['lockon:' + JSON.stringify({ s: 'Witch Bolt', t: 'T_gob', r: 1 })];
+    mapTokens.T_mage.conditions = ['lockon:' + JSON.stringify({ s: 'Witch Bolt', t: 'T_gob', r: 1 }), 'maintaining:' + JSON.stringify({ spell: 'Witch Bolt', target: 'creature::T_gob' })];
     _sfxSyncToken('T_mage');
     T.eq(document.querySelectorAll('#sfx-tethers path').length, 2, 'tether drawn');
     T.ok(_sfxTetherTimer, 'kept up to date while the lock lasts');
@@ -3528,4 +3528,26 @@ test('Stray shot', 'a stray spell keeps its spell, so whoever it hits gets the e
     const eff = HIT_EFFECTS.find(e => e.key === 'webbed');
     T.ok(eff.gate({ conds: new Set(), weaponRow: got.weaponRow, spell: got.spell }), 'so the web can take hold');
   } finally { mapScalePPF = ppf; mapChannel = ch; }
+});
+test('Lock on', 'ending the maintained spell or the combat ends the lock and its tether', async T => {
+  T.map();
+  T.token('T_cast', 20, 20, 'creature', 'cast'); T.token('T_prey', 40, 20, 'creature', 'prey');
+  const lock = 'lockon:' + JSON.stringify({ s: 'Witch Bolt', t: 'T_prey', r: 1 });
+  const keep = SPELLS.some(x => x.name === 'Witch Bolt');
+  if (!keep) SPELLS.push({ name: 'Witch Bolt', lockOn: true });
+  const maint = 'maintaining:' + JSON.stringify({ spell: 'Witch Bolt', target: 'creature::prey' });
+  T.stub('_addMaintainedEffect', async () => {}); T.stub('_removeSpellEffects', async () => {}); T.stub('refreshUI', () => {});
+  T.stub('setCondition', async (id, c, on) => { const t = mapTokens[id]; t.conditions = (t.conditions || []).filter(x => x !== c); if (on) t.conditions.push(c); });
+  try {
+    mapTokens.T_cast.conditions = [maint, lock];
+    T.eq(_sfxTethers().length, 1, 'a held lock draws a tether');
+    mapTokens.T_cast.conditions = [lock];
+    T.eq(_sfxTethers().length, 0, 'but a lock that is no longer maintained does not');
+    mapTokens.T_cast.conditions = [maint, lock];
+    await atStopMaintaining('creature::T_cast', { silent: true });
+    T.ok(!mapTokens.T_cast.conditions.some(c => c.startsWith('lockon:') || c.startsWith('maintaining:')), 'stopping the spell removes the lock');
+    mapTokens.T_cast.conditions = [lock];
+    await _lockOnEnd('creature::T_cast', 'test');
+    T.ok(!mapTokens.T_cast.conditions.some(c => c.startsWith('lockon:')), 'a leftover lock is cleared too');
+  } finally { if (!keep) SPELLS.splice(SPELLS.findIndex(x => x.name === 'Witch Bolt'), 1); }
 });

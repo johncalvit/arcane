@@ -9778,7 +9778,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261220j';
+const VERSION = 'v0.1.20261220k';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -16048,6 +16048,16 @@ async function _lockOnStart(ctx) {
   await setConditions(casterEnt.tokenId, changes);
   logCombat(`${ctx.spell.name} locks onto ${getEntity(_tokenCid(targetTok))?.name || targetTok.label}.`, 'hit');
 }
+// Ends a combatant's lock-on for good: stops the maintained spell and removes the lock and its tether.
+async function _lockOnEnd(combatantId, why) {
+  const tok = _pathFindToken(combatantId);
+  const lock = tok && _lockOnMarker(tok.id);
+  if (!lock) return;
+  await atStopMaintaining(combatantId, { silent: true });
+  const left = _lockOnMarker(tok.id); // nothing was being maintained: the lock is a leftover
+  if (left) await setCondition(tok.id, left.marker, false);
+  logCombat(`${lock.s}'s lock on ends${why ? ' - ' + why : ''}.`, 'roll');
+}
 // GM, as a combatant's turn ends: if they hold a lock, it strikes (from their second turn on).
 async function _lockOnAtTurnEnd(combatantId) {
   if (!isGM()) return;
@@ -16469,6 +16479,8 @@ async function atStopMaintaining(casterRef, opts) {
   const info = _maintainedSpellInfo(casterRef);
   if (!info) return;
   await setCondition(info.token.id, info.marker, false);
+  // A lock-on spell (Witch Bolt) lives only as long as it is maintained: its lock and tether end with it.
+  for (const lock of [...getConditions(info.token.id)].filter(c => c.startsWith('lockon:'))) await setCondition(info.token.id, lock, false);
   // Area spells (Mire Pool, ...) maintain purely for cost — no single
   // target to unwind an effect from; targetRef is null for those.
   const targetToken = info.targetRef ? _pathFindToken(info.targetRef) : null;
@@ -17739,6 +17751,8 @@ async function atStartCombat() {
 
 function atStopCombat() {
   atCombatActive = false;
+  // A lock-on only strikes on turns, so it cannot outlast the combat.
+  if (isGM()) for (const c of atCombatants) _lockOnEnd(c.id, 'the combat is over').catch(e => console.warn('lock on not ended', e));
   // Clear all defensive/lock-on conditions AND the slot holding them —
   // previously only cleared the condition badge (Sentinel/Target/Block/…),
   // leaving the "✕ Sentinel"-style label still showing as the combatant's
@@ -21069,9 +21083,13 @@ let _sfxTetherTimer = null;
 function _sfxTethers() {
   const out = [];
   for (const t of Object.values(mapTokens || {})) {
-    const m = (Array.isArray(t.conditions) ? t.conditions : []).find(c => c.startsWith('lockon:'));
+    const conds = Array.isArray(t.conditions) ? t.conditions : [];
+    const m = conds.find(c => c.startsWith('lockon:'));
     if (!m) continue;
-    try { const lock = JSON.parse(m.slice(7)); out.push({ from: t.id, to: lock.t, cat: (SPELLS.find(sp => sp.name === lock.s) || {}).damageCategory || 'shock' }); } catch (e) {}
+    try {
+      const lock = JSON.parse(m.slice(7));
+      // Only while the caster is still maintaining that spell: a stale lock never draws a tether.
+      if (!conds.some(c => c.startsWith('maintaining:') && c.includes(JSON.stringify(lock.s)))) continue; out.push({ from: t.id, to: lock.t, cat: (SPELLS.find(sp => sp.name === lock.s) || {}).damageCategory || 'shock' }); } catch (e) {}
   }
   return out;
 }
