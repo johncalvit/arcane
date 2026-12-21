@@ -67,8 +67,8 @@ A melee critical miss (an attack roll of 96 or more always misses) can go wrong:
 - **Area spells:** a damaging circle flashes a blast ring; a harmless one such as Sleep rolls out a soft violet mist that stays inside the spell's edge, with the edge itself drawn. A cone (Fire Rose) fans out from the caster, and a line (Lightning Bolt) shoots out as a beam to its full length.
 - **Witch Bolt:** while locked on, a crackling beam stays drawn between caster and target and flares on each automatic strike.
 - **Hold Person:** a held creature wears turning golden rune shackles, which pinch on each failed retry and shatter when it breaks free.
-- **Sleep:** a sleeper's token dims and gets a violet ring on its rim, with z's rising over its face. Everything stays inside that token's own circle, so it's plain who is asleep even in a tight pack. A startled "!" pops when damage wakes them.
-- **Knocked out and stunned:** these markers come from conditions, not spells, so they show however the condition was set. An Unconscious creature that isn't asleep gets grey z's (no violet ring), and a Stunned one has sparkles circling over its head. The dead get neither.
+- **Sleep:** a sleeper has z's floating up from the middle of its token and drifting about half a radius past the rim. A startled "!" pops when damage wakes them.
+- **Unconscious:** this marker comes from the condition, not a spell, so it shows however it was set (Toughness at 0, stunned down). An Unconscious creature that isn't asleep has stars twinkling and circling over its head. The dead get none.
 - **Teleports (Blink and the like):** a shimmering column of light where the caster leaves and another where they arrive, as the token flickers into being.
 - **Wind-up:** while a spell is forming, a turning rune circle glows under the caster in the color of its magic (violet Arcane, gold Deific, red Demonic, green Nature), with an extra ring for each round it has been building.
 - **Mage Hand and Minor Illusion:** a spectral hand, or a rainbow shimmer, at the caster.
