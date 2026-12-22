@@ -9784,7 +9784,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221h';
+const VERSION = 'v0.1.20261221i';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -19131,7 +19131,7 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
 
     // Reactive defense: if someone ELSE controls the target, ask them to choose.
     if (targetTok && _defenseNeedsPrompt(targetTok) && defenseOptions.length && locThreshold != null) {
-      _requestRemoteDefense(targetTok, defOpts, locThreshold, openWith);
+      _requestRemoteDefense(targetTok, defOpts, locThreshold, openWith, damageContext?.attackerCombatantId);
     } else {
       openWith('LOCAL');
     }
@@ -19226,12 +19226,14 @@ function _defenseNeedsPrompt(t) {
   if (t.entity_type === 'character') return true;
   return !isGM(); // a creature only needs asking if I don't already control it
 }
-function _requestRemoteDefense(target, options, threshold, cb) {
+// Who an attack is from, as other screens should read it: the attacking character or creature, not whoever is at the keys.
+function _attackerName(cid) { return (cid && getEntity(cid)?.name) || _rollerWho(); }
+function _requestRemoteDefense(target, options, threshold, cb, attackerCid) {
   const reqId = 'def-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
   _pendingDefense = { reqId, cb, done: false };
   _showDefenseWaiting(target, options, reqId);
   _rollerBroadcast('defense-request', {
-    reqId, targetTokenId: target.id, targetName: target.label || '', attackerName: _rollerWho(), threshold,
+    reqId, targetTokenId: target.id, targetName: target.label || '', attackerName: _attackerName(attackerCid), threshold,
     options: options.map(o => ({ label: o.label, reduction: o.reduction,
       prone: /Go Prone/i.test(o.label), stamina: o.stamina || 0, preSelected: !!o.preSelected, react: o.react || null })),
   });
@@ -19382,7 +19384,7 @@ function openRoller({ label, min = 1, max = 100, target = null, targetLabel = ''
               mirror, by, mirrorResult: null, waive: !!waive && !mirror };
 
   // Broadcast the roll to the rest of the campaign (unless this IS the mirror)
-  if (!mirror) _rollerBroadcast('roller-open', { by: _rollerWho(), label, min, max, target, targetLabel, critMax });
+  if (!mirror) _rollerBroadcast('roller-open', { by: _attackerName(damageContext?.attackerCombatantId), label, min, max, target, targetLabel, critMax });
 
   const dmgElReset = document.getElementById('roller-damage-display');
   if (dmgElReset) { dmgElReset.style.display = 'none'; dmgElReset.innerHTML = ''; }

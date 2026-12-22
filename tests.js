@@ -3674,3 +3674,15 @@ test('Stray shot', 'a stray stops at a wall and cannot hit anyone behind it', as
     T.near(ray, x, 1, 'and the drawn ray ends at the wall');
   } finally { mapWalls = saved; }
 });
+test('Defense', 'the defense prompt names the attacking creature, not the person running it', async T => {
+  let sent = null;
+  T.stub('getEntity', () => ({ name: 'Giant Spider Lurker 2' }));
+  T.stub('_rollerWho', () => 'Johnny Profit');
+  T.stub('_rollerBroadcast', (ev, p) => { sent = p; });
+  T.stub('_showDefenseWaiting', () => {});
+  const saved = _pendingDefense;
+  _requestRemoteDefense({ id: 't', label: 'Betty' }, [], 50, () => {}, 'creature::x');
+  _pendingDefense = saved;
+  T.eq(sent.attackerName, 'Giant Spider Lurker 2');
+  T.eq(_attackerName(null), 'Johnny Profit', 'no attacker known: the person rolling');
+});
