@@ -3816,9 +3816,9 @@ test('Techniques', 'the Eligible filter keeps only what this class can learn at 
 test('Techniques', 'a new weapon type gets Lethality I, II and III at levels 1, 3 and 5', T => {
   T.eq([1, 2, 3].map(n => _lethalityTechnique('Zz', n).minLevel), [1, 3, 5]);
 });
-test('Roller', 'the slow-down is under a second and the click plays', T => {
+test('Roller', 'the slow-down is about a second and the click plays', T => {
   const waited = ROLLER_STOP_STEPS.slice(0, -1).reduce((a, b) => a + b, 0);
-  T.ok(waited < 800, 'stops in ' + waited + ' ms');
+  T.ok(waited >= 900 && waited <= 1100, 'stops in about a second: ' + waited + ' ms');
   _rollerClick(0.8);
   T.ok(_rollerClickBuf && _rollerClickBuf.duration < 0.02, 'a very short burst');
 });

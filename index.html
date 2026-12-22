@@ -9803,7 +9803,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222h';
+const VERSION = 'v0.1.20261222i';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -19611,10 +19611,10 @@ function _rollerClick(pitch = 1.0) {
     src.start();
   } catch (_) {}
 }
-const ROLLER_CLICK_VOLUME = 0.16;
+const ROLLER_CLICK_VOLUME = 0.28;
 const ROLLER_SPIN_MS = 75; // between clicks while spinning
 // The slow-down, as waits in ms before each next number (the last entry is never waited on, see step()).
-const ROLLER_STOP_STEPS = [70, 100, 150, 220, 300], ROLLER_QUICK_STEPS = [60, 100];
+const ROLLER_STOP_STEPS = [90, 130, 200, 260, 320, 320], ROLLER_QUICK_STEPS = [60, 100];
 
 function _rollerTick(interval) {
   if (_roller.phase !== 'spinning') return;
@@ -19644,7 +19644,7 @@ function _rollerBeginStop() {
   const quick = _rollerQuick();
   const steps = quick ? ROLLER_QUICK_STEPS : ROLLER_STOP_STEPS;
   // Pitch drops as steps slow down (1.0 → 0.55)
-  const pitches = quick ? [0.8, 0.7] : [0.95, 0.88, 0.8, 0.72, 0.65];
+  const pitches = quick ? [0.8, 0.7] : [0.95, 0.88, 0.8, 0.72, 0.65, 0.58];
   let i = 0;
   function step() {
     if (!_roller) return; // cancelled mid-deceleration
