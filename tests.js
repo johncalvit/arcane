@@ -2954,17 +2954,17 @@ test('Spell effects', 'an effect plays here and is broadcast; a bolt from a hidd
   try {
     T.stub('_sfxReduced', () => false);
     mk('T_mage', 10, 10); mk('T_orc', 50, 50); mk('T_sneak', 20, 20, true); mk('T_unseen', 80, 80, true);
-    spellFx({ kind: 'bolt', from: 'T_mage', to: 'T_orc', cat: 'shock' });
-    T.eq(sent.length, 1); T.eq([sent[0].event, sent[0].payload.kind, sent[0].payload.mapId], ['spell-fx', 'bolt', 'm-test']);
+    spellFx({ kind: 'flare', from: 'T_mage', to: 'T_orc', cat: 'shock' });
+    T.eq(sent.length, 1); T.eq([sent[0].event, sent[0].payload.kind, sent[0].payload.mapId], ['spell-fx', 'flare', 'm-test']);
     const top = document.getElementById('sfx-top');
     T.ok(top && top.querySelectorAll('path').length === 3, 'a three-layer streak');
     top.innerHTML = '';
-    const g = _spellFxShow({ kind: 'bolt', from: 'T_sneak', to: 'T_orc', cat: 'burn', mapId: 'm-test' });
+    const g = _spellFxShow({ kind: 'flare', from: 'T_sneak', to: 'T_orc', cat: 'burn', mapId: 'm-test' });
     T.ok(g && !g.querySelector('path') && g.querySelector('line'), 'impact only: the hidden caster is not given away');
-    T.eq(_spellFxShow({ kind: 'bolt', from: 'T_mage', to: 'T_unseen', cat: 'burn', mapId: 'm-test' }), null, 'nothing at an unseen target');
-    T.eq(_spellFxShow({ kind: 'bolt', from: 'T_mage', to: 'T_orc', mapId: 'another-map' }), null, 'another map: ignored');
+    T.eq(_spellFxShow({ kind: 'flare', from: 'T_mage', to: 'T_unseen', cat: 'burn', mapId: 'm-test' }), null, 'nothing at an unseen target');
+    T.eq(_spellFxShow({ kind: 'flare', from: 'T_mage', to: 'T_orc', mapId: 'another-map' }), null, 'another map: ignored');
     T.stub('_sfxReduced', () => true);
-    T.eq(_spellFxShow({ kind: 'bolt', from: 'T_mage', to: 'T_orc', mapId: 'm-test' }), null, 'reduce motion: no passing effects');
+    T.eq(_spellFxShow({ kind: 'flare', from: 'T_mage', to: 'T_orc', mapId: 'm-test' }), null, 'reduce motion: no passing effects');
   } finally {
     mapChannel = keep.ch; activeMapId = keep.map; mapScale = keep.sc;
     document.getElementById('sfx-top')?.remove(); document.getElementById('sfx-ground')?.remove();
@@ -3163,10 +3163,10 @@ test('Spell effects', 'a caster mid-windup gets a glyph in the color of the spel
     _sfxSyncGlyph('T_mage');
     let gl = d.querySelector(':scope > .sfx-glyph');
     T.ok(gl && gl.innerHTML.includes(SFX_GLYPH.Demonic), 'a red glyph for demonic magic');
-    T.eq(gl.querySelectorAll('circle').length, 2, 'first round: the plain circle');
+    T.eq([gl.querySelectorAll('.sfx-orbit').length, gl.querySelectorAll('.sfx-gather').length], [0, 4], 'first round: the seal and a few sparks');
     round = 5; _sfxSyncGlyph('T_mage');
     gl = d.querySelector(':scope > .sfx-glyph');
-    T.eq(gl.querySelectorAll('circle').length, 4, 'two rounds on: two more rings');
+    T.eq([gl.querySelectorAll('.sfx-orbit').length, gl.querySelectorAll('.sfx-gather').length], [2, 10], 'two rounds on: two rings and more sparks');
     atCombatants[0].slots.full = null; _sfxSyncGlyph('T_mage');
     T.ok(!d.querySelector('.sfx-glyph'), 'released: gone');
     atCombatants[0].slots.full = { label: 'Casting: Hush', startRound: 5 }; _sfxSyncGlyph('T_mage');
@@ -3767,4 +3767,31 @@ test('Bug report', 'the dialog steps aside for the screenshot and comes back, ev
     T.eq(seen, 'hidden', 'out of the way while the picture is taken');
     T.eq(media.style.visibility, '', 'and back afterwards');
   } finally { devices.getDisplayMedia = was; }
+});
+test('Spell effects', 'a single-target spell that takes hold binds its target with runes; area and teleport spells do not', async T => {
+  T.map();
+  const keep = { ch: mapChannel, map: activeMapId };
+  const sent = [];
+  mapChannel = { send: m => sent.push(m.payload) }; activeMapId = 'm-test';
+  const canvas = document.getElementById('map-canvas');
+  const mk = (id, x, y) => { T.token(id, x, y); const d = document.createElement('div'); d.id = 'token-' + id; d.className = 'map-token'; canvas.appendChild(d); };
+  try {
+    T.stub('_sfxReduced', () => false);
+    mk('T_mage', 10, 10); mk('T_orc', 50, 50);
+    T.stub('_pathFindToken', ref => mapTokens[ref] || null);
+    const caster = { tokenId: 'T_mage' };
+    _sfxAfterCast({ name: 'Hex', magicClass: 'Demonic', targetType: 'Individual' }, caster, null, null, 'T_orc');
+    T.eq(sent.map(f => [f.kind, f.from, f.to, f.col]), [['runes', 'T_mage', 'T_orc', SFX_GLYPH.Demonic]]);
+    const top = document.getElementById('sfx-top');
+    T.eq([top.querySelectorAll('.sfx-rb-rune').length, top.querySelectorAll('.sfx-rb-seal').length], [4, 1], 'runes fly, then the seal');
+    top.innerHTML = '';
+    _spellFxShow({ kind: 'runes', from: 'T_mage', to: 'T_mage', mapId: 'm-test' });
+    T.eq([top.querySelectorAll('.sfx-rb-rune').length, top.querySelectorAll('.sfx-rb-seal').length], [0, 1], 'on oneself: just the seal');
+    _sfxAfterCast({ name: 'Blink', targetType: 'Self', teleportFt: 30 }, caster, null, null, 'T_mage');
+    _sfxAfterCast({ name: 'Quiet', targetType: 'Individual', castFx: 'none' }, caster, null, null, 'T_orc');
+    T.eq(sent.length, 1, 'nothing more for a teleport or a silenced spell');
+  } finally {
+    mapChannel = keep.ch; activeMapId = keep.map;
+    document.getElementById('sfx-top')?.remove();
+  }
 });
