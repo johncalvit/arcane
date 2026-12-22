@@ -9803,7 +9803,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222k';
+const VERSION = 'v0.1.20261222l';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -27369,7 +27369,9 @@ function drawFog(fromLights) {
   // Union this frame's visible area into the persistent explored mask. On a
   // Dark map only ground that was actually LIT counts as seen — line of sight
   // into unlit terrain shows nothing worth remembering (see _fogFillLitSight).
-  if (poly.length) {
+  // Not while a Dark map's scale is still being read: without it light and night vision have no reach, so the map would
+  // pass for daylight and everything in line of sight would be remembered (and now saved) as seen.
+  if (poly.length && !(mapIsDark && _mapScaleReadyFor !== activeMapId)) {
     const ectx = _fogExploredCanvas.getContext('2d');
     ectx.globalCompositeOperation = 'source-over';
     ectx.fillStyle = '#fff';
@@ -27862,6 +27864,7 @@ async function loadMapScale(mapId) {
   updateScaleIndicator();
   renderAllTokens();      // size tokens for the loaded map's scale
   scheduleLights();       // lights were skipped while the scale was unknown
+  if (typeof drawFog === 'function') drawFog(); // and so was remembering what a Dark map shows
 }
 
 function updateScaleIndicator() {
