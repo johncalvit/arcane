@@ -9555,6 +9555,7 @@ async function loadCharacter(id) {
 
   currentCharacterId = data.id;
   _charOwnerId = data.user_id || null;
+  _rememberCharacter(data.id, _charOwnerId);
   if (_charOwnerId && _charOwnerId !== currentUser?.id) await _loadMemberNames();
   _charOwnerTag = _ownerTag(_charOwnerId, data.stats?.PlayerName);
   _xpGmEdited = false;
@@ -9784,7 +9785,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221j';
+const VERSION = 'v0.1.20261222a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -20328,6 +20329,7 @@ function subscribeMapRealtime() {
     .on('broadcast', { event: 'fog-reset' }, () => {
       _fogExploredCanvas = null;
       _fogRevealedMapId  = null;
+      _fogForgetMap(activeMapId);
       _hiddenForgetAll();
       if (typeof drawFog === 'function') drawFog();
     })
@@ -21737,6 +21739,7 @@ async function loadMapTokens(mapId) {
   await loadSessionCreatureCache();
   if (data) renderAllTokens();
   if (typeof drawFog === 'function') drawFog();
+  _autoPickCharacter(); // players only: reopen who they were playing
 }
 
 // ── Token drag ────────────────────────────────────────────────────────────────
@@ -24248,6 +24251,67 @@ async function _onTokenInserted(t) {
   if (typeof drawFog === 'function' && mine) drawFog();
   if (mine) { scheduleLights(); showToast("You've been added to the map.", 'good'); }
 }
+// ── Which of my characters am I playing? ─────────────────────────────────────
+// Moving, fog and "am I on the map" all follow the one open character, and a reload forgets it. So the last one played
+// in each campaign is remembered in this browser, and the no-token banner offers any other of mine that is on the map.
+let _myChars = [], _myCharsFor = null; // [{ id, name }] for the signed-in player, per campaign
+function _lastCharKey() { return `gt_char:${currentUser?.id}:${currentCampaignId}`; }
+function _rememberCharacter(id, ownerId) {
+  if (!id || !currentUser || !currentCampaignId || (ownerId && ownerId !== currentUser.id)) return;
+  try { localStorage.setItem(_lastCharKey(), id); } catch (e) {}
+}
+function _myCharsOnMap() {
+  const onMap = new Set(Object.values(mapTokens || {}).filter(t => t.entity_type === 'character').map(t => t.entity_id));
+  return _myChars.filter(c => onMap.has(c.id));
+}
+// Which character to open when none is: the remembered one if it is on the map, else the only one of mine that is,
+// else the remembered one. Null leaves the choice to the player.
+function _pickCharacterToOpen(rememberedId, mine, onMap) {
+  if (onMap.some(c => c.id === rememberedId)) return rememberedId;
+  if (onMap.length === 1) return onMap[0].id;
+  return mine.some(c => c.id === rememberedId) ? rememberedId : null;
+}
+async function _loadMyChars(force) {
+  if (!currentUser || !currentCampaignId || (!force && _myCharsFor === currentCampaignId)) return;
+  _myCharsFor = currentCampaignId;
+  const { data, error } = await sb.from('characters').select('id, name').eq('user_id', currentUser.id).eq('is_template', false);
+  if (error) { _myCharsFor = null; return; }
+  _myChars = data || [];
+}
+async function _autoPickCharacter() {
+  if (isGM()) return;
+  try {
+    await _loadMyChars(true);
+    if (!currentCharacterId && !(document.getElementById('char-name')?.value || '').trim()) {
+      let last = null; try { last = localStorage.getItem(_lastCharKey()); } catch (e) {}
+      const pick = _pickCharacterToOpen(last, _myChars, _myCharsOnMap());
+      if (pick) await _playCharacter(pick);
+    } else if (typeof drawFog === 'function') drawFog(); // the banner can now name who is here
+  } catch (e) { console.warn('could not pick a character', e); }
+}
+async function _playCharacter(id) {
+  await loadCharacter(id);
+  if (currentCharacterId !== id) return;
+  try { await loadPlayCharCache(); } catch (e) {}
+  if (typeof drawFog === 'function') drawFog();
+  scheduleLights();
+  refreshUI();
+  showToast(`You're playing ${document.getElementById('char-name')?.value || 'your character'}.`, 'good');
+}
+function _noTokenSwitch() {
+  const box = document.getElementById('no-token-switch');
+  if (!box) return;
+  const others = _myCharsOnMap().filter(c => c.id !== currentCharacterId);
+  const title = document.getElementById('no-token-title'), help = document.getElementById('no-token-help');
+  box.style.display = others.length ? '' : 'none';
+  if (help) help.style.display = others.length ? 'none' : '';
+  if (title) title.textContent = others.length
+    ? `🗺 ${others.map(c => c.name).join(' and ')} ${others.length > 1 ? 'are' : 'is'} on this map`
+    : "🗺 You don't have a token on this map yet";
+  box.innerHTML = others.map(c => `<button class="btn" style="margin:0 4px;" data-play="${_paEsc(c.id)}">▶ Play ${_paEsc(c.name)}</button>`).join('');
+  box.onclick = e => { const b = e.target.closest('[data-play]'); if (b) _playCharacter(b.dataset.play); };
+}
+
 // Safety net for a missed realtime event: while the "you don't have a token yet" banner is up, look for the
 // player's own token every few seconds and pick it up if the GM has added it.
 var _ownTokenPoll = null;
@@ -26957,6 +27021,57 @@ function _fogGetSepiaPattern(ctx) {
   return _fogSepiaPattern;
 }
 
+// A player's explored area is kept in their own browser, per map and character, so a reload doesn't black it out again.
+// Saved small (the mask is soft-edged anyway) a moment after it grows, and when the page is left.
+const FOG_STORE_PREFIX = 'gt_fog:', FOG_STORE_MAX_PX = 768;
+let _fogStore = null; // { key, canvas, ready } for the mask on screen
+let _fogSaveTimer = null;
+function _fogStoreKey() {
+  return isGM() || !currentUser || !currentCharacterId ? null : `${FOG_STORE_PREFIX}${currentUser.id}:${activeMapId}:${currentCharacterId}`;
+}
+function _fogSaveNow() {
+  clearTimeout(_fogSaveTimer); _fogSaveTimer = null;
+  const st = _fogStore;
+  if (!st || !st.ready) return;
+  try {
+    const k = Math.min(1, FOG_STORE_MAX_PX / Math.max(st.canvas.width, st.canvas.height));
+    const small = document.createElement('canvas');
+    small.width = Math.max(1, Math.round(st.canvas.width * k)); small.height = Math.max(1, Math.round(st.canvas.height * k));
+    small.getContext('2d').drawImage(st.canvas, 0, 0, small.width, small.height);
+    localStorage.setItem(st.key, small.toDataURL('image/png'));
+  } catch (e) { console.warn('explored area not saved', e); }
+}
+function _fogScheduleSave() { if (_fogStore && !_fogSaveTimer) _fogSaveTimer = setTimeout(_fogSaveNow, 1500); }
+// Start remembering into `canvas`, painting back whatever was saved for it.
+function _fogOpenStore(canvas) {
+  _fogSaveNow();
+  const key = _fogStoreKey();
+  _fogStore = key ? { key, canvas, ready: false } : null;
+  if (!key) return Promise.resolve();
+  const st = _fogStore;
+  let saved = null; try { saved = localStorage.getItem(key); } catch (e) {}
+  if (!saved) { st.ready = true; return Promise.resolve(); }
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      st.ready = true;
+      if (_fogStore === st) { canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height); drawFog(); }
+      resolve();
+    };
+    img.onerror = () => { st.ready = true; resolve(); };
+    img.src = saved;
+  });
+}
+// Reset Fog: forget this map in this browser.
+function _fogForgetMap(mapId) {
+  clearTimeout(_fogSaveTimer); _fogSaveTimer = null; _fogStore = null;
+  try {
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith(FOG_STORE_PREFIX) && k.split(':')[2] === mapId) localStorage.removeItem(k);
+  } catch (e) {}
+}
+window.addEventListener('pagehide', _fogSaveNow);
+
 // The persistent "ever explored" mask for the current map (an offscreen
 // canvas — white where explored, transparent elsewhere) and a reusable
 // scratch buffer for compositing the sepia layer each redraw. Both reset
@@ -27030,6 +27145,7 @@ function drawFog(fromLights) {
   if (noTokenBanner) noTokenBanner.style.display = 'none';
   const noTokenCamp = document.getElementById('no-token-campaign');
   if (noTokenCamp) noTokenCamp.textContent = document.getElementById('nav-campaign')?.textContent || 'this campaign';
+  if (!isGM()) _noTokenSwitch();
 
   // The GM always sees everything — no fog to compute, same as before —
   // unless they've picked a token to view the map as (see setPovToken).
@@ -27079,7 +27195,7 @@ function drawFog(fromLights) {
 
   // Memory is per map AND per viewpoint: a GM switching POV tokens starts that
   // token's memory fresh instead of inheriting the previous viewer's.
-  const fogKey = activeMapId + '|' + (isGM() ? _povTokenId : '');
+  const fogKey = activeMapId + '|' + (isGM() ? _povTokenId : currentCharacterId);
   if (canvas.width !== mapImgW || canvas.height !== mapImgH || _fogRevealedMapId !== fogKey) {
     canvas.width  = mapImgW;
     canvas.height = mapImgH;
@@ -27096,6 +27212,7 @@ function drawFog(fromLights) {
     _fogLitCanvas.width  = mapImgW;
     _fogLitCanvas.height = mapImgH;
     _fogRevealedMapId = fogKey;
+    _fogOpenStore(_fogExploredCanvas);
   }
 
   const originX = (viewer.x_pct / 100) * mapImgW, originY = (viewer.y_pct / 100) * mapImgH;
@@ -27112,6 +27229,7 @@ function drawFog(fromLights) {
     const dark = mapIsDark && (mapScalePPF || _litAreas().length);
     if (!dark) _fogFillPolyPath(ectx, poly);
     else _fogFillLitSight(ectx, poly, originX, originY, _nightReachPx(viewer));
+    _fogScheduleSave();
   }
 
   // "Stale" mask for THIS frame = explored MINUS current (a frame-by-frame
@@ -30232,8 +30350,9 @@ async function _deleteMapPin(pinId) {
              z-index:30;background:rgba(20,15,5,0.94);border:1px solid var(--gold);border-radius:8px;
              padding:20px 26px;font-size:0.85rem;color:var(--text);font-family:var(--ui-font);
              text-align:center;max-width:80vw;">
-          <div style="color:var(--gold2);font-weight:bold;margin-bottom:8px;">🗺 You don't have a token on this map yet</div>
-          <div style="color:var(--text-dim);font-size:0.78rem;margin-bottom:6px;">The GM hasn't placed you here — ask them to add you.</div>
+          <div id="no-token-title" style="color:var(--gold2);font-weight:bold;margin-bottom:8px;">🗺 You don't have a token on this map yet</div>
+          <div id="no-token-switch" style="display:none;margin-bottom:12px;"></div>
+          <div id="no-token-help" style="color:var(--text-dim);font-size:0.78rem;margin-bottom:6px;">The GM hasn't placed you here — ask them to add you.</div>
           <div style="color:var(--text-dim);font-size:0.72rem;margin-bottom:14px;">You're in <b id="no-token-campaign" style="color:var(--text);"></b>. Wrong game? Use the ☰ menu → Select New Campaign/Character.</div>
           <button id="no-token-request-btn" class="btn" onclick="_requestMapToken()">🙋 Request to be added</button>
         </div>

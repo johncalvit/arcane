@@ -3698,3 +3698,37 @@ test('Aim preview', "someone else's area aim stays on its spot when I pan or zoo
     T.ok(applyMapTransform.toString().includes('refreshAoeOverlay'), 'redrawn with the view');
   } finally { _remoteAoePreview = saved; }
 });
+test('My character', 'after a reload the right one is chosen, and the banner offers one who is on the map', async T => {
+  const a = { id: 'a', name: 'Valencia' }, b = { id: 'b', name: 'Walter' };
+  T.eq(_pickCharacterToOpen('b', [a, b], [a, b]), 'b', 'the remembered one, when it is on the map');
+  T.eq(_pickCharacterToOpen('b', [a, b], [a]), 'a', 'else the only one of mine that is');
+  T.eq(_pickCharacterToOpen('b', [a, b], []), 'b', 'else still the remembered one');
+  T.eq(_pickCharacterToOpen(null, [a, b], [a, b]), null, 'no guessing between two');
+  T.map(); T.token('T_v', 10, 10, 'character', 'a');
+  const saved = _myChars;
+  try {
+    _myChars = [a, b];
+    _noTokenSwitch();
+    T.eq([...document.querySelectorAll('#no-token-switch [data-play]')].map(x => x.dataset.play), ['a']);
+    T.ok(document.getElementById('no-token-title').textContent.includes('Valencia is on this map'));
+  } finally { _myChars = saved; _noTokenSwitch(); }
+});
+test('Fog memory', "a player's explored area survives a reload and is forgotten on Reset Fog", async T => {
+  T.stub('isGM', () => false); T.stub('drawFog', () => {});
+  T.stub('_fogStoreKey', () => 'gt_fog:test:map1:c');
+  const make = () => { const c = document.createElement('canvas'); c.width = 1200; c.height = 800; return c; };
+  const alpha = (c, x, y) => c.getContext('2d').getImageData(x, y, 1, 1).data[3];
+  const saved = _fogStore;
+  try {
+    localStorage.removeItem('gt_fog:test:map1:c');
+    const first = make(); await _fogOpenStore(first);
+    first.getContext('2d').fillRect(100, 100, 300, 300);
+    _fogSaveNow();
+    _fogStore = null;
+    const again = make(); await _fogOpenStore(again);
+    T.ok(alpha(again, 250, 250) > 200, 'explored ground is back');
+    T.eq(alpha(again, 900, 600), 0, 'the rest is still dark');
+    _fogForgetMap('map1');
+    T.eq(localStorage.getItem('gt_fog:test:map1:c'), null);
+  } finally { _fogStore = saved; localStorage.removeItem('gt_fog:test:map1:c'); }
+});
