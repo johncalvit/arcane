@@ -194,7 +194,7 @@ test('Stealth', 'Stealth Kill: its own Knife and Short Sword rows, x3 armor gap,
   }
 });
 
-test('Stealth', 'a stealth attack: +20 to hit, no defense, double damage flagged; not when already noticed; Stealth Kill needs a stance', async T => {
+test('Stealth', 'a stealth attack: double to hit, no defense, double damage flagged; not when already noticed; Stealth Kill needs a stance', async T => {
   T.geo(); T.fakeWrites(); mapIsDark = false;
   atCombatants = [];
   sessionCreatureCache['Ea'] = { species: 'Human', stats: {}, held_items: { right: 'Knife' }, weapons: [{ name: 'Knife' }] };
@@ -215,7 +215,7 @@ test('Stealth', 'a stealth attack: +20 to hit, no defense, double damage flagged
     const plain = swing(['friendly']);
     T.ok(plain && plain.baseThreshold > 0 && !plain.damageContext.stealth, 'an open attack is made: ' + JSON.stringify(plain && { t: plain.baseThreshold, d: plain.defenseOptions.length }) + ' ' + logs.join('|') + toasts.join('|'));
     const stealth = swing(['friendly', 'infiltrating']);
-    T.eq(stealth.baseThreshold, plain.baseThreshold + STEALTH_ATTACK_HIT, '+20 to hit');
+    T.near(stealth.baseThreshold, plain.baseThreshold * 2, 1, 'double the chance');
     T.eq(stealth.defenseOptions.length, 0, 'no defense roll');
     T.ok(stealth.damageContext.stealth, 'flagged for double damage');
     T.ok(logs.some(m => /stealth attack/.test(m)));

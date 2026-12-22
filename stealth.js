@@ -12,7 +12,6 @@ var STEALTH_DARK_HIDING = 10;          // hiding value of an unlit spot on a dar
 var STEALTH_SKILL = { stats: ['PhysCoord', 'Logic'], mult: 0.5 }; // fallback if the formula below is blank or broken
 // The Stealth skill formula, editable in Game Config (Economy page). Written like a weapon hit formula.
 var STEALTH_FORMULA = (typeof STEALTH_FORMULA === 'string' && STEALTH_FORMULA) ? STEALTH_FORMULA : '(Physical Coordination + Logic) * 0.5';
-var STEALTH_ATTACK_HIT = 20;           // a stealth attack is this many points easier to land (and does double damage)
 var HEARING_HIDING_K = 400;            // hearing hiding = this / noise (a louder walker is easier to hear)
 var SMELL_HIDING_K   = 1200;            // smell hiding   = this / odor
 // Tuning knobs (playtest 2026-11-25): a watcher's sense score is cut by SENSE_PENALTY before it is compared (a low score

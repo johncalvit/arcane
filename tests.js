@@ -1176,7 +1176,7 @@ test('Damage', 'doubling happens before armor; technique damage is added after t
   T.stub('getEntity', () => ({ bodyType: 'Humanoid', baseAttrs: { Toughness: 10 }, conditions: new Set() }));
   got = null;
   await _applyDamageAfterHit(Object.assign({}, ctx, { targetTokenId: 't' }), 'Torso', 'Torso', 50);
-  T.eq(got, 9, 'an unconscious target takes double too');
+  T.eq(got, 3, 'an unconscious target is easier to hit, not hurt more');
   T.stub('getConditions', () => new Set());
   T.stub('_combatantTechBonus', () => ({ damage: 10, dmgNames: ['x'] }));
   got = null;
@@ -3821,4 +3821,9 @@ test('Roller', 'the slow-down is about a second and the click plays', T => {
   T.ok(waited >= 900 && waited <= 1100, 'stops in about a second: ' + waited + ' ms');
   _rollerClick(0.8);
   T.ok(_rollerClickBuf && _rollerClickBuf.duration < 0.02, 'a very short burst');
+});
+test('Immobile', 'held, webbed, paralyzed and sleeping targets are immobile; prone or stunned ones are not', T => {
+  T.map(); T.token('x', 10, 10);
+  for (const c of IMMOBILE_CONDS) { mapTokens.x.conditions = [c]; T.ok(_isImmobile('x'), c); }
+  mapTokens.x.conditions = ['prone', 'stunned', 'sentinel']; T.ok(!_isImmobile('x'));
 });
