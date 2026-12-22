@@ -107,7 +107,8 @@ create policy "Authenticated users can upload document images"
   to authenticated
   with check (bucket_id = 'documents');
 
+-- Uploader only; supabase-limit-document-delete.sql then adds the Core Rules owners.
 create policy "Authenticated users can delete document images"
   on storage.objects for delete
   to authenticated
-  using (bucket_id = 'documents');
+  using (bucket_id = 'documents' and owner_id = (select auth.uid())::text);
