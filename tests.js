@@ -3686,3 +3686,15 @@ test('Defense', 'the defense prompt names the attacking creature, not the person
   T.eq(sent.attackerName, 'Giant Spider Lurker 2');
   T.eq(_attackerName(null), 'Johnny Profit', 'no attacker known: the person rolling');
 });
+test('Aim preview', "someone else's area aim stays on its spot when I pan or zoom", async T => {
+  const drawn = [];
+  T.stub('_aoeDrawShape', (cid, spell, range, x, y) => drawn.push([x, y]));
+  const saved = _remoteAoePreview;
+  try {
+    _remoteAoePreview = { casterCid: 'c', spell: {}, rangeFt: 30 };
+    _aoeRedrawRemote(40, 55);
+    refreshAoeOverlay();
+    T.eq(drawn, [[40, 55], [40, 55]]);
+    T.ok(applyMapTransform.toString().includes('refreshAoeOverlay'), 'redrawn with the view');
+  } finally { _remoteAoePreview = saved; }
+});

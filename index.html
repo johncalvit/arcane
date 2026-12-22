@@ -9784,7 +9784,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221i';
+const VERSION = 'v0.1.20261221j';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -15185,7 +15185,15 @@ function _aoeDrawShape(casterCid, spell, rangeFt, cursorXPct, cursorYPct, readOn
 }
 
 // The local caster's own live preview, driven by the aoeMode globals.
+// The overlay is drawn in screen pixels, so the last aim (in map terms) is kept to redraw it when the view pans or zooms.
+let _aoeLastAim = null;
+function refreshAoeOverlay() {
+  const at = _aoeLastAim;
+  if (aoeMode) _aoeRedraw(at?.x ?? null, at?.y ?? null);
+  else if (_remoteAoePreview) _aoeRedrawRemote(at?.x ?? null, at?.y ?? null);
+}
 function _aoeRedraw(cursorXPct, cursorYPct) {
+  _aoeLastAim = { x: cursorXPct, y: cursorYPct };
   _aoeDrawShape(aoeCasterCid, aoeSpell, aoeRangeFt, cursorXPct, cursorYPct, false);
 }
 
@@ -15193,6 +15201,7 @@ function _aoeRedraw(cursorXPct, cursorYPct) {
 // aoe-preview-start/-move/-end in subscribeMapRealtime.
 function _aoeRedrawRemote(cursorXPct, cursorYPct) {
   if (!_remoteAoePreview) return;
+  _aoeLastAim = { x: cursorXPct, y: cursorYPct };
   _aoeDrawShape(_remoteAoePreview.casterCid, _remoteAoePreview.spell, _remoteAoePreview.rangeFt, cursorXPct, cursorYPct, true);
 }
 
@@ -20783,6 +20792,7 @@ function applyMapTransform() {
   const label = document.getElementById('map-zoom-label');
   if (label) label.textContent = Math.round(mapScale * 100) + '%';
   refreshStrayRay();
+  refreshAoeOverlay();
   drawSentinelRanges();
   if (typeof drawWalls === 'function') drawWalls();
   if (typeof drawPins === 'function') drawPins();
