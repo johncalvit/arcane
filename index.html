@@ -9803,7 +9803,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222g';
+const VERSION = 'v0.1.20261222h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -19588,25 +19588,33 @@ function _rollerStartSpin() {
     setTimeout(() => { if (_roller === r && r.phase === 'spinning') _rollerBeginStop(); }, 350);
     return;
   }
-  _rollerTick(45);
+  _rollerTick(ROLLER_SPIN_MS);
 }
 
-let _rollerAudioCtx = null;
+let _rollerAudioCtx = null, _rollerClickBuf = null;
+// A soft ratchet click: a few milliseconds of noise dying away, narrowed around 2 kHz (no tone, so no beeping).
 function _rollerClick(pitch = 1.0) {
   try {
     if (!_rollerAudioCtx) _rollerAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const ctx = _rollerAudioCtx;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain); gain.connect(ctx.destination);
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(880 * pitch, ctx.currentTime);
-    gain.gain.setValueAtTime(0.18, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.04);
-    osc.start(ctx.currentTime);
-    osc.stop(ctx.currentTime + 0.04);
+    if (!_rollerClickBuf) {
+      const n = Math.round(ctx.sampleRate * 0.012);
+      _rollerClickBuf = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = _rollerClickBuf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n / 6));
+    }
+    const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain();
+    src.buffer = _rollerClickBuf;
+    band.type = 'bandpass'; band.frequency.value = 2200 * pitch; band.Q.value = 1.4;
+    gain.gain.value = ROLLER_CLICK_VOLUME;
+    src.connect(band); band.connect(gain); gain.connect(ctx.destination);
+    src.start();
   } catch (_) {}
 }
+const ROLLER_CLICK_VOLUME = 0.16;
+const ROLLER_SPIN_MS = 75; // between clicks while spinning
+// The slow-down, as waits in ms before each next number (the last entry is never waited on, see step()).
+const ROLLER_STOP_STEPS = [70, 100, 150, 220, 300], ROLLER_QUICK_STEPS = [60, 100];
 
 function _rollerTick(interval) {
   if (_roller.phase !== 'spinning') return;
@@ -19634,9 +19642,9 @@ function _rollerBeginStop() {
   document.getElementById('roller-status').textContent = 'Stopping…';
   // Deceleration steps: delays in ms, last step reveals the final number
   const quick = _rollerQuick();
-  const steps = quick ? [60, 100] : [80, 120, 170, 230, 300, 380, 460]; // the last entry is never waited on (see step())
+  const steps = quick ? ROLLER_QUICK_STEPS : ROLLER_STOP_STEPS;
   // Pitch drops as steps slow down (1.0 → 0.55)
-  const pitches = quick ? [0.8, 0.7] : [0.95, 0.88, 0.80, 0.72, 0.65, 0.58, 0.55];
+  const pitches = quick ? [0.8, 0.7] : [0.95, 0.88, 0.8, 0.72, 0.65];
   let i = 0;
   function step() {
     if (!_roller) return; // cancelled mid-deceleration
