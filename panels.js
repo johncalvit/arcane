@@ -895,8 +895,8 @@ const NATURAL_BODY_PLAN = [
 // to the natural plan too for now — a real hybrid (arms AND legs/tail)
 // would need channel keys from both plans merged, not attempted here.
 const BODY_PLANS = {
-  Humanoid: [ { key: 'right', label: 'Right Arm', icon: '⚔' },
-              { key: 'left',  label: 'Left Arm',  icon: '🛡' } ],
+  Humanoid: [ { key: 'right', label: 'Right Hand', icon: '⚔' },
+              { key: 'left',  label: 'Left Hand',  icon: '🛡' } ],
   Quadruped: NATURAL_BODY_PLAN,
   Dragon: NATURAL_BODY_PLAN,
   Insect: NATURAL_BODY_PLAN,

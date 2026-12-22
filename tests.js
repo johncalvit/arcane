@@ -3754,3 +3754,6 @@ test('Placing', 'the GM clicks where a new token goes; a drag pans and Esc cance
     T.eq(await q, null);
   } finally { mapScale = scale; mapOffsetX = ox; mapOffsetY = oy; }
 });
+test('Labels', 'the action and Explore dialogs say Right Hand and Left Hand, like the rest of the site', T => {
+  T.eq(_paBodyPlan('Humanoid').map(c => c.label), ['Right Hand', 'Left Hand']);
+});
