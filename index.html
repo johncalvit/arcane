@@ -9785,7 +9785,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222a';
+const VERSION = 'v0.1.20261222b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -24410,6 +24410,58 @@ function subscribeTokenRealtime() {
 }
 
 // ── Add / remove tokens (GM) ──────────────────────────────────────────────────
+// ── Placing a new token ──────────────────────────────────────────────────────
+// The GM clicks where it goes, so a new arrival never lands somewhere that shows the players ground they should not
+// see. Dragging still pans the map; Esc or a right-click gives up (null). One placement at a time.
+let _placing = null; // { done(spot) }
+function _pickPlacement(label) {
+  _placing?.done(null);
+  const vp = document.getElementById('map-viewport');
+  if (!vp || !mapImgW || !mapImgH) return Promise.resolve(clusteredCenterPlacement());
+  return new Promise(resolve => {
+    const note = document.createElement('div');
+    note.id = 'place-note';
+    note.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:40;pointer-events:none;white-space:nowrap;background:rgba(20,15,5,0.94);border:1px solid var(--gold);border-radius:6px;padding:7px 14px;font-family:var(--ui-font);font-size:0.8rem;color:var(--gold2);';
+    note.textContent = `📍 Click the map to place ${label} - Esc or right-click to cancel`;
+    vp.appendChild(note);
+    const cursor = vp.style.cursor;
+    vp.style.cursor = 'crosshair';
+    let down = null;
+    const onDown = e => {
+      if (e.button !== 0) return;
+      down = { x: e.clientX, y: e.clientY };
+      if (e.target.closest('.map-token')) e.stopPropagation(); // placing beside someone must not pick them up
+    };
+    const onUp = e => {
+      if (e.button !== 0 || !down) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      down = null;
+      if (moved > 5) return; // that was a pan
+      const r = vp.getBoundingClientRect();
+      const x_pct = (e.clientX - r.left - mapOffsetX) / mapScale / mapImgW * 100;
+      const y_pct = (e.clientY - r.top - mapOffsetY) / mapScale / mapImgH * 100;
+      if (x_pct >= 0 && x_pct <= 100 && y_pct >= 0 && y_pct <= 100) done({ x_pct, y_pct });
+    };
+    const onKey = e => { if (e.key === 'Escape') { e.stopImmediatePropagation(); done(null); } };
+    const onMenu = e => { e.preventDefault(); e.stopPropagation(); done(null); };
+    const done = spot => {
+      vp.removeEventListener('mousedown', onDown, true);
+      vp.removeEventListener('mouseup', onUp, true);
+      vp.removeEventListener('contextmenu', onMenu, true);
+      window.removeEventListener('keydown', onKey, true);
+      note.remove();
+      vp.style.cursor = cursor;
+      _placing = null;
+      resolve(spot);
+    };
+    vp.addEventListener('mousedown', onDown, true);
+    vp.addEventListener('mouseup', onUp, true);
+    vp.addEventListener('contextmenu', onMenu, true);
+    window.addEventListener('keydown', onKey, true);
+    _placing = { done };
+  });
+}
+
 async function addCharacterToken(charId, charName, avatarPath) {
   if (!activeMapId || !currentCampaignId) return;
 
@@ -24429,6 +24481,9 @@ async function addCharacterToken(charId, charName, avatarPath) {
     }
   }
 
+  const mapId = activeMapId;
+  const spot = await _pickPlacement(charName);
+  if (!spot || mapId !== activeMapId) return; // cancelled, or the map changed underneath
   await sb.from('map_tokens').insert({
     map_id: activeMapId,
     campaign_id: currentCampaignId,
@@ -24436,7 +24491,7 @@ async function addCharacterToken(charId, charName, avatarPath) {
     entity_id: charId,
     label: charName,
     avatar_url,
-    ...clusteredCenterPlacement(),
+    ...spot,
     visible: true,
   });
   // INSERT triggers Realtime → upsertTokenElement + refreshTokenPanel
@@ -27866,6 +27921,9 @@ async function spawnTemplate(templateId, templateName, avatarPath) {
   let n = 1;
   while (usedNumbers.has(n)) n++;
   const label = `${baseName} ${n}`;
+  const mapId = activeMapId;
+  const spot = await _pickPlacement(label); // before anything is created, so cancelling leaves nothing behind
+  if (!spot || mapId !== activeMapId) return;
 
   const baseInsert = {
     campaign_id: currentCampaignId,
@@ -27920,7 +27978,7 @@ async function spawnTemplate(templateId, templateName, avatarPath) {
     entity_id:   creature.id,
     label,
     avatar_url,
-    ...clusteredCenterPlacement(),
+    ...spot,
     visible:     true,
   });
   // Realtime INSERT → upsertTokenElement + refreshTokenPanel
@@ -27933,6 +27991,9 @@ async function addCreatureToken() {
   const species    = speciesSel?.value;
   if (!species) { alert('Select a species first.'); return; }
   const label = labelInput?.value.trim() || species;
+  const mapId = activeMapId;
+  const spot = await _pickPlacement(label);
+  if (!spot || mapId !== activeMapId) return;
 
   const btn = document.querySelector('#gm-tab-content-tokens .token-add-btn:last-of-type');
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
@@ -27959,7 +28020,7 @@ async function addCreatureToken() {
     entity_id:   creature.id,
     label,
     avatar_url:  (RACE_DATA[species] || {}).avatarUrl || '',
-    ...clusteredCenterPlacement(),
+    ...spot,
     visible:     true,
   });
 

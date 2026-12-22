@@ -3732,3 +3732,25 @@ test('Fog memory', "a player's explored area survives a reload and is forgotten 
     T.eq(localStorage.getItem('gt_fog:test:map1:c'), null);
   } finally { _fogStore = saved; localStorage.removeItem('gt_fog:test:map1:c'); }
 });
+test('Placing', 'the GM clicks where a new token goes; a drag pans and Esc cancels', async T => {
+  T.map();
+  const vp = document.getElementById('map-viewport');
+  const r = vp.getBoundingClientRect();
+  const ev = (type, x, y) => vp.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: r.left + x, clientY: r.top + y }));
+  const scale = mapScale, ox = mapOffsetX, oy = mapOffsetY;
+  mapScale = 1; mapOffsetX = 0; mapOffsetY = 0;
+  try {
+    let spot = 'waiting';
+    const p = _pickPlacement('Valencia').then(v => spot = v);
+    ev('mousedown', 10, 10); ev('mouseup', 80, 10);
+    await Promise.resolve();
+    T.eq(spot, 'waiting', 'a drag does not place');
+    ev('mousedown', mapImgW / 4, mapImgH / 2); ev('mouseup', mapImgW / 4, mapImgH / 2);
+    await p;
+    T.near(spot.x_pct, 25, 0.5); T.near(spot.y_pct, 50, 0.5);
+    T.ok(!document.getElementById('place-note'), 'the prompt is gone');
+    const q = _pickPlacement('Walter');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    T.eq(await q, null);
+  } finally { mapScale = scale; mapOffsetX = ox; mapOffsetY = oy; }
+});
