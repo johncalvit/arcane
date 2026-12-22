@@ -3652,3 +3652,25 @@ test('Fetch', 'lists loose objects in range and sight, and brings one over with 
   await pickUpItem('T_far', 'creature::T_f', { noHand: true });
   T.eq(moved, 'T_far', 'no pack and hands full: it lands at their feet');
 });
+test('Stray shot', 'a stray stops at a wall and cannot hit anyone behind it', async T => {
+  T.map(); T.token('T_a', 10, 50, 'creature', 'a'); T.token('T_t', 20, 80, 'creature', 't'); T.token('T_b', 60, 50, 'creature', 'b');
+  const at = p => ({ x: p[0] / 100 * mapImgW, y: p[1] / 100 * mapImgH });
+  const a = at([10, 50]), b = at([60, 50]);
+  const saved = mapWalls;
+  let ray = null, asked = null, waited = [];
+  T.stub('_strayDeviation', () => ({ deg: 0, side: 1 }));
+  T.stub('drawStrayRay', (x0, y0, x1) => { ray = x1; });
+  T.stub('getTokenSize', () => 40);
+  T.stub('setTimeout', fn => { waited.push(fn); });
+  const ctx = { atkTokenId: 'T_a', tgtTokenId: 'T_t', atkImgX: a.x, atkImgY: a.y, tgtImgX: b.x, tgtImgY: b.y, rangeFt: 100 };
+  try {
+    mapWalls = [];
+    _triggerStrayShot(50, 30, ctx);
+    T.eq(waited.length, 1, 'with no wall, the bystander is in the path');
+    const x = (a.x + b.x) / 2;
+    mapWalls = [{ type: 'line', blocksVision: true, points: [{ x_pct: x / mapImgW * 100, y_pct: 30 }, { x_pct: x / mapImgW * 100, y_pct: 70 }] }];
+    _triggerStrayShot(50, 30, ctx);
+    T.eq(waited.length, 1, 'behind a wall, nobody is hit');
+    T.near(ray, x, 1, 'and the drawn ray ends at the wall');
+  } finally { mapWalls = saved; }
+});

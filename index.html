@@ -9784,7 +9784,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261221g';
+const VERSION = 'v0.1.20261221h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -19994,10 +19994,11 @@ function _triggerStrayShot(roll, threshold, ctx) {
   const baseBearing = Math.atan2(ctx.tgtImgY - ctx.atkImgY, ctx.tgtImgX - ctx.atkImgX);
   const newBearing  = baseBearing + (dev.deg * side * Math.PI / 180);
   const rangePx     = ctx.rangeFt * mapScalePPF;
-  // Ray travels to edge of map — use diagonal as guaranteed-long distance
+  // The shot flies until the first wall (or closed door) it meets; with nothing in the way, off the map.
   const mapDiag  = Math.hypot(mapImgW, mapImgH);
-  const endImgX  = ctx.atkImgX + Math.cos(newBearing) * mapDiag;
-  const endImgY  = ctx.atkImgY + Math.sin(newBearing) * mapDiag;
+  const reach    = _rayCastDist(ctx.atkImgX, ctx.atkImgY, Math.cos(newBearing), Math.sin(newBearing), mapDiag, _fogOccluderSegments());
+  const endImgX  = ctx.atkImgX + Math.cos(newBearing) * reach;
+  const endImgY  = ctx.atkImgY + Math.sin(newBearing) * reach;
 
   drawStrayRay(ctx.atkImgX, ctx.atkImgY, endImgX, endImgY);
   if (mapChannel) mapChannel.send({
@@ -20011,7 +20012,7 @@ function _triggerStrayShot(roll, threshold, ctx) {
   // handing the attacker a free second roll at the same target. A stray shot is for
   // SOMEONE ELSE who happens to be in the way; if no one is, it simply misses.
   const exclude = new Set([ctx.atkTokenId, ctx.tgtTokenId]);
-  const hits    = getTokensInPath(ctx.atkImgX, ctx.atkImgY, newBearing, mapDiag, exclude);
+  const hits    = getTokensInPath(ctx.atkImgX, ctx.atkImgY, newBearing, reach, exclude);
   if (!hits.length) return;
 
   const strayTarget = hits[0].token;
