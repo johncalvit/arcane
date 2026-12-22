@@ -9785,7 +9785,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222c';
+const VERSION = 'v0.1.20261222d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -28207,11 +28207,17 @@ async function _bugReportCaptureScreenshot() {
     statusEl.textContent = "Screenshot isn't supported in this browser — you can still submit without one.";
     return;
   }
+  // This dialog covers the very thing being reported, so it steps out of the way while the picture is taken. Hidden,
+  // not closed: what has been typed stays put.
+  const modal = document.getElementById('modal-bug-report');
+  modal.style.visibility = 'hidden';
   let stream;
   try {
     statusEl.textContent = 'Pick the tab/window to capture…';
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'never' } });
+    // preferCurrentTab: Chrome and Edge then just ask to share this tab instead of listing everything.
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'never' }, preferCurrentTab: true });
   } catch (e) {
+    modal.style.visibility = '';
     statusEl.textContent = 'Screenshot cancelled.';
     return;
   }
@@ -28237,6 +28243,7 @@ async function _bugReportCaptureScreenshot() {
     preview.style.display = 'block';
     statusEl.textContent = 'Screenshot captured.';
   } finally {
+    modal.style.visibility = '';
     stream.getTracks().forEach(t => t.stop()); // one frame is all we need — don't leave sharing active
   }
 }

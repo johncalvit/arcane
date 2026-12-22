@@ -3757,3 +3757,14 @@ test('Placing', 'the GM clicks where a new token goes; a drag pans and Esc cance
 test('Labels', 'the action and Explore dialogs say Right Hand and Left Hand, like the rest of the site', T => {
   T.eq(_paBodyPlan('Humanoid').map(c => c.label), ['Right Hand', 'Left Hand']);
 });
+test('Bug report', 'the dialog steps aside for the screenshot and comes back, even if it is cancelled', async T => {
+  const media = document.getElementById('modal-bug-report');
+  const devices = navigator.mediaDevices, was = devices.getDisplayMedia;
+  let seen;
+  devices.getDisplayMedia = async () => { seen = media.style.visibility; throw new Error('cancelled'); };
+  try {
+    await _bugReportCaptureScreenshot();
+    T.eq(seen, 'hidden', 'out of the way while the picture is taken');
+    T.eq(media.style.visibility, '', 'and back afterwards');
+  } finally { devices.getDisplayMedia = was; }
+});
