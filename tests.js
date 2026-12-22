@@ -3795,3 +3795,21 @@ test('Spell effects', 'a single-target spell that takes hold binds its target wi
     document.getElementById('sfx-top')?.remove();
   }
 });
+test('Techniques', 'the Eligible filter keeps only what this class can learn at this level', async T => {
+  const saved = [characterTechniques, techniqueView, characterLevel, characterClass];
+  const mk = (id, minLevel, classes) => ({ id, name: id, weaponType: 'Zz', minLevel, classes });
+  const added = [mk('zz-one', 1), mk('zz-three', 3), mk('zz-monk', 1, ['Monk'])];
+  TECHNIQUES.push(...added);
+  try {
+    characterClass = 'Warrior'; characterLevel = 2; characterTechniques = []; techniqueView = 'Eligible';
+    buildTechniquesPanel();
+    const text = () => document.getElementById('techniques-list').textContent;
+    T.eq([text().includes('zz-one'), text().includes('zz-three'), text().includes('zz-monk')], [true, false, false]);
+    characterLevel = 3; buildTechniquesPanel();
+    T.ok(text().includes('zz-three'), 'opens up with the level');
+    T.eq(document.querySelectorAll('#techniques-filters .filter-btn').length, 3);
+  } finally {
+    added.forEach(a => TECHNIQUES.splice(TECHNIQUES.indexOf(a), 1));
+    [characterTechniques, techniqueView, characterLevel, characterClass] = saved; buildTechniquesPanel();
+  }
+});

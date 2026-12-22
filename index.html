@@ -7021,7 +7021,9 @@ function _techniquesListHTML(ids) {
     <span>${_escWeaponType(t.name)}</span><span style="color:var(--gold2);text-align:right;">${_escWeaponType(_techniqueSummary(t))}</span></div>`).join('');
 }
 
-let techniqueView = 'All'; // the Techniques tab shows 'All' on offer, or only the 'Selected' ones
+let techniqueView = 'All'; // the Techniques tab shows 'All' on offer, those 'Eligible' now, or only the 'Selected' ones
+// Open to this class at this level, whether or not a slot is free.
+function _techEligible(t) { return _techAvailableToClass(t, characterClass) && (t.minLevel || 1) <= characterLevel; }
 function buildTechniquesPanel() {
   const list = document.getElementById('techniques-list');
   if (!list) return;
@@ -7034,14 +7036,15 @@ function buildTechniquesPanel() {
     + ` <span style="color:var(--text-dim);">(${TECHNIQUE_ALLOWANCE[characterClass] ?? 0} per level)</span>`
     + `<button class="btn" style="margin-left:14px;padding:3px 10px;font-size:0.75rem;" onclick="respecTechniques()" ${used ? '' : 'disabled'}>Respec (clear all)</button>`;
   const filters = document.getElementById('techniques-filters');
-  if (filters) filters.innerHTML = ['All', 'Selected'].map(v =>
-    `<button class="filter-btn${v === techniqueView ? ' active' : ''}" onclick="techniqueView='${v}';buildTechniquesPanel()">${v === 'All' ? 'All' : `Selected (${used})`}</button>`).join('');
+  if (filters) filters.innerHTML = [['All', 'All'], ['Eligible', `Eligible (${TECHNIQUES.filter(_techEligible).length})`], ['Selected', `Selected (${used})`]].map(([v, label]) =>
+    `<button class="filter-btn${v === techniqueView ? ' active' : ''}" onclick="techniqueView='${v}';buildTechniquesPanel()">${label}</button>`).join('');
   if (!TECHNIQUES.length) { list.innerHTML = '<p style="color:var(--text-dim);font-size:0.85rem;">No techniques configured yet.</p>'; return; }
   const byType = {};
   // Selected lists everything chosen, even a technique the current class could no longer pick.
-  const shown = t => techniqueView === 'Selected' ? characterTechniques.includes(t.id) : _techAvailableToClass(t, characterClass);
+  const shown = t => techniqueView === 'Selected' ? characterTechniques.includes(t.id)
+    : techniqueView === 'Eligible' ? _techEligible(t) : _techAvailableToClass(t, characterClass);
   for (const t of TECHNIQUES) if (shown(t)) (byType[t.weaponType || 'Other'] ||= []).push(t);
-  if (!Object.keys(byType).length) { list.innerHTML = `<p style="color:var(--text-dim);font-size:0.85rem;">${techniqueView === 'Selected' ? 'No techniques selected yet.' : 'No techniques for this class.'}</p>`; return; }
+  if (!Object.keys(byType).length) { list.innerHTML = `<p style="color:var(--text-dim);font-size:0.85rem;">${techniqueView === 'Selected' ? 'No techniques selected yet.' : techniqueView === 'Eligible' ? 'No techniques open at this level yet.' : 'No techniques for this class.'}</p>`; return; }
   list.innerHTML = Object.keys(byType).sort().map(type => `
     <h4 style="margin:14px 0 6px;color:var(--gold2);">${_escWeaponType(type)}</h4>
     ${byType[type].sort((a, b) => (a.minLevel || 1) - (b.minLevel || 1) || a.name.localeCompare(b.name)).map(t => {
@@ -9800,7 +9803,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222e';
+const VERSION = 'v0.1.20261222f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
