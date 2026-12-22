@@ -3813,3 +3813,6 @@ test('Techniques', 'the Eligible filter keeps only what this class can learn at 
     [characterTechniques, techniqueView, characterLevel, characterClass] = saved; buildTechniquesPanel();
   }
 });
+test('Techniques', 'a new weapon type gets Lethality I, II and III at levels 1, 3 and 5', T => {
+  T.eq([1, 2, 3].map(n => _lethalityTechnique('Zz', n).minLevel), [1, 3, 5]);
+});
