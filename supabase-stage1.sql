@@ -141,7 +141,8 @@ create policy "GM can upload maps"
   to authenticated
   with check (bucket_id = 'maps');
 
+-- Uploader only; supabase-limit-map-delete.sql then adds the Core Rules owners.
 create policy "GM can delete maps"
   on storage.objects for delete
   to authenticated
-  using (bucket_id = 'maps');
+  using (bucket_id = 'maps' and owner_id = (select auth.uid())::text);
