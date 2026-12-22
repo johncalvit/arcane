@@ -3827,3 +3827,8 @@ test('Immobile', 'held, webbed, paralyzed and sleeping targets are immobile; pro
   for (const c of IMMOBILE_CONDS) { mapTokens.x.conditions = [c]; T.ok(_isImmobile('x'), c); }
   mapTokens.x.conditions = ['prone', 'stunned', 'sentinel']; T.ok(!_isImmobile('x'));
 });
+test('Immobile', 'stunned, paralyzed, asleep and unconscious targets get no defense; held and webbed ones still can', T => {
+  T.map(); T.token('x', 10, 10);
+  for (const c of NO_DEFENSE_CONDS) { mapTokens.x.conditions = [c]; T.ok(_cantDefend('x'), c); T.eq(_buildDefenseOptions(mapTokens.x, false, 50).defenseOptions.length, 0, c); }
+  mapTokens.x.conditions = ['held', 'webbed']; T.ok(!_cantDefend('x'));
+});

@@ -9803,7 +9803,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222j';
+const VERSION = 'v0.1.20261222k';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11969,15 +11969,15 @@ const CONDITION_DEFS = [
   { key:'bathed',      label:'Bathed',      icon:'🛁', color:'#5fa8d3',
     desc:'Recently washed up — halves the chance of being smelled while Infiltrating. Clear when the GM judges its effect has worn off.' },
   { key:'stunned',     label:'Stunned',     icon:'💫', color:'#ff5555',
-    desc:'Disoriented; cannot take actions.' },
+    desc:'Disoriented; cannot take actions or defend.' },
   { key:'paralyzed',   label:'Paralyzed',   icon:'⛓', color:'#ff5555',
-    desc:'Cannot act or move. Twice as easy to hit.' },
+    desc:'Cannot act, move or defend. Twice as easy to hit.' },
   { key:'blinded',     label:'Blinded',     icon:'🚫', color:'#ff5555',
     desc:'Cannot see; attack penalties apply.' },
   { key:'asleep',      label:'Asleep',      icon:'😴', color:'#9a8fd0',
     desc:'Magically asleep (Sleep): Unconscious until they take any damage or the spell wears off. Setting Asleep also sets Unconscious; clearing it wakes them.' },
   { key:'unconscious', label:'Unconscious', icon:'💤', svg:'dizzy', color:'#888888',
-    desc:'Unconscious or asleep; cannot act. Twice as easy to hit. If downed by 0 Toughness in combat, has a small automatic chance each round (roll under Toughness%) to stabilize at 1 Toughness on their own.' },
+    desc:'Unconscious or asleep; cannot act or defend. Twice as easy to hit. If downed by 0 Toughness in combat, has a small automatic chance each round (roll under Toughness%) to stabilize at 1 Toughness on their own.' },
   { key:'dead',        label:'Dead',        icon:'☠', color:'#cc2222',
     desc:'Killed in combat.' },
   { key:'bleeding',    label:'Bleeding',    icon:'🩸', color:'#c02020',
@@ -19770,6 +19770,7 @@ function _catchableMissile(weaponName, thrown, ammoItem) {
   return kind === 'arrow' ? 'Arrows' : kind === 'bolt' ? 'Crossbow Bolts' : null;
 }
 function _addCatchOptions(defenseOptions, target, dc) {
+  if (_cantDefend(target.id)) return;
   if (!target || target.entity_type !== 'character' || !dc.catchState || !dc.missile) return;
   const cid = _tokenCid(target), ids = _combatantTechIds(cid);
   const canCatch = _techHasFlag(ids, 'catch'), canReturn = _techHasFlag(ids, 'returnToSender') && !!dc.thrown;
@@ -22768,6 +22769,9 @@ function _parryValue(defCid, defAttrs, weaponName, formulaValue, attacker) {
   const lev = _parryLeverage(defCid, defAttrs, weaponName, attacker);
   return { value: Math.round(formulaValue * PARRY_MULT * lev), note: lev < 0.995 ? `, leverage ${Math.round(lev * 100)}%` : '' };
 }
+// Stunned, paralyzed, asleep or out cold: no Block, Parry, Evade, shield spell or Catch.
+const NO_DEFENSE_CONDS = ['stunned', 'paralyzed', 'asleep', 'unconscious'];
+function _cantDefend(tokenId) { const c = tokenId ? getConditions(tokenId) : null; return !!c && NO_DEFENSE_CONDS.some(k => c.has(k)); }
 function _buildDefenseOptions(target, wasRanged, rawThreshold, attacker) {
   let targetBodyType = 'Humanoid';
   const defenseOptions = [];
@@ -22938,6 +22942,7 @@ function _buildDefenseOptions(target, wasRanged, rawThreshold, attacker) {
     for (const c of COVERAGE_OPTIONS) defenseOptions.push({ label: `${c.label} (−${Math.round((rawThreshold || 0) * c.pct)})`, reduction: Math.round((rawThreshold || 0) * c.pct), coverage: c.pct, coverName: c.label, locBias: c.locBias || null });
   }
 
+  if (_cantDefend(target.id)) defenseOptions.length = 0;
   return { defenseOptions, targetBodyType };
 }
 
