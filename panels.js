@@ -466,7 +466,9 @@ function _paSecArmor(ent) {
   const rows = !anyArmor ? '<div class="pa-select-ghost">— None —</div>' : slots.map(s => {
     const inst = owned.find(o => o.id === equipped[s.key]);
     const label = inst ? inst.name : (armor[s.key] || 'None');
-    return `<div class="ps-stat-row"><span class="ps-stat-label">${_paEsc(s.label)}</span><span class="ps-stat-val" style="font-size:0.72rem;">${_paEsc(label)}</span></div>`;
+    const type = typeof _soulArmorType === 'function' ? _soulArmorType(_entityCacheRow(ent.ref)?.stats?.Techniques, armor[s.key]) : (armor[s.key] || 'None');
+    const stops = ARMOR_DR_COLUMNS.map(([cat, name]) => [name, getArmorDR(type, cat)]).filter(x => x[1]).map(x => `${x[0]} ${x[1]}`).join(', ');
+    return `<div class="ps-stat-row" title="${stops ? 'Stops: ' + _paEsc(stops) : 'Stops nothing'}"><span class="ps-stat-label">${_paEsc(s.label)}</span><span class="ps-stat-val" style="font-size:0.72rem;">${_paEsc(label)}</span></div>`;
   }).join('');
   // Arcane Impedance: worn armor lowers the ceiling on casting success.
   const imp = Math.round(ent.arcaneImpedance || 0);

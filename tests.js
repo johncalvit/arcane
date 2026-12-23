@@ -3936,3 +3936,11 @@ test('Possessions', 'identical weapons are listed once with a count', async T =>
   T.eq(list.rows.length, 4, 'each item is still its own row');
   } finally { list.innerHTML = before; }
 });
+
+test('Possessions', 'the playsheet armor table shows what each location stops', async T => {
+  const html = _armorTableHtml([{ label: 'Torso', lbs: 20, type: 'Iron Chainmail', piece: 'Hauberk', gap: 7 }, { label: 'Head', lbs: 0, type: 'None', piece: '' }]);
+  const box = document.createElement('div'); box.innerHTML = html;
+  const cells = r => [...box.querySelectorAll('tbody tr')[r].cells].slice(1).map(c => c.textContent);
+  T.eq(cells(0)[0], String(getArmorDR('Iron Chainmail', 'slash'))); T.eq(cells(0)[8], '7%');
+  T.ok(cells(1).every(v => v === '–'), 'bare: nothing stopped');
+});

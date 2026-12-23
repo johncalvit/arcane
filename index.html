@@ -3122,14 +3122,13 @@ function updatePlaysheet(attrs) {
   // don't look identical here.
   const equippedArmor = _equippedArmorInstances();
   const armorWeights = calcArmorWeight(attrs);
-  const armorRows = _builderArmorSlots().map(area => {
+  const armorSel = getArmorSelections();
+  const armorRows = _armorTableHtml(_builderArmorSlots().map(area => {
     const inst = equippedArmor[area.key];
-    return `
-    <div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--border);font-size:0.85rem;">
-      <span>${area.label} <span style="color:var(--text-dim);">(${Math.round(armorWeights.breakdown[area.key]||0)} lbs)</span></span>
-      <span style="color:${inst ? 'var(--gold2)' : 'var(--text-dim)'};">${inst ? _paEsc(inst.name) : 'None'}</span>
-    </div>`;
-  }).join('');
+    const type = _soulArmorType(characterTechniques, armorSel[area.key]);
+    return { label: area.label, lbs: Math.round(armorWeights.breakdown[area.key] || 0), type,
+      piece: inst ? inst.name : (type !== 'None' ? type : ''), gap: inst?.gap };
+  }));
   const armorTotalRow = `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:0.85rem;font-weight:bold;">
       <span>Total Armor Weight</span><span style="color:var(--gold2);">${Math.round(armorWeights.total)} lbs</span>
     </div>`;
@@ -9840,7 +9839,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261223d';
+const VERSION = 'v0.1.20261223e';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12526,6 +12525,28 @@ function _armorProtectionKey(category) {
 // Armor Manager's actual types (Bronze Scale, Steel Plate, etc.) — any armor
 // outside the 3 names that happened to coincide silently reduced 0 damage,
 // and editing a material's protection in the manager did nothing in combat.
+// The playsheet's armor table: what each body location stops, by damage type, from the same numbers combat uses
+// (getArmorDR). Gap is the to-hit roll that slips past the armor altogether; a piece's own gap beats its material's.
+const ARMOR_DR_COLUMNS = [['slash', 'Slash'], ['pierce', 'Stab'], ['crush', 'Bash'], ['burn', 'Burn'], ['shock', 'Shock'],
+  ['freeze', 'Freeze'], ['corrode', 'Corr.'], ['magic', 'Magic']];
+function _armorTableHtml(rows) {
+  const th = (t, tip) => `<th style="padding:2px 4px;text-align:center;font-weight:normal;color:var(--text-dim);font-size:0.68rem;text-transform:uppercase;"${tip ? ` title="${tip}"` : ''}>${t}</th>`;
+  const td = v => `<td style="padding:3px 4px;text-align:center;color:${v ? 'var(--gold2)' : 'var(--text-dim)'};">${v || '–'}</td>`;
+  const body = rows.map(r => {
+    const mat = ARMOR_TYPE_DATA[r.type] || DEFAULT_ARMOR_TYPE_DATA[r.type];
+    const worn = r.type && r.type !== 'None';
+    return `<tr style="border-bottom:1px solid var(--border);">
+      <td style="padding:3px 4px 3px 0;">${_paEsc(r.label)} <span style="color:var(--text-dim);">(${r.lbs} lbs)</span>
+        <div style="font-size:0.75rem;color:${r.piece ? 'var(--gold2)' : 'var(--text-dim)'};">${r.piece ? _paEsc(r.piece) : 'None'}</div></td>
+      ${ARMOR_DR_COLUMNS.map(([cat]) => td(getArmorDR(r.type, cat))).join('')}
+      ${td(worn ? (r.gap ?? mat?.gap ?? 5) + '%' : '')}</tr>`;
+  }).join('');
+  return `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+    <thead><tr style="border-bottom:1px solid var(--border);"><th style="text-align:left;padding:2px 0;font-weight:normal;color:var(--text-dim);font-size:0.68rem;text-transform:uppercase;">Damage stopped</th>
+      ${ARMOR_DR_COLUMNS.map(([, t]) => th(t)).join('')}${th('Gap', 'A to-hit roll this low slips through a gap and ignores the armor')}</tr></thead>
+    <tbody>${body}</tbody></table></div>`;
+}
+
 function getArmorDR(armorType, category) {
   const mat = ARMOR_TYPE_DATA[armorType] || DEFAULT_ARMOR_TYPE_DATA[armorType];
   if (!mat) return 0;
