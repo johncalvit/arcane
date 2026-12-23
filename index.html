@@ -9812,7 +9812,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261223b';
+const VERSION = 'v0.1.20261223c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -15659,6 +15659,8 @@ async function _resolveSpellAoe(casterEnt, spell, aoePoint) {
 async function _resolveAoeFlagged(casterEnt, spell, targets, center, opts) {
   aoeFlaggedIds = new Set(targets.map(t => t.id));
   _aoeBroadcastFlags();
+  const _foeHit = casterEnt?.ref && targets.find(t => { const from = _pathFindToken(casterEnt.ref); return from && from.id !== t.id && _isEnemyOf(from, t); });
+  if (_foeHit) encHostile(casterEnt.ref, _foeHit, `casts ${spell.name} at`);
 
   if (isGM()) {
     return new Promise(resolve => {
@@ -17024,6 +17026,7 @@ async function _resolveSpellCast(casterCid, spellName, targetRef, aoePoint) {
   // it stayed in place so Esc could back out of targeting.
   const _wc = atCombatants.find(x => x.id === casterCid);
   if (_wc?.slots?.full?.label === `Casting: ${spellName}`) atClearSlot(casterCid, 'full');
+  if (targetRef && targetRef !== casterCid) encHostile(casterCid, _pathFindToken(targetRef), `casts ${spell.name} at`);
 
   const roundsWaited = _castPendingRounds;
   const unhurried = _castUnhurried();
@@ -17983,6 +17986,7 @@ async function atStartCombat() {
 
 function atStopCombat() {
   atCombatActive = false;
+  encRemember().catch(e => console.warn('noticed marks not saved', e));
   // A lock-on only strikes on turns, so it cannot outlast the combat.
   if (isGM()) for (const c of atCombatants) _lockOnEnd(c.id, 'the combat is over').catch(e => console.warn('lock on not ended', e));
   // Clear all defensive/lock-on conditions AND the slot holding them —
@@ -20456,6 +20460,9 @@ function subscribeMapRealtime() {
     .on('broadcast', { event: 'ex-state' }, ({ payload }) => { exReceive(payload); })
     .on('broadcast', { event: 'ex-move' }, ({ payload }) => { if (isGM()) exApply(payload); })
     .on('broadcast', { event: 'ex-sync' }, () => { if (isGM()) _exPublish(); })
+    .on('broadcast', { event: 'enc-move' }, ({ payload }) => { if (isGM()) encMoved(payload.tokenId, payload.points); })
+    .on('broadcast', { event: 'enc-trigger' }, ({ payload }) => { if (isGM()) encTrigger(payload.reason); })
+    .on('broadcast', { event: 'enc-started' }, ({ payload }) => { encStarted(payload); })
     .on('broadcast', { event: 'at-done' }, ({ payload }) => {
       if (isGM()) atAcceptAction(payload.combatantId);
     })
@@ -22176,6 +22183,8 @@ async function onTokenMouseUp(e) {
       mapTokens[movedId].y_pct = y_pct;
     }
     await sb.from('map_tokens').update({ x_pct, y_pct }).eq('id', movedId);
+    if (!_atIsCombatActive() && _dragStartXPct != null && !(isGM() && _shiftDown))
+      encMoved(movedId, [{ x_pct: _dragStartXPct, y_pct: _dragStartYPct }, { x_pct, y_pct }]);
     // persist the borne-group at their followed positions (already moved live)
     _moveGroupWith(movedId, 0, 0, true);
     // update token position in mapTokens so next Path draw starts at the new spot
@@ -22743,6 +22752,8 @@ function attackTokenClick(tokenId) {
       return false;
     }
   }
+
+  encHostile(attackCombatantId, target, 'attacks');
 
   // Capture stray context before exitAttackMode clears attack state
   let strayContext = null;
@@ -23329,7 +23340,7 @@ function _vigilantDetects(watcherTok, moverTok, xPct, yPct) {
   ];
   const tries = []; // what was rolled, for the one Journal line below (so a miss isn't silent)
   const log = res => {
-    if (tries.length) logCombat(`[${vigil ? 'vigilant' : searching ? 'search' : 'notice'}] ${watcherTok.label} vs ${moverTok.label}${hidden ? ' (hiding)' : sneaking ? ' (sneaking)' : ''}${GAITS[_vigMoveGait] && _vigMoveGait ? ' ' + GAITS[_vigMoveGait].name.toLowerCase() : ''}: ${tries.join(', ')}`, 'roll');
+    if (tries.length && (sneaking || vigil || searching)) logCombat(`[${vigil ? 'vigilant' : searching ? 'search' : 'notice'}] ${watcherTok.label} vs ${moverTok.label}${hidden ? ' (hiding)' : sneaking ? ' (sneaking)' : ''}${GAITS[_vigMoveGait] && _vigMoveGait ? ' ' + GAITS[_vigMoveGait].name.toLowerCase() : ''}: ${tries.join(', ')}`, 'roll');
     return res;
   };
   for (const sn of senses) {
@@ -25647,6 +25658,7 @@ function _hiddenTrigger(w, tok) {
   drawWalls();
   mapChannel?.send({ type: 'broadcast', event: 'hidden-found', payload: { id: w.id, who, triggered: true, what } });
   logCombat(`⚠️ ${who} triggers ${what}!`, 'bad');
+  encTrigger(`${who} triggers ${what}.`);
   mapChannel?.send({ type: 'broadcast', event: 'trap-sprung', payload: { id: w.id, who, what, charId: tok && tok.entity_id, tokenId: tok && tok.id, clue: _trapClueLine(w.clue, who), clueId: w.clue || '' } });
   _trapReactionDialog(w, tok, who, ent, _trapClueLine(w.clue, who));
 }
@@ -26166,7 +26178,14 @@ async function pathCommit() {
     if (clip.stop === 'limit') showToast(`That is as far as you can move in one ${exploring ? 'round' : 'turn'} (3 seconds) - the move stops there.`, 'warn');
     exitPathMode();
     await _cancelStancesOnMove(combId, feet);
-    await _executeMoveWithSentinelChecks(combId, waypoints);
+    if (_atIsCombatActive()) await _executeMoveWithSentinelChecks(combId, waypoints);
+    else {
+      const mover = _pathFindToken(combId), end = waypoints[waypoints.length - 1];
+      if (mover) {
+        await _moveTokenTo(mover, end.x_pct, end.y_pct);
+        if (!(isGM() && _shiftDown)) encMoved(mover.id, waypoints);
+      }
+    }
     if (clip.trap) _hiddenTrigger(clip.trap, _pathFindToken(combId));
   } else {
     feet = pathTotalFeet();

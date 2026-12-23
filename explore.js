@@ -4,6 +4,7 @@
 // acts at once, moving as they would on a turn (Walk, Jog 1 Stamina, Run 2) and pressing Done. When every character and
 // the GM are done (or the GM forces it) the clock moves on 3 seconds and a new round starts. Like combat, the round
 // state lives in the GM's browser and is broadcast to players; with no GM connected there are no rounds.
+// (Encounter triggers, which work in every mode, are at the end of this file.)
 const EXPLORE_ROUND_SECONDS = 3;
 
 var _ex = { on: true, mapId: null, round: 1, done: {}, used: {}, gmDone: false }; // the GM's copy is the real one
@@ -229,7 +230,8 @@ function exRender() {
   if (modes) {
     modes.style.display = isGM() && currentCampaignId ? 'flex' : 'none';
     modes.innerHTML = EXPLORE_MODE_BUTTONS.map(([id, text, tip]) =>
-      `<button class="at-btn${id === mode ? ' primary' : ''}" onclick="exSetMode('${id}')" title="${tip}">${text}</button>`).join('');
+      `<button class="at-btn${id === mode ? ' primary' : ''}" onclick="exSetMode('${id}')" title="${tip}">${text}</button>`).join('')
+      + `<button class="at-btn" onclick="encToggle()" title="Noticing, attacks, harmful spells, watches and traps start an Encounter by themselves. Turn off while setting up.">⚡ Triggers ${_ex.triggers === false ? 'off' : 'on'}</button>`;
   }
   const running = mode === 'explore';
   const gm = document.getElementById('ex-gm-controls');
@@ -253,4 +255,131 @@ function exRender() {
   const left = mapScalePPF > 0 ? ` · ${Math.round(exRemainingFeet(cid))} ft left` : '';
   bar.innerHTML = `<span><b>Explore round ${_ex.round}</b>${done ? ' · waiting for the others' : left}${_exGaitNote(cid)}</span>`
     + `<button class="btn-sm btn-text" onclick="exToggleDone()">${done ? '↩ Not done' : '✓ Done'}</button>`;
+}
+
+// ═══ ENCOUNTER TRIGGERS ═════════════════════════════════════════════════════════
+// In every mode, these start an Encounter by themselves: a foe noticing one of the party (or a party Vigilant noticing
+// a foe), an attack, a harmful spell, stepping into an enemy's Sentinel or Target, and springing a trap. The GM's
+// screen decides, since it owns the Encounter: a player's screen only reports what its character did.
+// The GM can switch triggers off, and holding Shift while moving a token places it without setting anything off.
+var _encStarting = null;
+
+function encToggle() {
+  if (!isGM()) return;
+  _ex.triggers = _ex.triggers === false;
+  _exPublish();
+}
+function _encArmed() { return !!currentCampaignId && !_atIsCombatActive() && _ex.triggers !== false; }
+
+// Start an Encounter because of `reason`. Players stay where they are; initiative is rolled and turns begin.
+function encTrigger(reason) {
+  if (!currentCampaignId || _atIsCombatActive()) return Promise.resolve(false);
+  if (!isGM()) { mapChannel?.send({ type: 'broadcast', event: 'enc-trigger', payload: { reason } }); return Promise.resolve(false); }
+  if (!_encArmed()) return Promise.resolve(false);
+  if (_encStarting) return _encStarting; // two things at once start one Encounter
+  _encStarting = (async () => {
+    try {
+      if (_playFrozen) await toggleFrozen();
+      await atAutoAddMapTokens();
+      await atStartCombat();
+      if (!atCombatActive) return false;
+      logCombat(`⚔ Encounter! ${reason}`, 'bad');
+      showToast(`⚔ Encounter! ${reason}`, 'warn');
+      mapChannel?.send({ type: 'broadcast', event: 'enc-started', payload: { reason } });
+      return true;
+    } finally { _encStarting = null; }
+  })();
+  return _encStarting;
+}
+// A player's screen: put away whatever movement was in progress.
+function encStarted(p) {
+  if (isGM()) return;
+  if (pathMode) exitPathMode();
+  showToast(`⚔ Encounter! ${p?.reason || ''}`, 'warn');
+}
+
+function _encAwake(t) { return _sentinelCanReact(t) && !getConditions(t.id).has('asleep'); }
+function _encPresent(t) { return t && t.entity_type !== 'item' && t.visible !== false && !getConditions(t.id).has('dead'); }
+function _encName(t) { return getEntity(_refForToken(t))?.name || t.label || 'Someone'; }
+
+// The first point along a move where something sets off an Encounter, or null. points are image percents.
+function _encScan(mover, points) {
+  const others = Object.values(mapTokens || {}).filter(o => o.id !== mover.id && _encPresent(o) && _isEnemyOf(mover, o));
+  if (!others.length) return null;
+  const moverFoe = _isTokenFoe(mover), start = points[0];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    for (let k = 1; k <= _SENTINEL_CHECK_SAMPLES; k++) {
+      const f = k / _SENTINEL_CHECK_SAMPLES;
+      const x = a.x_pct + (b.x_pct - a.x_pct) * f, y = a.y_pct + (b.y_pct - a.y_pct) * f;
+      const here = { ...mover, x_pct: x, y_pct: y };
+      for (const o of others) {
+        const conds = getConditions(o.id);
+        // Stepping into an enemy's Sentinel or Target
+        if ((conds.has('sentinel') || conds.has('target')) && _encAwake(o)
+            && !_sentinelZoneCheck(o, start.x_pct, start.y_pct, mover) && _sentinelZoneCheck(o, x, y, mover)) {
+          return { x_pct: x, y_pct: y, watch: o, reason: `${_encName(mover)} steps into ${_encName(o)}'s watch.` };
+        }
+        // Noticing: a foe notices one of the party, whichever of them moved; a party Vigilant notices a foe.
+        let watcher = null, seen = null, r = null;
+        if (!moverFoe && _encAwake(o)) { r = _vigilantDetects(o, here, x, y); watcher = o; seen = mover; }
+        else if (moverFoe && _encAwake(mover)) { r = _vigilantDetects(here, o, o.x_pct, o.y_pct); watcher = mover; seen = o; }
+        if (!r?.detected && moverFoe && conds.has('vigilant') && _encAwake(o)) { r = _vigilantDetects(o, here, x, y); watcher = o; seen = mover; }
+        if (r?.detected) return { x_pct: x, y_pct: y, noticer: watcher, noticed: seen, reason: `${_encName(watcher)} notices ${_encName(seen)}.` };
+      }
+    }
+  }
+  return null;
+}
+
+// A token has moved outside an Encounter (the player's screen reports it; the GM's checks it).
+async function encMoved(tokenId, points) {
+  if (!points || points.length < 2 || _atIsCombatActive()) return;
+  if (!isGM()) { mapChannel?.send({ type: 'broadcast', event: 'enc-move', payload: { tokenId, points } }); return; }
+  const mover = mapTokens[tokenId];
+  if (!_encArmed() || !(mapScalePPF > 0) || !_encPresent(mover)) return;
+  const end = points[points.length - 1];
+  mover.x_pct = end.x_pct; mover.y_pct = end.y_pct; // a player's move can arrive before the database row does
+  const hit = _encScan(mover, points);
+  if (!hit) {
+    if (!_isTokenFoe(mover)) await _encSpotHiders(mover, points);
+    return;
+  }
+  if (hit.noticer) await _markNoticed(hit.noticer, hit.noticed);
+  await _moveTokenTo(mover, hit.x_pct, hit.y_pct); // the move stops where it was set off
+  if (!(await encTrigger(hit.reason))) return;
+  if (hit.watch) await _resolveSentinelCheck(_tokenCid(hit.watch), _tokenCid(mover), hit.x_pct, hit.y_pct);
+}
+// Walking up on someone hiding: they are spotted, which on its own starts nothing.
+async function _encSpotHiders(mover, points) {
+  for (let i = 1; i < points.length; i++) {
+    for (const h of _findHiderNotices(_tokenCid(mover), points[i - 1], points[i])) {
+      logCombat(`${mover.label} notices ${h.hider.label} hiding (by ${h.sense})!`, 'roll');
+      await _markNoticed(mover, h.hider);
+      await setCondition(h.hider.id, 'hiding', false);
+      await setCondition(h.hider.id, 'infiltrating', false);
+    }
+  }
+}
+
+// An attack or a spell aimed at someone on the other side.
+function encHostile(attackerRef, target, what) {
+  const from = _pathFindToken(attackerRef);
+  if (!from || !target || from.id === target.id || !_isEnemyOf(from, target)) return Promise.resolve(false);
+  return encTrigger(`${_encName(from)} ${what} ${_encName(target)}.`);
+}
+
+// An Encounter has ended: foes that can still see the party already know it is there, so they don't start a new one.
+async function encRemember() {
+  if (!isGM() || !(mapScalePPF > 0)) return;
+  const toks = Object.values(mapTokens || {}).filter(_encPresent);
+  for (const foe of toks.filter(t => _isTokenFoe(t) && _encAwake(t))) {
+    const ent = getEntity(_refForToken(foe));
+    if (!ent) continue;
+    for (const p of toks.filter(t => !_isTokenFoe(t))) {
+      const c = getConditions(p.id);
+      if (c.has('hiding') || c.has('infiltrating')) continue;
+      if (_edgeToEdgeDistFt(foe, p, p.x_pct, p.y_pct) <= _vigilantVisionRangeFt(ent) && _sentinelLineOfSight(foe.x_pct, foe.y_pct, p.x_pct, p.y_pct)) await _markNoticed(foe, p);
+    }
+  }
 }

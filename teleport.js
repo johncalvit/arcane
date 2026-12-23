@@ -82,7 +82,9 @@ async function _teleportMove(casterCid, spell, xPct, yPct) {
   if (bearer) await atSetCarry(bearer.slice('borneby:'.length), casterCid, false);
   // shimmering columns where the caster leaves and arrives (see SPELL EFFECTS in index.html)
   if (typeof spellFx === 'function' && _sfxCastFx(spell) !== 'none') spellFx({ kind: 'teleport', token: token.id, from: { x: token.x_pct, y: token.y_pct }, to: { x: xPct, y: yPct } });
+  const fromXPct = token.x_pct, fromYPct = token.y_pct;
   await _moveTokenTo(token, xPct, yPct);
+  encMoved(token.id, [{ x_pct: fromXPct, y_pct: fromYPct }, { x_pct: xPct, y_pct: yPct }]);
   logCombat(`${ent?.name || token.label} teleports (${spell.name}).`, 'good');
   if (mishap && ent) {
     logCombat(`${ent.name} arrives inside something solid and is wrenched aside, taking ${mishap} damage.`, 'hit');

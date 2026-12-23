@@ -3884,3 +3884,26 @@ test('Explore', 'jogging and running cost Stamina once a round, and walls bind t
   atCombatActive = true; T.eq(exMode(), 'encounter');
   } finally { currentCampaignId = camp; atCombatActive = fighting; }
 });
+
+test('Triggers', 'a foe noticing the party starts one Encounter, unless triggers are off or it already noticed', async T => {
+  T.map(); T.token('hero', 10, 50, 'character', 'me'); T.token('orc', 80, 50, 'creature', 'o1');
+  const camp = currentCampaignId, fighting = atCombatActive; currentCampaignId = 'c'; atCombatActive = false;
+  const ppf = mapScalePPF; mapScalePPF = 8;
+  try {
+  const noticed = []; let starts = 0, stopAt = null;
+  T.stub('isGM', () => true); T.stub('_playFrozen', false); T.stub('logCombat', () => {}); T.stub('showToast', () => {});
+  T.stub('_ex', { on: false, mapId: activeMapId, round: 1, done: {}, used: {}, gmDone: false });
+  T.stub('getEntity', ref => ({ name: ref }));
+  T.stub('_vigilantDetects', (w, m) => ({ detected: !noticed.includes(w.id + m.id) && Math.abs(w.x_pct - m.x_pct) < 30, sense: 'SEEN' }));
+  T.stub('_markNoticed', async (w, m) => { noticed.push(w.id + m.id); });
+  T.stub('_findHiderNotices', () => []);
+  T.stub('_moveTokenTo', async (t, x) => { stopAt = x; });
+  T.stub('atAutoAddMapTokens', async () => {}); T.stub('atStartCombat', async () => { starts++; atCombatActive = true; });
+  const walk = [{ x_pct: 10, y_pct: 50 }, { x_pct: 70, y_pct: 50 }];
+  _ex.triggers = false; await encMoved('hero', walk); T.eq(starts, 0, 'off');
+  _ex.triggers = true; mapTokens.hero.x_pct = 10; await encMoved('hero', walk);
+  T.eq(starts, 1, 'noticed on the way'); T.ok(stopAt > 50 && stopAt < 55, 'stops where noticed');
+  atCombatActive = false; await encMoved('hero', walk); T.eq(starts, 1, 'already noticed: no second start');
+  await encHostile('char::me', mapTokens.orc, 'attacks'); T.eq(starts, 2, 'an attack starts one');
+  } finally { currentCampaignId = camp; atCombatActive = fighting; mapScalePPF = ppf; }
+});
