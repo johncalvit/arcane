@@ -1217,6 +1217,7 @@
   .loadout-table th { text-align: left; color: var(--text-dim); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 10px; border-bottom: 1px solid var(--border); }
   .loadout-table td { padding: 4px 10px; border-bottom: 1px solid var(--border); font-size: 0.8rem; }
   .loadout-table td:last-child { text-align: right; }
+  .loadout-table td[data-n]::after { content: ' ×' attr(data-n); color: var(--gold2); }
   .loadout-table tr:hover td { background: var(--bg3); }
   .remove-btn { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 1rem; padding: 0 4px; }
   .remove-btn:hover { color: #e05555; }
@@ -2870,6 +2871,7 @@ function calcAttributes() {
 }
 
 function recalc() {
+  _groupWeaponRows();
   const attrs = calcAttributes();
 
   // Tab title tracks the Name field live while in Character Builder mode
@@ -3087,13 +3089,13 @@ function updatePlaysheet(attrs) {
 
   // Loadout (weapons + equipment)
   const _loCounts = getLoadoutItemCounts();
-  const weaponRows = [...document.querySelectorAll('#weapon-list tr')].map(tr => {
+  const weaponRows = _groupRows([...document.querySelectorAll('#weapon-list tr')]).map(({ tr, n }) => {
     const at = _ammoTypeFor(tr.cells[0].textContent);
     const have = at ? _ammoCountFromCounts(_loCounts, at) : null;
     const ammoTxt = at ? ` <span style="color:${have ? 'var(--gold2)' : '#e05555'};">· ${have} ${at.unit}</span>` : '';
     return `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--border);font-size:0.85rem;">
-      <span>${tr.cells[0].textContent}${ammoTxt} <span style="color:var(--text-dim);">(${tr.cells[1].textContent}, ${tr.cells[3].textContent})</span></span>
-      <span style="color:var(--gold2);">${tr.cells[2].textContent} lbs</span>
+      <span>${tr.cells[0].textContent}${n > 1 ? ' ×' + n : ''}${ammoTxt} <span style="color:var(--text-dim);">(${tr.cells[1].textContent}, ${tr.cells[3].textContent})</span></span>
+      <span style="color:var(--gold2);">${Math.round((parseFloat(tr.cells[2].textContent) || 0) * n * 100) / 100} lbs</span>
     </div>`; });
   // A consumable's description shows as a hover tooltip on its name, right
   // where a player is actually looking at what they're carrying — so they
@@ -3151,6 +3153,26 @@ function updatePlaysheet(attrs) {
   // keep play mode character panel live
   if (document.getElementById('play-mode')?.classList.contains('active')) {
     renderPlayCharacter();
+  }
+}
+
+// Identical weapon rows (a pouch of sling stones) are shown once with a count. The rows themselves stay one per item.
+function _groupRows(rows) {
+  const seen = new Map();
+  for (const tr of rows) {
+    const key = [...tr.cells].slice(0, 4).map(c => c.textContent).join('|');
+    if (seen.has(key)) seen.get(key).n++; else seen.set(key, { tr, n: 1 });
+  }
+  return [...seen.values()];
+}
+// The carried-weapons table: hide the repeats and put the count on the first; its buttons act on one at a time.
+function _groupWeaponRows() {
+  const rows = [...document.querySelectorAll('#weapon-list tr')];
+  const first = new Map(_groupRows(rows).map(g => [g.tr, g.n]));
+  for (const tr of rows) {
+    const n = first.get(tr);
+    tr.style.display = n ? '' : 'none';
+    if (n > 1) tr.cells[0].dataset.n = n; else delete tr.cells[0].dataset.n;
   }
 }
 
@@ -4765,6 +4787,7 @@ function _appendWeaponRow(w) {
   tr.dataset.wt = wt;
   tr.innerHTML = `<td>${w.name}</td><td>${w.damage}</td><td>${wt}</td><td>${w.reach}</td><td class="lo-actions">${_loActions(false)}</td>`;
   document.getElementById('weapon-list').appendChild(tr);
+  queueMicrotask(_groupWeaponRows);
 }
 function _appendEquipRow(eq) {
   const unitWt = Number(eq.unitWt) || 0, qty = Number(eq.qty) || 1;
@@ -4840,9 +4863,14 @@ function loadoutDiscardStored(i) {
 function buildStorageSection() {
   const tb = document.getElementById('storage-list');
   if (tb) {
-    tb.innerHTML = characterStorage.length ? characterStorage.map((it, i) => `<tr>
-      <td>${_paEsc(_itemLabel(it))}</td><td>${it.kind === 'equip' ? 'Equipment' : it.kind === 'weapon' ? 'Weapon' : 'Armor'}</td>
-      <td>${Math.round(_itemWeight(it) * 10) / 10} lbs</td>
+    const groups = new Map(); // identical things in storage share a line with a count
+    characterStorage.forEach((it, i) => {
+      const key = it.kind === 'armor' ? 'armor' + i : JSON.stringify(it);
+      if (groups.has(key)) groups.get(key).n++; else groups.set(key, { it, i, n: 1 });
+    });
+    tb.innerHTML = characterStorage.length ? [...groups.values()].map(({ it, i, n }) => `<tr>
+      <td>${_paEsc(_itemLabel(it))}${n > 1 ? ' ×' + n : ''}</td><td>${it.kind === 'equip' ? 'Equipment' : it.kind === 'weapon' ? 'Weapon' : 'Armor'}</td>
+      <td>${Math.round(_itemWeight(it) * n * 10) / 10} lbs</td>
       <td class="lo-actions"><button class="lo-act" onclick="loadoutTake(${i})" title="Carry it again">Take</button>
         <button class="lo-act" onclick="loadoutGiveStored(${i})" title="Give it to another character, a mount or a monster">Give…</button>
         <button class="remove-btn" onclick="loadoutDiscardStored(${i})" title="Discard">✕</button></td></tr>`).join('')
@@ -9812,7 +9840,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261223c';
+const VERSION = 'v0.1.20261223d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12043,6 +12071,8 @@ const CONDITION_DEFS = [
     desc:'Disoriented; cannot take actions or defend.' },
   { key:'paralyzed',   label:'Paralyzed',   icon:'⛓', color:'#ff5555',
     desc:'Cannot act, move or defend. Twice as easy to hit.' },
+  { key:'surprised',   label:'Surprised',   icon:'❗', color:'#ffb020', noArt:true,
+    desc:'Caught unaware: no turn and no defense, and twice as easy to hit. Rolls under Coordination + Intuition to act in round 1, under double that in round 2; from round 3 acts normally.' },
   { key:'blinded',     label:'Blinded',     icon:'🚫', color:'#ff5555',
     desc:'Cannot see; attack penalties apply.' },
   { key:'asleep',      label:'Asleep',      icon:'😴', color:'#9a8fd0',
@@ -17175,7 +17205,8 @@ async function _resolveSpellAttack(casterEnt, spell, targetToken, castThreshold)
     const race = RACE_DATA[targetToken.species] || {};
     targetAdj = Math.max(1, Math.round(((race.Height || 60) / 12)));
   }
-  const immobile = _isImmobile(targetToken.id);
+  const unaware = encUnaware(casterToken, targetToken);
+  const immobile = unaware || _isImmobile(targetToken.id);
   const rawThreshold = hitValue != null ? hitValue * targetAdj * (immobile ? 2 : 1) : null;
   // Clamp to castThreshold BEFORE defense/called-shot reduce it further below
   // (those still apply on top, same as any other attack) — see the function
@@ -17185,6 +17216,7 @@ async function _resolveSpellAttack(casterEnt, spell, targetToken, castThreshold)
   const threshold = clampedRawThreshold != null ? Math.round(clampedRawThreshold) : null;
 
   const { defenseOptions, targetBodyType } = _buildDefenseOptions(targetToken, true, clampedRawThreshold);
+  if (unaware) defenseOptions.length = 0;
 
   const atkPower = casterEnt.attrs.Power || 1;
   // A web does no damage: without this a damage-less spell would fall back to the default cap of 10.
@@ -17613,7 +17645,7 @@ async function _tickHitEffects(combatantId) {
 // ═══ END HIT EFFECTS ═══════════════════════════════════════════════════════════
 
 // A target that can't get out of the way is twice as easy to hit. Merely standing your ground doesn't count.
-const IMMOBILE_CONDS = ['paralyzed', 'unconscious', 'asleep', 'webbed', 'held'];
+const IMMOBILE_CONDS = ['paralyzed', 'unconscious', 'asleep', 'webbed', 'held', 'surprised'];
 function _isImmobile(tokenId) { const c = tokenId ? getConditions(tokenId) : null; return !!c && IMMOBILE_CONDS.some(k => c.has(k)); }
 
 async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
@@ -17884,7 +17916,7 @@ let _atStateFromGM = null; // { round, activeId } — received by players from G
 
 // A combatant the turn order skips: dropped (dead/unconscious) or set inactive with the ZZZ button
 // (e.g. a monster on the map that isn't part of this encounter).
-function _atSkipped(c) { return !!c && (!!c.dropped || !!c.inactive); }
+function _atSkipped(c) { return !!c && (!!c.dropped || !!c.inactive || _isSurprised(c.id)); }
 
 function atSortedCombatants() {
   return [...atCombatants].sort((a, b) => {
@@ -17987,6 +18019,7 @@ async function atStartCombat() {
 function atStopCombat() {
   atCombatActive = false;
   encRemember().catch(e => console.warn('noticed marks not saved', e));
+  if (isGM()) encClearSurprise().catch(e => console.warn('surprise not cleared', e));
   // A lock-on only strikes on turns, so it cannot outlast the combat.
   if (isGM()) for (const c of atCombatants) _lockOnEnd(c.id, 'the combat is over').catch(e => console.warn('lock on not ended', e));
   // Clear all defensive/lock-on conditions AND the slot holding them —
@@ -18023,8 +18056,9 @@ async function _atNextTurn() {
   // the map but skipped in the round) never become active; keep advancing
   // past them. ranEndOfRound guards the once-per-round block below so
   // skipping several dropped combatants in a row can't trigger it twice.
-  let ranEndOfRound = false;
+  let ranEndOfRound = false, _spins = 0;
   do {
+  if (++_spins > sorted.length * 3) break; // nobody able to act
   atActiveIdx++;
   if (atActiveIdx >= sorted.length) {
     atActiveIdx = 0;
@@ -18096,6 +18130,7 @@ async function _atNextTurn() {
     }
     atRound++;
     _gameClockCombatRound(); // a round is 3 seconds of game time
+    await encSurpriseRound(atRound);
     // Expire finished slot actions at round boundary
     atCombatants.forEach(c => {
       if (!c.slots) return;
@@ -20461,7 +20496,7 @@ function subscribeMapRealtime() {
     .on('broadcast', { event: 'ex-move' }, ({ payload }) => { if (isGM()) exApply(payload); })
     .on('broadcast', { event: 'ex-sync' }, () => { if (isGM()) _exPublish(); })
     .on('broadcast', { event: 'enc-move' }, ({ payload }) => { if (isGM()) encMoved(payload.tokenId, payload.points); })
-    .on('broadcast', { event: 'enc-trigger' }, ({ payload }) => { if (isGM()) encTrigger(payload.reason); })
+    .on('broadcast', { event: 'enc-trigger' }, ({ payload }) => { if (isGM()) encTrigger(payload.reason, payload.opts); })
     .on('broadcast', { event: 'enc-started' }, ({ payload }) => { encStarted(payload); })
     .on('broadcast', { event: 'at-done' }, ({ payload }) => {
       if (isGM()) atAcceptAction(payload.combatantId);
@@ -22694,7 +22729,8 @@ function attackTokenClick(tokenId) {
   const techHit = techB.hit;
   const enchB = _weaponEnchantBonus(attackWeaponName);
   // Unaware (a stealth attack) or unable to move: double the chance. It doesn't stack with the prone bonus.
-  const immobile = stealthAttack || _isImmobile(target.id);
+  const unaware = stealthAttack || encUnaware(_atkTokS, target); // the blow that starts a surprise counts too
+  const immobile = unaware || _isImmobile(target.id);
   const hitMult  = immobile ? 2 : proneMeleeMult;
   const rawThreshold = hitValue != null ? hitValue * targetAdj * hitMult + techHit + enchB.hit : null;
   const threshold    = rawThreshold != null ? Math.round(rawThreshold) : null; // before range — the modal subtracts it
@@ -22814,10 +22850,12 @@ function attackTokenClick(tokenId) {
     if (_atkTokS && !atCombatants.find(x => x.id === throwerCid)) { setCondition(_atkTokS.id, 'hiding', false); setCondition(_atkTokS.id, 'infiltrating', false); }
   }
 
-  if (wasRanged && !stealthAttack) _addCatchOptions(defenseOptions, target, damageContext);
+  else if (unaware) defenseOptions.length = 0; // surprised: no defense
+
+  if (wasRanged && !unaware) _addCatchOptions(defenseOptions, target, damageContext);
 
   // ── Open called-shot picker, then hit roller ─────────────────────────────
-  const proneNote     = stealthAttack ? ' × 2 (unaware)' : immobile ? ' × 2 (immobile target)' : proneMeleeMult > 1 ? ' × 2 (prone target)' : '';
+  const proneNote     = unaware ? ' × 2 (unaware)' : immobile ? ' × 2 (immobile target)' : proneMeleeMult > 1 ? ' × 2 (prone target)' : '';
   const techNote = (techHit ? ` + ${techHit} (${techB.hitNames.join(', ')})` : '') + (enchB.hit ? ` ${_signed(enchB.hit)} (✨ ${enchB.name})` : '');
   const subtitle = hitValue != null ? `HIT ${hitValue} × Size ${targetAdj}${proneNote}${techNote}` : '';
   const rangeNote = (attackIsRanged && rangeIncrements > 0)
@@ -22882,7 +22920,7 @@ function _parryValue(defCid, defAttrs, weaponName, formulaValue, attacker) {
   return { value: Math.round(formulaValue * PARRY_MULT * lev), note: lev < 0.995 ? `, leverage ${Math.round(lev * 100)}%` : '' };
 }
 // Stunned, paralyzed, asleep or out cold: no Block, Parry, Evade, shield spell or Catch.
-const NO_DEFENSE_CONDS = ['stunned', 'paralyzed', 'asleep', 'unconscious'];
+const NO_DEFENSE_CONDS = ['stunned', 'paralyzed', 'asleep', 'unconscious', 'surprised'];
 function _cantDefend(tokenId) { const c = tokenId ? getConditions(tokenId) : null; return !!c && NO_DEFENSE_CONDS.some(k => c.has(k)); }
 function _buildDefenseOptions(target, wasRanged, rawThreshold, attacker) {
   let targetBodyType = 'Humanoid';
@@ -23947,7 +23985,7 @@ function _isEnemyOf(moverTok, watcherTok) {
 
 function _sentinelCanReact(watcherTok) {
   const c = getConditions(watcherTok.id);
-  return !c.has('dead') && !c.has('unconscious') && !c.has('stunned') && !c.has('paralyzed');
+  return !c.has('dead') && !c.has('unconscious') && !c.has('stunned') && !c.has('paralyzed') && !c.has('surprised');
 }
 
 // Finds every enemy Sentinel/Target zone a straight segment (image-percent
@@ -25658,7 +25696,7 @@ function _hiddenTrigger(w, tok) {
   drawWalls();
   mapChannel?.send({ type: 'broadcast', event: 'hidden-found', payload: { id: w.id, who, triggered: true, what } });
   logCombat(`⚠️ ${who} triggers ${what}!`, 'bad');
-  encTrigger(`${who} triggers ${what}.`);
+  encTrigger(`${who} triggers ${what}.`, { noSurprise: true });
   mapChannel?.send({ type: 'broadcast', event: 'trap-sprung', payload: { id: w.id, who, what, charId: tok && tok.entity_id, tokenId: tok && tok.id, clue: _trapClueLine(w.clue, who), clueId: w.clue || '' } });
   _trapReactionDialog(w, tok, who, ent, _trapClueLine(w.clue, who));
 }

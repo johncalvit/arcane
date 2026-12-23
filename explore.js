@@ -194,6 +194,7 @@ async function exSetMode(mode) {
 // ── Screen ──────────────────────────────────────────────────────────────────
 // Short status for one character in the GM's list; '' when rounds aren't running.
 function exStatusHtml(cid) {
+  if (_atIsCombatActive() && _isSurprised(cid)) return '<div style="color:#ffb020;font-size:0.72rem;">❗ Surprised: no turn, no defense</div>';
   if (!exActive()) return '';
   const t = exRoster().find(x => _exCid(x) === cid);
   if (!t) return '';
@@ -272,15 +273,16 @@ function encToggle() {
 function _encArmed() { return !!currentCampaignId && !_atIsCombatActive() && _ex.triggers !== false; }
 
 // Start an Encounter because of `reason`. Players stay where they are; initiative is rolled and turns begin.
-function encTrigger(reason) {
+function encTrigger(reason, opts) {
   if (!currentCampaignId || _atIsCombatActive()) return Promise.resolve(false);
-  if (!isGM()) { mapChannel?.send({ type: 'broadcast', event: 'enc-trigger', payload: { reason } }); return Promise.resolve(false); }
+  if (!isGM()) { mapChannel?.send({ type: 'broadcast', event: 'enc-trigger', payload: { reason, opts } }); return Promise.resolve(false); }
   if (!_encArmed()) return Promise.resolve(false);
   if (_encStarting) return _encStarting; // two things at once start one Encounter
   _encStarting = (async () => {
     try {
       if (_playFrozen) await toggleFrozen();
       await atAutoAddMapTokens();
+      if (!opts?.noSurprise) await _encSurprise(opts?.aware || []);
       await atStartCombat();
       if (!atCombatActive) return false;
       logCombat(`⚔ Encounter! ${reason}`, 'bad');
@@ -347,7 +349,7 @@ async function encMoved(tokenId, points) {
   }
   if (hit.noticer) await _markNoticed(hit.noticer, hit.noticed);
   await _moveTokenTo(mover, hit.x_pct, hit.y_pct); // the move stops where it was set off
-  if (!(await encTrigger(hit.reason))) return;
+  if (!(await encTrigger(hit.reason, { aware: [hit.noticer?.id || hit.watch?.id].filter(Boolean) }))) return;
   if (hit.watch) await _resolveSentinelCheck(_tokenCid(hit.watch), _tokenCid(mover), hit.x_pct, hit.y_pct);
 }
 // Walking up on someone hiding: they are spotted, which on its own starts nothing.
@@ -366,7 +368,7 @@ async function _encSpotHiders(mover, points) {
 function encHostile(attackerRef, target, what) {
   const from = _pathFindToken(attackerRef);
   if (!from || !target || from.id === target.id || !_isEnemyOf(from, target)) return Promise.resolve(false);
-  return encTrigger(`${_encName(from)} ${what} ${_encName(target)}.`);
+  return encTrigger(`${_encName(from)} ${what} ${_encName(target)}.`, { aware: [from.id] });
 }
 
 // An Encounter has ended: foes that can still see the party already know it is there, so they don't start a new one.
@@ -382,4 +384,62 @@ async function encRemember() {
       if (_edgeToEdgeDistFt(foe, p, p.x_pct, p.y_pct) <= _vigilantVisionRangeFt(ent) && _sentinelLineOfSight(foe.x_pct, foe.y_pct, p.x_pct, p.y_pct)) await _markNoticed(foe, p);
     }
   }
+}
+
+// ═══ SURPRISE ═══════════════════════════════════════════════════════════════════
+// A side is surprised when none of its members knew the other side was there as the Encounter started. Each of them
+// rolls under Coordination + Intuition to act in round 1, under double that in round 2, and from round 3 everyone acts.
+// Until the roll is made a surprised combatant has no turn and no defense, and is twice as easy to hit.
+function _isSurprised(cid) {
+  const tok = typeof cid === 'string' ? _pathFindToken(cid) : null;
+  return !!tok && getConditions(tok.id).has('surprised');
+}
+function _encSneaking(t) { const c = getConditions(t.id); return c.has('hiding') || c.has('infiltrating'); }
+function _encPlainlySees(m, e) {
+  if (_encSneaking(e) && !_hasNoticed(m, e)) return false;
+  const ent = getEntity(_refForToken(m));
+  if (!ent?.attrs || !(mapScalePPF > 0)) return false;
+  return _edgeToEdgeDistFt(m, e, e.x_pct, e.y_pct) <= _vigilantVisionRangeFt(ent, _darkAt(e.x_pct, e.y_pct))
+    && _sentinelLineOfSight(m.x_pct, m.y_pct, e.x_pct, e.y_pct);
+}
+// Did anyone on this side know of the other? Foes only know what they have noticed; the party also knows what it can
+// plainly see. `known` are token ids already aware (whoever attacked or did the noticing).
+function _encSideAware(foeSide, known) {
+  const toks = Object.values(mapTokens || {}).filter(_encPresent);
+  const enemies = toks.filter(t => _isTokenFoe(t) !== foeSide);
+  return toks.filter(t => _isTokenFoe(t) === foeSide && _encAwake(t))
+    .some(m => known.includes(m.id) || enemies.some(e => _hasNoticed(m, e) || (!foeSide && _encPlainlySees(m, e))));
+}
+// Would an attack on `target` come as a surprise? Asked by the attacker's screen before the Encounter has started,
+// so that the opening blow already counts: no defense, twice the chance to hit.
+function encUnaware(attacker, target) {
+  if (!_encArmed() || !(mapScalePPF > 0) || !attacker || !target || !_isEnemyOf(attacker, target)) return false;
+  return !_encSideAware(_isTokenFoe(target), []);
+}
+async function _encReflex(tok, round) {
+  const ent = getEntity(_refForToken(tok));
+  if (!ent?.attrs) return;
+  const target = Math.min(95, ((ent.attrs.PhysCoord || 0) + (ent.attrs.Intuition || 0)) * round);
+  const n = 1 + Math.floor(Math.random() * 100);
+  const ok = n <= 5 || (n < 96 && n <= target);
+  await setCondition(tok.id, 'surprised', !ok);
+  logCombat(`${_encName(tok)} ${ok ? 'reacts in time' : 'is caught by surprise'} (rolled ${n} against ${target}).`, 'roll');
+}
+async function _encSurprise(known) {
+  const aware = { true: _encSideAware(true, known), false: _encSideAware(false, known) };
+  if (aware.true === aware.false) return; // both knew, or neither did
+  const surprised = Object.values(mapTokens || {}).filter(t => _encPresent(t) && _isTokenFoe(t) === aware.false && _encAwake(t)
+    && !atCombatants.find(c => c.id === _tokenCid(t))?.inactive);
+  for (const t of surprised) await _encReflex(t, 1);
+}
+// A new round of the Encounter: the second roll is doubled, and by round 3 nobody is surprised any more.
+async function encSurpriseRound(round) {
+  for (const t of Object.values(mapTokens || {})) {
+    if (!getConditions(t.id).has('surprised')) continue;
+    if (round >= 3) await setCondition(t.id, 'surprised', false);
+    else await _encReflex(t, 2);
+  }
+}
+async function encClearSurprise() {
+  for (const t of Object.values(mapTokens || {})) if (getConditions(t.id).has('surprised')) await setCondition(t.id, 'surprised', false);
 }

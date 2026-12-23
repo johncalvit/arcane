@@ -3907,3 +3907,32 @@ test('Triggers', 'a foe noticing the party starts one Encounter, unless triggers
   await encHostile('char::me', mapTokens.orc, 'attacks'); T.eq(starts, 2, 'an attack starts one');
   } finally { currentCampaignId = camp; atCombatActive = fighting; mapScalePPF = ppf; }
 });
+
+test('Surprise', 'an unaware side rolls to act, at double in round 2, and is free of it in round 3', async T => {
+  T.map(); T.token('hero', 10, 50, 'character', 'me'); T.token('orc', 80, 50, 'creature', 'o1');
+  const ppf = mapScalePPF, savedC = atCombatants; mapScalePPF = 8; atCombatants = [];
+  try {
+  T.stub('logCombat', () => {}); T.stub('getEntity', ref => ({ name: ref, attrs: { PhysCoord: 10, Intuition: 10 } }));
+  T.stub('setCondition', async (id, k, on) => { const c = new Set(mapTokens[id].conditions || []); on ? c.add(k) : c.delete(k); mapTokens[id].conditions = [...c]; });
+  T.stub('_vigilantVisionRangeFt', () => 500); T.stub('_sentinelLineOfSight', () => true);
+  T.random(0.3); // rolls 31: misses 20, makes 40
+  await _encSurprise(['hero']);
+  T.ok(getConditions('orc').has('surprised'), 'the orc had noticed nobody'); T.ok(!getConditions('hero').has('surprised'));
+  T.ok(_isImmobile('orc') && _cantDefend('orc') && _atSkipped({ id: 'creature::orc' }), 'no turn, no defense, easy to hit');
+  await encSurpriseRound(2); T.ok(!getConditions('orc').has('surprised'), 'passes at double');
+  mapTokens.orc.conditions = ['surprised']; await encSurpriseRound(3); T.ok(!getConditions('orc').has('surprised'));
+  mapTokens.hero.conditions = ['noticedby:orc']; await _encSurprise(['hero']); T.ok(!getConditions('orc').has('surprised'), 'an orc that noticed is ready');
+  } finally { mapScalePPF = ppf; atCombatants = savedC; }
+});
+test('Possessions', 'identical weapons are listed once with a count', async T => {
+  const list = document.getElementById('weapon-list'), before = list.innerHTML;
+  try {
+  list.innerHTML = '';
+  for (let i = 0; i < 3; i++) _appendWeaponRow({ name: 'Sling Stone', damage: 'max 5 dmg', wt: 0.25, reach: 3 });
+  _appendWeaponRow({ name: 'Knife', damage: 'max 3 dmg', wt: 0.5, reach: 1 });
+  _groupWeaponRows();
+  const shown = [...list.rows].filter(r => r.style.display !== 'none');
+  T.eq(shown.length, 2); T.eq(shown[0].cells[0].dataset.n, '3'); T.eq(shown[0].cells[0].textContent, 'Sling Stone');
+  T.eq(list.rows.length, 4, 'each item is still its own row');
+  } finally { list.innerHTML = before; }
+});

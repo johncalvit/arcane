@@ -134,8 +134,9 @@ function _paGearEditHtml(ent) {
   const row = _entityCacheRow(ent.ref) || {};
   const btn = (kind, i) => `<button class="btn danger" style="padding:1px 8px;font-size:0.72rem;margin-left:8px;" data-pa="gear-del" data-kind="${kind}" data-i="${i}">Remove</button>`;
   const list = [
-    ...(row.weapons || []).map((w, i) => ({ w, i, kind: 'weapon' })).filter(x => x.w && x.w.name && !(typeof _isNaturalWeaponName === 'function' && _isNaturalWeaponName(x.w.name)))
-      .map(x => `<div class="ps-stat-row"><span class="ps-stat-label">${_paEsc(x.w.name)}${btn('weapon', x.i)}</span></div>`),
+    ...[...(row.weapons || []).map((w, i) => ({ w, i })).filter(x => x.w && x.w.name && !(typeof _isNaturalWeaponName === 'function' && _isNaturalWeaponName(x.w.name)))
+      .reduce((m, x) => { const g = m.get(x.w.name); if (g) g.n++; else m.set(x.w.name, { ...x, n: 1 }); return m; }, new Map()).values()]
+      .map(x => `<div class="ps-stat-row"><span class="ps-stat-label">${_paEsc(x.w.name)}${x.n > 1 ? ' × ' + x.n : ''}${btn('weapon', x.i)}</span></div>`),
     ...(row.equipment || []).map((e, i) => `<div class="ps-stat-row"><span class="ps-stat-label">${_paEsc(e.name)} × ${Number(e.qty) || 1}${btn('equipment', i)}</span></div>`),
   ];
   const opts = g => g.map(n => `<option value="${_paEsc(n)}">${_paEsc(n)}</option>`).join('');
