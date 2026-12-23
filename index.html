@@ -9812,7 +9812,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222n';
+const VERSION = 'v0.1.20261223a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11671,6 +11671,7 @@ function _setPlayFrozen(on, quiet) {
     containerClose();
   }
   renderPlayMode();
+  exSync();
   if (changed && !quiet) showToast(_playFrozen ? '❄ The game is frozen.' : 'The game is unfrozen.', 'good');
 }
 async function loadPlayMode() {
@@ -12986,6 +12987,7 @@ function _exhaustionWatch() {
 function refreshUI() {
   _exhaustionWatch();
   renderPlayMode();
+  exSync();
   _updateAllTokenRings();
   if (_reachSelId && typeof drawSentinelRanges === 'function') drawSentinelRanges(); // a weapon change alters the reach
   scheduleLights(); // a held item changing (picking up/dropping a Torch) moves a light with it
@@ -18960,6 +18962,7 @@ function renderAtList() {
     }
   }
 
+  exSync();
   const list = document.getElementById('at-list');
   if (!atCombatants.length) {
     list.innerHTML = '<div class="at-empty">No combatants added. Use the selector above to add characters or creatures.</div>';
@@ -18980,7 +18983,7 @@ function renderAtList() {
     const c        = sorted[i];
     if (c.inactive && !isGM()) continue; // players do not see who is sitting this one out
     const safeId   = c.id.replace(/'/g, "\\'");
-    const isActive = c === activeC;
+    const isActive = c === activeC && !exActive(); // Explore has no turns
     if (!c.slots) c.slots = _newSlots();
 
     const div = document.createElement('div');
@@ -19018,7 +19021,7 @@ function renderAtList() {
       : '';
 
     div.innerHTML = `
-      <div class="at-comb-header">${initBadge}${nameEl}${povBtn}${zzzBtn}${dropBtn}${rollBtn}${removeBtn}</div>`;
+      <div class="at-comb-header">${initBadge}${nameEl}${povBtn}${zzzBtn}${dropBtn}${rollBtn}${removeBtn}</div>${exStatusHtml(c.id)}`;
 
     list.appendChild(div);
   }
@@ -20450,6 +20453,9 @@ function subscribeMapRealtime() {
     .on('broadcast', { event: 'at-state' }, ({ payload }) => {
       if (!isGM()) { _atStateFromGM = payload; if (payload && payload.round) atRound = payload.round; _atUpdateBlink(); renderAtList(); renderPlayCharacter(); }
     })
+    .on('broadcast', { event: 'ex-state' }, ({ payload }) => { exReceive(payload); })
+    .on('broadcast', { event: 'ex-move' }, ({ payload }) => { if (isGM()) exApply(payload); })
+    .on('broadcast', { event: 'ex-sync' }, () => { if (isGM()) _exPublish(); })
     .on('broadcast', { event: 'at-done' }, ({ payload }) => {
       if (isGM()) atAcceptAction(payload.combatantId);
     })
@@ -20584,6 +20590,9 @@ function subscribeMapRealtime() {
     .subscribe(status => {
       if (status === 'SUBSCRIBED' && mapChannel)
         mapChannel.send({ type: 'broadcast', event: 'at-sync-request', payload: isGM() ? { gm: true } : {} });
+      if (status === 'SUBSCRIBED' && mapChannel) {
+        if (isGM()) _exPublish(); else mapChannel.send({ type: 'broadcast', event: 'ex-sync', payload: {} });
+      }
     });
 
   _armVisibilityResync();
@@ -20607,6 +20616,8 @@ function _armVisibilityResync() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !isGM() && mapChannel)
       mapChannel.send({ type: 'broadcast', event: 'at-sync-request', payload: {} });
+    if (document.visibilityState === 'visible' && !isGM() && mapChannel)
+      mapChannel.send({ type: 'broadcast', event: 'ex-sync', payload: {} });
   });
   // A backgrounded/throttled tab (above) still has a live socket — the
   // broadcast just got queued or dropped, so re-sending on the same channel
@@ -22179,6 +22190,7 @@ async function onTokenMouseUp(e) {
     // _pctDistFt returns null with no mapScalePPF, and every map should be
     // calibrated before characters go on it anyway, so this is the
     // exception, not something worth a fallback display for.
+    if (exLimits(draggedTok) && _dragStartXPct != null) exMoved(draggedCombId, _pctDistFt(_dragStartXPct, _dragStartYPct, x_pct, y_pct));
     if (!isGM() && draggedTok && draggedTok.entity_type === 'character') {
       // Temporary diagnostic for the "toast isn't showing" live report —
       // requiring devtools to see WHY a real player's own drag didn't
@@ -25830,13 +25842,16 @@ function _dragClip(tokenId, xp, yp) {
   const controls = isGM() || (t.entity_type === 'character' && t.entity_id === currentCharacterId);
   const budgeted = controls && _atIsCombatActive() && mapScalePPF > 0 && atCombatants.some(c => c.id === combId)
     && (isGM() || _atSharedActive()?.id === combId);
+  const exploring = exLimits(t);
   const res = _clipRoute([{ x_pct: _dragStartXPct, y_pct: _dragStartYPct }, { x_pct: xp, y_pct: yp }],
-    { walls: !_moveBypass(), maxFeet: budgeted ? _moveRemainingFeet(combId) : null, traps: _hiddenTrapsFor(t), stuck: _isWebbed(t) && !_moveBypass() });
+    { walls: !_moveBypass(), maxFeet: budgeted ? _moveRemainingFeet(combId) : exploring ? exRemainingFeet(combId) : null, traps: _hiddenTrapsFor(t), stuck: _isWebbed(t) && !_moveBypass() });
   const end = res.points[res.points.length - 1];
   if (res.stop === 'wall') {
     if (!_dragStopNoted) { _dragStopNoted = true; showToast(isGM() ? 'A wall stops the move (hold Shift to pass).' : 'A wall blocks the way.', 'warn'); }
   } else if (res.stop === 'web') {
     if (!_dragStopNoted) { _dragStopNoted = true; showToast('🕸 Webbed - stuck fast until it breaks free (Break Free in the action dialog).', 'warn'); }
+  } else if (res.stop === 'limit' && exploring) {
+    if (!_dragStopNoted) { _dragStopNoted = true; showToast(_ex.done[combId] ? 'You are done for this round. Press "Not done" to keep moving.' : 'That is as far as you can go this round.', 'warn'); }
   } else _dragStopNoted = false;
   return { x_pct: end.x_pct, y_pct: end.y_pct, stop: res.stop, trap: res.trap || null };
 }
@@ -30549,6 +30564,7 @@ async function _deleteMapPin(pinId) {
         <span class="tb-label">Map Setup:</span>
       </div>
       <div class="map-viewport" id="map-viewport">
+        <div id="ex-bar" onmousedown="event.stopPropagation()" style="display:none;position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:60;gap:10px;align-items:center;white-space:nowrap;padding:5px 12px;background:var(--bg2);border:1px solid var(--gold);border-radius:16px;font-size:0.82rem;color:var(--text);"></div>
         <!-- GM "View as…" indicator (see setPovToken) -->
         <div id="pov-banner" style="display:none;position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:40;align-items:center;gap:10px;padding:5px 12px;border-radius:14px;background:rgba(18,16,14,0.92);border:1px solid var(--gold);color:var(--gold2);font-size:0.78rem;font-family:var(--ui-font);">
           <span>🔭 Viewing as <b class="pov-name"></b></span>
@@ -30727,12 +30743,12 @@ async function _deleteMapPin(pinId) {
       <div id="gm-tab-content-actions" style="display:none;flex-direction:column;flex:1;overflow:hidden;">
         <!-- clock bar -->
         <div style="padding:8px 10px;border-bottom:1px solid var(--border);">
-          <div class="at-clock-label" style="margin-bottom:4px;">Combat Round</div>
+          <div class="at-clock-label" id="at-clock-label" style="margin-bottom:4px;">Explore</div>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;">
             <div class="at-clock-time" id="at-clock-display" style="margin-right:4px;">Round 1</div>
             <button class="at-next-btn" id="gm-check-btn" onclick="gmOpenCheck()" title="Call for a check, or roll one silently">🎲 Check</button>
             <button class="at-next-btn" id="at-next-btn" onclick="atNext()" title="Advance to next combatant">⏭ Next</button>
-            <button class="at-btn" onclick="atReset()" title="Reset to Round 1, keep initiative">↺ Round</button>
+            <button class="at-btn" id="at-reset-round-btn" onclick="atReset()" title="Reset to Round 1, keep initiative">↺ Round</button>
             <button class="at-btn danger" onclick="atResetFull()" title="Reset everything including initiative">↺ All</button>
             <button class="at-btn" onclick="atClearStuckGrapples()" title="Release any grab/carry relationships left dangling from before Held/Carrying could be cleared properly — safe to run any time">🧹 Fix Holds</button>
             <button class="at-btn" onclick="atClearStuckAoe()" title="Clear any tokens left stuck with a pulsing AOE-save highlight and no working resolve panel — safe to run any time">🧹 Fix AOE</button>
@@ -30742,6 +30758,7 @@ async function _deleteMapPin(pinId) {
             <button class="at-btn" onclick="atOpenGrantXpModal()" title="Give (or take back) XP for specific characters, outside of combat">🏅 Grant XP</button>
           </div>
         </div>
+        <div id="ex-gm-controls" style="display:none;flex-wrap:wrap;gap:4px;padding:6px 10px;border-bottom:1px solid var(--border);"></div>
         <!-- combatant list -->
         <div id="at-list" style="flex:1;overflow-y:auto;"></div>
       </div>
@@ -30896,5 +30913,6 @@ async function _deleteMapPin(pinId) {
 <script>document.write('<script src="panels.js?v=' + encodeURIComponent(VERSION) + '"><\/script>');</script>
 <script>document.write('<script src="stealth.js?v=' + encodeURIComponent(VERSION) + '"><\/script>');</script>
 <script>document.write('<script src="teleport.js?v=' + encodeURIComponent(VERSION) + '"><\/script>');</script>
+<script>document.write('<script src="explore.js?v=' + encodeURIComponent(VERSION) + '"><\/script>');</script>
 </body>
 </html>

@@ -3848,3 +3848,21 @@ test('Page', 'no id is used twice, and drawing the Explore/Combat/Frozen label l
   T.stub('currentCampaignId', 'c'); renderPlayMode();
   T.ok(document.getElementById('play-mode').children.length > 0, 'Play screen still has its contents');
 });
+test('Explore', 'a round limits movement, counts Done, and ends only when the GM and everyone are done', async T => {
+  T.map(); T.token('a', 10, 10, 'character', 'me'); T.token('b', 20, 20, 'character', 'you');
+  const camp = currentCampaignId, fighting = atCombatActive; currentCampaignId = 'c'; atCombatActive = false;
+  try {
+  T.stub('isGM', () => true); T.stub('_playFrozen', false); 
+  T.stub('pathGetSpeed', () => 4); T.stub('showToast', () => {}); T.stub('logCombat', () => {});
+  T.stub('_exPublish', () => {}); T.stub('_exLastingHarm', async () => {});
+  let passed = 0; T.stub('advanceGameClock', async s => { passed += s; }); T.stub('renderAtList', () => {});
+  T.stub('_ex', { on: true, mapId: activeMapId, round: 1, done: {}, used: {}, gmDone: false });
+  T.ok(exActive()); T.eq(exRemainingFeet('char::me'), 60);
+  exApply({ cid: 'char::me', feet: 25, round: 1 }); T.eq(exRemainingFeet('char::me'), 35);
+  exApply({ cid: 'char::me', feet: 25, round: 7 }); T.eq(exRemainingFeet('char::me'), 35, 'a stale message is ignored');
+  exApply({ cid: 'char::me', done: true, round: 1 }); exToggleGmDone(); T.eq(_ex.round, 1, 'still waiting for one');
+  exApply({ cid: 'char::you', done: true, round: 1 });
+  await new Promise(r => setTimeout(r, 0));
+  T.eq(_ex.round, 2); T.eq(passed, 15); T.eq(exRemainingFeet('char::me'), 60, 'movement is back'); T.ok(!_ex.gmDone);
+  } finally { currentCampaignId = camp; atCombatActive = fighting; }
+});
