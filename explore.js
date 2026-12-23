@@ -1,9 +1,10 @@
-// ═══ EXPLORE ROUNDS ═════════════════════════════════════════════════════════════
-// Outside combat, play runs in live 15-second rounds with no initiative. Everyone acts at once: each player can move as
-// far as their Speed carries them in 15 seconds, uses the Explore menu, and presses Done. When every character and the
-// GM are done (or the GM forces it) the clock moves on 15 seconds and a new round starts. Like combat, the round state
-// lives in the GM's browser and is broadcast to players; with no GM connected there are no rounds and movement is free.
-const EXPLORE_ROUND_SECONDS = 15;
+// ═══ PLAY MODES AND EXPLORE ROUNDS ══════════════════════════════════════════════
+// Four modes, chosen by the GM: Frozen (players can only look), Explore, Encounter (initiative) and Free (no rounds:
+// cover ground in big spaces). Explore runs in live 3-second rounds like an Encounter but with no initiative: everyone
+// acts at once, moving as they would on a turn (Walk, Jog 1 Stamina, Run 2) and pressing Done. When every character and
+// the GM are done (or the GM forces it) the clock moves on 3 seconds and a new round starts. Like combat, the round
+// state lives in the GM's browser and is broadcast to players; with no GM connected there are no rounds.
+const EXPLORE_ROUND_SECONDS = 3;
 
 var _ex = { on: true, mapId: null, round: 1, done: {}, used: {}, gmDone: false }; // the GM's copy is the real one
 var _exHeard = false;      // players: the GM's round state has arrived
@@ -16,6 +17,12 @@ function exActive() {
   return !!currentCampaignId && (isGM() || _exHeard) && _ex.on && !_playFrozen && !_atIsCombatActive();
 }
 function _exCid(t) { return t && t.entity_type === 'character' ? 'char::' + t.entity_id : null; }
+// Which of the four modes is in force on this screen.
+function exMode() {
+  if (_playFrozen) return 'frozen';
+  if (_atIsCombatActive()) return 'encounter';
+  return exActive() ? 'explore' : 'free';
+}
 // The characters a round waits for: on this map, visible, awake and not sitting out.
 function exRoster() {
   return Object.values(mapTokens || {}).filter(t => {
@@ -29,9 +36,15 @@ function exBudgetFeet(cid) { return pathGetSpeed(cid) * EXPLORE_ROUND_SECONDS; }
 function exRemainingFeet(cid) {
   return _ex.done[cid] ? 0 : Math.max(0, exBudgetFeet(cid) - (_ex.used[cid] || 0));
 }
-// Is this token's drag limited by the round? Only a player's own character: the GM moves anything freely.
+function exUsedFeet(cid) { return _ex.used[cid] || 0; }
+// Stamina a round's movement costs: the gait (Walk / Jog / Run) that total distance amounts to.
+function exGaitCost(cid, feet) { return feet > 0.5 ? GAITS[_gaitForSecs(feet / pathGetSpeed(cid))].cost : 0; }
+// Is this token's move counted against the round? A player's own character; for the GM any character or creature
+// (hold Shift to place one freely).
 function exLimits(t) {
-  return !isGM() && exActive() && mapScalePPF > 0 && !!t && t.entity_type === 'character' && t.entity_id === currentCharacterId;
+  if (!t || t.entity_type === 'item' || !(mapScalePPF > 0) || !exActive()) return false;
+  if (isGM()) return !_shiftDown;
+  return t.entity_type === 'character' && t.entity_id === currentCharacterId;
 }
 
 function _exSaveKey() { return 'gt_explore:' + currentCampaignId; }
@@ -90,7 +103,18 @@ function _exSend(msg) {
   if (!isGM()) mapChannel?.send({ type: 'broadcast', event: 'ex-move', payload: msg });
   exApply(msg);
 }
-function exMoved(cid, feet) { if (cid && feet > 0) _exSend({ cid, feet }); }
+// A move of `feet` in this round: it pays for its gait (a second move only the difference) and uses up movement.
+function exMoved(cid, feet) {
+  if (!cid || !(feet > 0)) return;
+  const before = exUsedFeet(cid), total = before + feet;
+  const owed = exGaitCost(cid, total) - exGaitCost(cid, before);
+  _exSend({ cid, feet });
+  if (owed > 0) {
+    const gait = GAITS[_gaitForSecs(total / pathGetSpeed(cid))];
+    logCombat(`${getEntity(cid)?.name || 'Someone'} ${gait.verb} (-${owed} Stamina).`, 'roll');
+    return _deductStamina(cid, owed);
+  }
+}
 function exToggleDone() {
   if (_frozenBlock() || !currentCharacterId) return;
   const cid = 'char::' + currentCharacterId;
@@ -109,33 +133,61 @@ function exSetRounds(on) {
   renderAtList();
 }
 
-// End the round: 15 seconds pass, lasting harm takes its toll, everyone gets their movement back.
+// End the round: 3 seconds pass, lasting harm takes its toll, the rested recover, everyone gets their movement back.
 async function exNextRound() {
   if (!isGM() || _exAdvancing || !exActive()) return;
   _exAdvancing = true;
   try {
-    const ended = _ex.round;
+    const ended = _ex.round, moved = _ex.used;
     _exFreshRound(ended + 1);
     _exPublish();
+    await _exRest(moved);
     await _exLastingHarm();
     await advanceGameClock(EXPLORE_ROUND_SECONDS);
     renderAtList();
   } finally { _exAdvancing = false; }
 }
-// Bleeding and disease drain at their combat rate: a 15-second round is five 3-second rounds.
+// As in an Encounter: whoever did not move in the round regains 1 Stamina.
+async function _exRest(moved) {
+  for (const t of Object.values(mapTokens || {})) {
+    if (t.entity_type === 'item' || getConditions(t.id).has('dead')) continue;
+    const cid = _tokenCid(t), ent = getEntity(cid);
+    if (!ent || moved[cid] > 0.5 || !(ent.damage?.stamina > 0)) continue;
+    await recoverStamina(t.entity_type === 'character' ? 'character' : 'creature', t.entity_id, 1);
+  }
+}
+// Bleeding and disease drain as they do each combat round.
 async function _exLastingHarm() {
-  const rounds = Math.floor(EXPLORE_ROUND_SECONDS / COMBAT_ROUND_SECONDS);
   for (const t of Object.values(mapTokens || {})) {
     if (t.entity_type === 'item') continue;
     const conds = getConditions(t.id);
     if (conds.has('dead')) continue;
-    const perRound = (conds.has('bleeding') ? _bleedRate(conds) : 0) + (conds.has('diseased') ? _DISEASE_RATE : 0);
-    if (!perRound) continue;
+    const loss = (conds.has('bleeding') ? _bleedRate(conds) : 0) + (conds.has('diseased') ? _DISEASE_RATE : 0);
+    if (!loss) continue;
     const ent = getEntity(_tokenCid(t));
     if (!ent) continue;
-    await applyBloodLoss(ent, perRound * rounds);
-    logCombat(`${ent.name || t.label} loses ${perRound * rounds} Blood over ${EXPLORE_ROUND_SECONDS} seconds.`, 'dmg');
+    await applyBloodLoss(ent, loss);
+    logCombat(`${ent.name || t.label} loses ${loss} Blood.`, 'dmg');
   }
+}
+
+// ── Choosing the mode ───────────────────────────────────────────────────────
+const EXPLORE_MODE_BUTTONS = [
+  ['frozen', '❄ Frozen', 'Players can look but not act'],
+  ['explore', '🧭 Explore', '3-second rounds with no initiative'],
+  ['encounter', '⚔ Encounter', 'Initiative and turns'],
+  ['free', '🏃 Free', 'No rounds: players cover ground freely'],
+];
+async function exSetMode(mode) {
+  if (!isGM() || mode === exMode()) return;
+  if (mode === 'frozen') { await toggleFrozen(); return; }
+  if (mode === 'encounter' && !atCombatActive && !atCombatants.length) { showToast('Add combatants before starting an encounter.', 'warn'); return; }
+  if (mode !== 'encounter' && atCombatActive && !confirm('End the encounter?')) return;
+  if (_playFrozen) { await toggleFrozen(); if (_playFrozen) return; }
+  if (mode === 'encounter') { if (!atCombatActive) await atStartCombat(); return; }
+  _ex.on = mode === 'explore';
+  if (atCombatActive) atStopCombat();
+  exSetRounds(mode === 'explore');
 }
 
 // ── Screen ──────────────────────────────────────────────────────────────────
@@ -144,36 +196,50 @@ function exStatusHtml(cid) {
   if (!exActive()) return '';
   const t = exRoster().find(x => _exCid(x) === cid);
   if (!t) return '';
-  if (_ex.done[cid]) return '<div style="color:#4de080;font-size:0.72rem;">✓ Done</div>';
-  const left = mapScalePPF > 0 ? ` ${Math.round(exRemainingFeet(cid))} ft` : '';
-  return `<div style="color:var(--text-dim);font-size:0.72rem;">Still going${left ? ' ·' + left + ' left' : ''}</div>`;
+  const gait = _exGaitNote(cid);
+  if (_ex.done[cid]) return `<div style="color:#4de080;font-size:0.72rem;">✓ Done${gait}</div>`;
+  const left = mapScalePPF > 0 ? ` · ${Math.round(exRemainingFeet(cid))} ft left` : '';
+  return `<div style="color:var(--text-dim);font-size:0.72rem;">Still going${left}${gait}</div>`;
+}
+// " · Run (−2 Stamina)" once this round's movement is more than a walk.
+function _exGaitNote(cid) {
+  const used = exUsedFeet(cid);
+  if (!(used > 0.5) || !(mapScalePPF > 0)) return '';
+  const g = GAITS[_gaitForSecs(used / pathGetSpeed(cid))];
+  return g.cost ? ` · <span style="color:${g.color};">${g.name} (−${g.cost} Stamina)</span>` : '';
 }
 
-// The GM's tab name and round controls, and the players' bar over the map.
+// The GM's mode buttons, tab name and round controls, and the players' bar over the map.
 function exRender() {
-  const combat = _atIsCombatActive();
+  renderPlayMode();
+  const mode = exMode(), combat = _atIsCombatActive();
+  const name = { frozen: 'Frozen', explore: 'Explore', encounter: 'Encounter', free: 'Free' }[mode];
   const tab = document.getElementById('gm-tab-actions');
-  if (tab) tab.textContent = combat ? 'Encounter' : 'Explore';
+  if (tab) tab.textContent = name;
   const label = document.getElementById('at-clock-label');
-  if (label) label.textContent = combat ? 'Combat Round' : 'Explore';
-  const running = exActive();
+  if (label) label.textContent = combat ? 'Combat Round' : name;
   const clock = document.getElementById('at-clock-display');
-  if (clock && !combat) clock.textContent = running ? 'Round ' + _ex.round : (_playFrozen ? 'Frozen' : 'Free movement');
+  if (clock && !combat) clock.textContent = mode === 'explore' ? 'Round ' + _ex.round : mode === 'frozen' ? 'Players frozen' : 'No rounds';
   ['at-next-btn', 'at-reset-round-btn'].forEach(id => {
     const b = document.getElementById(id);
     if (b) b.style.display = combat ? '' : 'none';
   });
 
+  const modes = document.getElementById('ex-modes');
+  if (modes) {
+    modes.style.display = isGM() && currentCampaignId ? 'flex' : 'none';
+    modes.innerHTML = EXPLORE_MODE_BUTTONS.map(([id, text, tip]) =>
+      `<button class="at-btn${id === mode ? ' primary' : ''}" onclick="exSetMode('${id}')" title="${tip}">${text}</button>`).join('');
+  }
+  const running = mode === 'explore';
   const gm = document.getElementById('ex-gm-controls');
   if (gm) {
-    gm.style.display = combat || _playFrozen || !isGM() ? 'none' : 'flex';
+    gm.style.display = running && isGM() ? 'flex' : 'none';
     const roster = running ? exRoster() : [];
     const n = roster.filter(t => _ex.done[_exCid(t)]).length;
-    gm.innerHTML = !running
-      ? `<button class="at-btn primary" onclick="exSetRounds(true)" title="Play in 15-second rounds">▶ Start rounds</button>`
+    gm.innerHTML = !running ? ''
       : `<button class="at-btn${_ex.gmDone ? ' primary' : ''}" onclick="exToggleGmDone()" title="The round ends when you and every character are done">✓ GM done</button>`
         + `<button class="at-btn" onclick="exNextRound()" title="End the round now, whoever is still going">⏭ Next round</button>`
-        + `<button class="at-btn" onclick="exSetRounds(false)" title="Stop counting rounds: players move freely">⏸ Stop rounds</button>`
         + `<span style="font-size:0.72rem;color:var(--text-dim);align-self:center;">${n} of ${roster.length} done</span>`;
   }
 
@@ -185,6 +251,6 @@ function exRender() {
   if (!mine) return;
   const done = !!_ex.done[cid];
   const left = mapScalePPF > 0 ? ` · ${Math.round(exRemainingFeet(cid))} ft left` : '';
-  bar.innerHTML = `<span><b>Explore round ${_ex.round}</b>${done ? ' · waiting for the others' : left}</span>`
+  bar.innerHTML = `<span><b>Explore round ${_ex.round}</b>${done ? ' · waiting for the others' : left}${_exGaitNote(cid)}</span>`
     + `<button class="btn-sm btn-text" onclick="exToggleDone()">${done ? '↩ Not done' : '✓ Done'}</button>`;
 }

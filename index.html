@@ -9812,7 +9812,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261223a';
+const VERSION = 'v0.1.20261223b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11629,12 +11629,12 @@ async function loadGameClock() {
   if (!error && data && data.game_seconds != null) { gameSeconds = Number(data.game_seconds) || 0; _gameClockOk = true; _applyMapLighting(false); }
   renderGameClock();
 }
-// ─── EXPLORE / COMBAT / FROZEN ──────────────────────────────────────────────
+// ─── FROZEN / EXPLORE / ENCOUNTER / FREE ──────────────────────────────────────────────
 // What players may do on the map. Combat is whenever initiative is running, Explore otherwise; Frozen is the GM's
 // switch (campaigns.frozen) - players can look, but not move, cast, attack or interact, and can't acquire anything.
 // Their own sheet (advancement, techniques, rearranging gear) stays open. The GM is never restricted.
 var _playFrozen = false, _playFrozenOk = false;
-function _playMode() { return _playFrozen ? 'frozen' : (_atIsCombatActive() ? 'combat' : 'explore'); }
+function _playMode() { return exMode(); }
 function _playIsFrozenForMe() { return _playFrozen && !isGM(); }
 // true (and says why) when a player's action has to be refused.
 function _frozenBlock() {
@@ -11642,7 +11642,7 @@ function _frozenBlock() {
   showToast('❄ The game is frozen by the GM.', 'warn');
   return true;
 }
-const PLAY_MODE_LABELS = { explore: '🧭 Explore', combat: '⚔ Combat', frozen: '❄ Frozen' };
+const PLAY_MODE_LABELS = { explore: '🧭 Explore', encounter: '⚔ Encounter', free: '🏃 Free', frozen: '❄ Frozen' };
 function renderPlayMode() {
   const el = document.getElementById('play-state');
   if (!el) return;
@@ -11650,7 +11650,7 @@ function renderPlayMode() {
   el.style.display = currentCampaignId ? 'inline-flex' : 'none';
   el.textContent = PLAY_MODE_LABELS[mode];
   el.style.cursor = isGM() ? 'pointer' : 'default';
-  el.style.color = mode === 'frozen' ? '#9fd8ff' : mode === 'combat' ? '#ff8a7a' : 'var(--gold2)';
+  el.style.color = mode === 'frozen' ? '#9fd8ff' : mode === 'encounter' ? '#ff8a7a' : 'var(--gold2)';
   el.style.borderColor = mode === 'frozen' ? '#9fd8ff' : 'var(--border)';
   el.title = isGM() ? (_playFrozen ? 'Players are frozen. Click to unfreeze.' : 'Click to freeze the game: players can look but not act.')
     : (_playFrozen ? 'The GM has frozen the game: you can look around and manage your sheet.' : 'How the map is being played right now.');
@@ -21941,6 +21941,7 @@ function onTokenDblClick(e, tokenId) {
     ? 'char::' + t.entity_id : 'creature::' + t.id;
   const isActive = _atSharedActive()?.id === combatantId;
   const canControl = isGM() || (t.entity_type === 'character' && t.entity_id === currentCharacterId);
+  if (pathMode && pathCharId === combatantId && !_atIsCombatActive()) { pathCommit(); return; }
   if (isActive && canControl) {
     if (pathMode) { pathCommit(); return; }
     if (_atIsCombatActive()) atOpenSlotModal(combatantId, 'right');
@@ -22034,6 +22035,7 @@ function onTokenMouseMove(e) {
   // ring doesn't trail along or linger at the old spot (this used to wait for the drop, and only in combat).
   if (_tokenDragMoved && !_dragStanceDropped) {
     _dragStanceDropped = true;
+    if (pathMode && !_atIsCombatActive()) exitPathMode();
     const dt = mapTokens[dragTokenId];
     if (dt && dt.entity_type !== 'item') {
       const cid = dt.entity_type === 'character' ? 'char::' + dt.entity_id : 'creature::' + dt.id;
@@ -22091,7 +22093,7 @@ async function onTokenMouseUp(e) {
         ? 'char::' + t.entity_id : 'creature::' + t?.id;
       const isActive = _atSharedActive()?.id === combatantId;
       const canControl = isGM() || (t?.entity_type === 'character' && t?.entity_id === currentCharacterId);
-      if (isActive && canControl && _atIsCombatActive()) {
+      if (_atIsCombatActive() ? isActive && canControl : exLimits(t)) {
         showTokenInfo(clickedId); // show the panel too, not just move mode
         enterPathMode(combatantId);
       } else {
@@ -22118,7 +22120,7 @@ async function onTokenMouseUp(e) {
     // clicking a DIFFERENT token exits path mode and shows that token's info instead.
     if (pathMode && !isActive) { exitPathMode(); showTokenInfo(clickedId); return; }
     if (pathMode) return;
-    if (isActive && canControl && _atIsCombatActive()) {
+    if (_atIsCombatActive() ? isActive && canControl : exLimits(t)) {
       showTokenInfo(clickedId); // show the panel too, not just move mode
       enterPathMode(combatantId);
     } else {
@@ -22190,8 +22192,9 @@ async function onTokenMouseUp(e) {
     // _pctDistFt returns null with no mapScalePPF, and every map should be
     // calibrated before characters go on it anyway, so this is the
     // exception, not something worth a fallback display for.
-    if (exLimits(draggedTok) && _dragStartXPct != null) exMoved(draggedCombId, _pctDistFt(_dragStartXPct, _dragStartYPct, x_pct, y_pct));
-    if (!isGM() && draggedTok && draggedTok.entity_type === 'character') {
+    const counted = exLimits(draggedTok) && _dragStartXPct != null;
+    if (counted) exMoved(draggedCombId, _pctDistFt(_dragStartXPct, _dragStartYPct, x_pct, y_pct));
+    if (!counted && !isGM() && draggedTok && draggedTok.entity_type === 'character') {
       // Temporary diagnostic for the "toast isn't showing" live report —
       // requiring devtools to see WHY a real player's own drag didn't
       // produce the distance toast made that unreportable from a
@@ -24310,7 +24313,7 @@ async function _executeMoveWithSentinelChecks(combId, waypoints) {
   try {
     const feet = _routeFeet(waypoints);
     const c = atCombatants.find(x => x.id === combId);
-    const prior = (c && c.slots && c.slots.move && c.slots.move.startRound === atRound) ? (c.slots.move.feet || 0) : 0;
+    const prior = !_atIsCombatActive() ? exUsedFeet(combId) : (c && c.slots && c.slots.move && c.slots.move.startRound === atRound) ? (c.slots.move.feet || 0) : 0;
     const spd = pathGetSpeed(combId);
     _vigMoveGait = (feet != null && spd > 0) ? _gaitForSecs((prior + feet) / spd) : 0;
   } catch (e) { _vigMoveGait = 0; }
@@ -25464,8 +25467,9 @@ var _shiftDown = false;
 window.addEventListener('keydown', e => { if (e.key === 'Shift') _shiftDown = true; });
 window.addEventListener('keyup',   e => { if (e.key === 'Shift') _shiftDown = false; });
 window.addEventListener('blur',    () => { _shiftDown = false; });
-// The GM ignores walls outside combat (set up and reposition freely); in combat walls bind everyone unless the GM holds Shift.
-function _moveBypass() { return isGM() && (_shiftDown || !_atIsCombatActive()); }
+// The GM ignores walls in Free and Frozen (set up and reposition freely); in Explore and Encounter walls bind everyone
+// unless the GM holds Shift.
+function _moveBypass() { return isGM() && (_shiftDown || (!_atIsCombatActive() && !exActive())); }
 
 // Every movement-blocking wall edge, in image pixels: [ax, ay, bx, by].
 function _moveBlockers() {
@@ -25826,6 +25830,7 @@ function _routeFeet(pts) {
 
 // Feet of movement a combatant still has this turn (3 s of Speed, minus what's already been moved this round).
 function _moveRemainingFeet(combId) {
+  if (!_atIsCombatActive() && exActive()) return exRemainingFeet(combId);
   const spd = pathGetSpeed(combId);
   const c = combId ? atCombatants.find(x => x.id === combId) : null;
   const prior = (c && c.slots && c.slots.move && c.slots.move.startRound === atRound) ? (c.slots.move.feet || 0) : 0;
@@ -25978,12 +25983,13 @@ function _pathPointAtDistance(pts, targetDist) {
 function _moveTier(segmentFeet, combId) {
   const spd = pathGetSpeed(combId);
   const c = combId ? atCombatants.find(x => x.id === combId) : null;
-  const prior = (c && c.slots && c.slots.move && c.slots.move.startRound === atRound) ? (c.slots.move.feet || 0) : 0;
+  const combat = _atIsCombatActive();
+  const prior = !combat ? exUsedFeet(combId) : (c && c.slots && c.slots.move && c.slots.move.startRound === atRound) ? (c.slots.move.feet || 0) : 0;
   const total = segmentFeet + prior;
   const level = _gaitForSecs(total / spd);
   const hex = GAITS[level].color;
   const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-  const paid = (c && c._moveStamRound === atRound) ? (c._moveStamPaid || 0) : 0;
+  const paid = !combat ? exGaitCost(combId, prior) : (c && c._moveStamRound === atRound) ? (c._moveStamPaid || 0) : 0;
   return { color: hex, dim: `rgba(${rgb.join(',')},0.5)`, level, cost: GAITS[level].cost, owed: Math.max(0, GAITS[level].cost - paid),
            bang: total >= spd * MOVE_MAX_SECS - 0.5, total, prior, spd, limit: spd * MOVE_MAX_SECS };
 }
@@ -25993,11 +25999,11 @@ function _moveTier(segmentFeet, combId) {
 // same coloured line + distance label Path mode shows, from where the drag
 // started to where the token is now.
 function _dragMoveIndicator(tokenId, x_pct, y_pct) {
-  if (pathMode || !_atIsCombatActive() || _dragStartXPct == null) return;
+  if (pathMode || _dragStartXPct == null) return;
   const t = mapTokens[tokenId];
   if (!t) return;
   const combId = t.entity_type === 'character' ? 'char::' + t.entity_id : 'creature::' + t.id;
-  if (_atSharedActive()?.id !== combId) return;
+  if (_atIsCombatActive() ? _atSharedActive()?.id !== combId : !exLimits(t)) return;
   const svg = document.getElementById('path-svg');
   if (!svg) return;
   const toVp = (xp, yp) => ({ x: (xp / 100) * mapImgW * mapScale + mapOffsetX, y: (yp / 100) * mapImgH * mapScale + mapOffsetY });
@@ -26025,7 +26031,7 @@ function pathRenderSvg(mouseX, mouseY, override) {
   if (pts.length < 1) return;
 
   // Where the move really ends: a wall stops it, and in combat so does the 3-second limit.
-  const gaitOn = !!(cid && mapScalePPF > 0 && _atIsCombatActive());
+  const gaitOn = !!(cid && mapScalePPF > 0 && (_atIsCombatActive() || exLimits(_pathFindToken(cid))));
   let shown = pts, stop = null;
   if (pts.length >= 2) {
     const clip = _clipRoute(pts.map(p => _wallVpToPct(p.x, p.y)),
@@ -26139,13 +26145,14 @@ async function pathCommit() {
   if (_frozenBlock()) return;
   const combId = pathCharId;
   let feet = null;
+  const exploring = !!combId && !_atIsCombatActive() && exLimits(_pathFindToken(combId));
 
   // Move token along the recorded route, pausing at any fresh Sentinel/
   // Target crossing along the way — see _executeMoveWithSentinelChecks.
   // The route is first cut short at a wall and, in combat, at the 3-second limit.
   if (pathPoints.length >= 2 && combId) {
     let waypoints = pathPoints.map(p => _wallVpToPct(p.x, p.y));
-    const gaitOn = mapScalePPF > 0 && _atIsCombatActive();
+    const gaitOn = mapScalePPF > 0 && (_atIsCombatActive() || exploring);
     const clip = _clipRoute(waypoints, { walls: !_moveBypass(), maxFeet: gaitOn ? _moveRemainingFeet(combId) : null,
       traps: _hiddenTrapsFor(_pathFindToken(combId)), stuck: _isWebbed(_pathFindToken(combId)) && !_moveBypass() });
     if (clip.stop === 'web') {
@@ -26156,7 +26163,7 @@ async function pathCommit() {
     waypoints = clip.points;
     feet = _routeFeet(waypoints);
     if (clip.stop === 'wall')  showToast(isGM() ? 'A wall stops the move (hold Shift to pass).' : 'A wall stops the move.', 'warn');
-    if (clip.stop === 'limit') showToast('That is as far as you can move in one turn (3 seconds) - the move stops there.', 'warn');
+    if (clip.stop === 'limit') showToast(`That is as far as you can move in one ${exploring ? 'round' : 'turn'} (3 seconds) - the move stops there.`, 'warn');
     exitPathMode();
     await _cancelStancesOnMove(combId, feet);
     await _executeMoveWithSentinelChecks(combId, waypoints);
@@ -26167,6 +26174,7 @@ async function pathCommit() {
   }
 
   if (!combId) return;
+  if (!_atIsCombatActive()) { if (exploring) await exMoved(combId, feet); return; } // no action slots outside an Encounter
 
   _commitMoveSlot(combId, feet);
 
@@ -30758,6 +30766,7 @@ async function _deleteMapPin(pinId) {
             <button class="at-btn" onclick="atOpenGrantXpModal()" title="Give (or take back) XP for specific characters, outside of combat">🏅 Grant XP</button>
           </div>
         </div>
+        <div id="ex-modes" style="display:none;flex-wrap:wrap;gap:4px;padding:6px 10px;border-bottom:1px solid var(--border);"></div>
         <div id="ex-gm-controls" style="display:none;flex-wrap:wrap;gap:4px;padding:6px 10px;border-bottom:1px solid var(--border);"></div>
         <!-- combatant list -->
         <div id="at-list" style="flex:1;overflow-y:auto;"></div>

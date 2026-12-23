@@ -3857,12 +3857,30 @@ test('Explore', 'a round limits movement, counts Done, and ends only when the GM
   T.stub('_exPublish', () => {}); T.stub('_exLastingHarm', async () => {});
   let passed = 0; T.stub('advanceGameClock', async s => { passed += s; }); T.stub('renderAtList', () => {});
   T.stub('_ex', { on: true, mapId: activeMapId, round: 1, done: {}, used: {}, gmDone: false });
-  T.ok(exActive()); T.eq(exRemainingFeet('char::me'), 60);
-  exApply({ cid: 'char::me', feet: 25, round: 1 }); T.eq(exRemainingFeet('char::me'), 35);
-  exApply({ cid: 'char::me', feet: 25, round: 7 }); T.eq(exRemainingFeet('char::me'), 35, 'a stale message is ignored');
+  T.ok(exActive()); T.eq(exMode(), 'explore'); T.eq(exRemainingFeet('char::me'), 12, '3 seconds of Speed');
+  exApply({ cid: 'char::me', feet: 5, round: 1 }); T.eq(exRemainingFeet('char::me'), 7);
+  exApply({ cid: 'char::me', feet: 5, round: 7 }); T.eq(exRemainingFeet('char::me'), 7, 'a stale message is ignored');
   exApply({ cid: 'char::me', done: true, round: 1 }); exToggleGmDone(); T.eq(_ex.round, 1, 'still waiting for one');
   exApply({ cid: 'char::you', done: true, round: 1 });
   await new Promise(r => setTimeout(r, 0));
-  T.eq(_ex.round, 2); T.eq(passed, 15); T.eq(exRemainingFeet('char::me'), 60, 'movement is back'); T.ok(!_ex.gmDone);
+  T.eq(_ex.round, 2); T.eq(passed, 3); T.eq(exRemainingFeet('char::me'), 12, 'movement is back'); T.ok(!_ex.gmDone);
+  } finally { currentCampaignId = camp; atCombatActive = fighting; }
+});
+
+test('Explore', 'jogging and running cost Stamina once a round, and walls bind the GM', async T => {
+  T.map(); T.token('a', 10, 10, 'character', 'me');
+  const camp = currentCampaignId, fighting = atCombatActive; currentCampaignId = 'c'; atCombatActive = false;
+  try {
+  let paid = 0;
+  T.stub('isGM', () => true); T.stub('_playFrozen', false); T.stub('pathGetSpeed', () => 4);
+  T.stub('logCombat', () => {}); T.stub('_exPublish', () => {}); T.stub('_deductStamina', async (c, n) => { paid += n; });
+  T.stub('_ex', { on: true, mapId: activeMapId, round: 1, done: {}, used: {}, gmDone: false });
+  exMoved('char::me', 4); T.eq(paid, 0, 'a walk is free');
+  exMoved('char::me', 4); T.eq(paid, 1, 'now a jog');
+  exMoved('char::me', 4); T.eq(paid, 2, 'now a run, paying only the difference');
+  T.eq(exRemainingFeet('char::me'), 0);
+  T.ok(!_moveBypass(), 'walls stop the GM in Explore');
+  _ex.on = false; T.eq(exMode(), 'free'); T.ok(_moveBypass());
+  atCombatActive = true; T.eq(exMode(), 'encounter');
   } finally { currentCampaignId = camp; atCombatActive = fighting; }
 });
