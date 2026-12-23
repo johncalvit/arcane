@@ -3842,3 +3842,9 @@ test('Frozen', 'a frozen game stops players but not the GM, and buys or acquires
   T.stub('isGM', () => true);
   T.ok(canMoveToken(mapTokens.x) && !_frozenBlock(), 'the GM is unrestricted');
 });
+test('Page', 'no id is used twice, and drawing the Explore/Combat/Frozen label leaves the Play screen intact', T => {
+  const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+  T.eq(ids.filter((id, i) => ids.indexOf(id) !== i).join(','), '', 'duplicate ids');
+  T.stub('currentCampaignId', 'c'); renderPlayMode();
+  T.ok(document.getElementById('play-mode').children.length > 0, 'Play screen still has its contents');
+});

@@ -9812,7 +9812,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222m';
+const VERSION = 'v0.1.20261222n';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11644,7 +11644,7 @@ function _frozenBlock() {
 }
 const PLAY_MODE_LABELS = { explore: '🧭 Explore', combat: '⚔ Combat', frozen: '❄ Frozen' };
 function renderPlayMode() {
-  const el = document.getElementById('play-mode');
+  const el = document.getElementById('play-state');
   if (!el) return;
   const mode = _playMode();
   el.style.display = currentCampaignId ? 'inline-flex' : 'none';
@@ -30494,7 +30494,7 @@ async function _deleteMapPin(pinId) {
     <span id="play-title" class="mode-title">Grim Toll</span>
     <span id="play-active-map-name" style="font-size:0.76rem;color:var(--text-dim);margin-left:8px;font-style:italic;"></span>
     <span id="game-clock" onclick="openGameClockPanel()" style="display:none;align-items:center;margin-left:12px;padding:2px 10px;border:1px solid var(--border);border-radius:12px;font-size:0.76rem;color:var(--gold2);background:rgba(201,168,76,0.08);white-space:nowrap;"></span>
-    <span id="play-mode" onclick="toggleFrozen()" style="display:none;align-items:center;margin-left:8px;padding:2px 10px;border:1px solid var(--border);border-radius:12px;font-size:0.76rem;background:rgba(201,168,76,0.08);white-space:nowrap;"></span>
+    <span id="play-state" onclick="toggleFrozen()" style="display:none;align-items:center;margin-left:8px;padding:2px 10px;border:1px solid var(--border);border-radius:12px;font-size:0.76rem;background:rgba(201,168,76,0.08);white-space:nowrap;"></span>
     <div id="play-actions" style="margin-left:auto;display:flex;gap:8px;align-items:center;">
       <button class="play-btn" style="margin-left:0;" onclick="openCampaignDiary()" title="Notes the whole party writes together">📖 Diary</button>
       <button id="player-notes-btn" class="play-btn" style="margin-left:0;display:none;" onclick="openCampaignNotesPanel()" title="Notes the GM has shared with the party">📓 Notes</button>
