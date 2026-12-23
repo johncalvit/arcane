@@ -3832,3 +3832,13 @@ test('Immobile', 'stunned, paralyzed, asleep and unconscious targets get no defe
   for (const c of NO_DEFENSE_CONDS) { mapTokens.x.conditions = [c]; T.ok(_cantDefend('x'), c); T.eq(_buildDefenseOptions(mapTokens.x, false, 50).defenseOptions.length, 0, c); }
   mapTokens.x.conditions = ['held', 'webbed']; T.ok(!_cantDefend('x'));
 });
+test('Frozen', 'a frozen game stops players but not the GM, and buys or acquires nothing', T => {
+  T.map(); T.token('x', 10, 10, 'character', 'me');
+  T.stub('currentCharacterId', 'me'); T.stub('showToast', () => {});
+  T.stub('isGM', () => false); T.stub('_playFrozen', true);
+  T.ok(!canMoveToken(mapTokens.x), 'no moving'); T.ok(_frozenBlock(), 'blocked'); T.eq(_playMode(), 'frozen');
+  const rows = () => document.querySelectorAll('#weapon-list tr').length, before = rows();
+  addWeapon(); _buyWeapon('Knife', true); T.eq(rows(), before, 'nothing acquired');
+  T.stub('isGM', () => true);
+  T.ok(canMoveToken(mapTokens.x) && !_frozenBlock(), 'the GM is unrestricted');
+});

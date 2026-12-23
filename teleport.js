@@ -134,6 +134,7 @@ function _teleportPickDone(moved) {
   resolve(!!moved);
 }
 function teleportMouseDown(e) {
+  if (_frozenBlock()) return;
   if (!_tpPick) return false;
   if (e.button) return true;
   const rect = document.getElementById('map-viewport').getBoundingClientRect();

@@ -979,6 +979,7 @@ if (typeof closeRoller === 'function') {
 }
 
 function atOpenActionDialog(combatantId /*, focusKey */) {
+  if (_frozenBlock()) return;
   _dlgCombatantId = combatantId;
   const overlay = document.getElementById('at-action-modal');
   const body    = document.getElementById('at-dialog-body');
@@ -1708,6 +1709,7 @@ function _exploreRestHtml(ent) {
 
 // days = 0: catch your breath (Stamina only). days >= 1: recuperate that many days.
 async function _exploreRest(id, days, quiet) {
+  if (_frozenBlock()) return;
   const ent = getEntity(id);
   if (!ent) return;
   // The dead stay dead: no rest, recuperation or catching of breath.
@@ -1994,6 +1996,7 @@ function _exploreRollCheck(id, skillName, onResult, critMax = CHECK_CRIT_MAX) {
 }
 
 function atOpenExploreDialog(ref) {
+  if (_frozenBlock()) return;
   _dlgCombatantId = ref;
   const overlay = document.getElementById('at-action-modal');
   const body    = document.getElementById('at-dialog-body');
@@ -2168,6 +2171,7 @@ function _exploreRender(body) {
 }
 
 async function _exploreClick(e) {
+  if (_frozenBlock()) return;
   const t = e.target.closest('[data-dact]');
   if (!t) return;
   const d = t.dataset, id = _dlgCombatantId;
@@ -2304,6 +2308,7 @@ async function _exploreClick(e) {
 }
 
 async function _exploreChange(e) {
+  if (_frozenBlock()) return;
   if (e.target.closest('[data-xchk]')) { _exploreSkillSel = e.target.value; return; }
   const sel = e.target.closest('[data-xhand]');
   if (!sel) return;

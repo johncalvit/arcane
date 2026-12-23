@@ -4609,6 +4609,7 @@ function _lookupEquipItem(name) {
 }
 
 function addWeapon() {
+  if (_frozenBlock()) return;
   const select = document.getElementById('weapon-select');
   const selected = [...select.selectedOptions].map(o => o.value);
   if (!selected.length) return;
@@ -4648,6 +4649,7 @@ function _newArmorInstance(piece, size) {
     impedance: piece.impedance || 0, weight, cost };
 }
 function addArmorPiece() {
+  if (_frozenBlock()) return;
   const select = document.getElementById('armorpiece-select');
   const idx = parseInt(select.value, 10);
   const piece = ARMOR_PIECES[idx];
@@ -4728,6 +4730,7 @@ function _armorSlotChanged() {
 }
 
 function addEquip() {
+  if (_frozenBlock()) return;
   const select = document.getElementById('equip-select');
   const selected = [...select.selectedOptions].map(o => o.value);
   if (!selected.length) return;
@@ -4863,6 +4866,7 @@ function loadoutGiveRow(btn) { const tr = btn.closest('tr'); _openGiveModal({ wh
 function loadoutGiveStored(i) { if (characterStorage[i]) _openGiveModal({ where: 'stored', index: i, item: characterStorage[i] }); }
 
 async function _openGiveModal(src) {
+  if (_frozenBlock()) return;
   if (!currentCampaignId) { showToast('Select a campaign first.', 'error'); return; }
   const it = src.item;
   document.getElementById('give-modal')?.remove();
@@ -4917,6 +4921,7 @@ async function _openGiveModal(src) {
 
 // Returns null on success, else an error message. Nothing leaves the giver until it has landed.
 async function _giveItem(src, kind, recipientId, qty) {
+  if (_frozenBlock()) return;
   const it = src.item;
   const out = it.kind === 'equip' ? { ...it, qty } : it;       // what is handed over
   let toName = '';
@@ -5018,6 +5023,7 @@ function _shareJournalLine(text, kind) {
 }
 
 function _buyWeapon(name, free) {
+  if (_frozenBlock()) return;
   const w = _weaponLoadoutCatalog().find(x => x.name === name);
   if (!w) return;
   const price = w.price || 0;
@@ -5040,6 +5046,7 @@ function _shopAmmoTotal(i) {
 }
 // Ammunition is bought by the number and kept as ONE stack in the pack, so a quiver never becomes a page of rows.
 function _buyAmmo(name, free) {
+  if (_frozenBlock()) return;
   const item = _lookupEquipItem(name);
   if (!item) return;
   const i = EQUIPMENT.indexOf(item);
@@ -5057,6 +5064,7 @@ function _buyAmmo(name, free) {
 }
 
 function _buyGear(name, free) {
+  if (_frozenBlock()) return;
   const item = _lookupEquipItem(name);
   if (!item) return;
   const price = item.price || 0;
@@ -5107,6 +5115,7 @@ function _shopArmorPriceUpdate(index) {
 }
 
 function _buyArmorPiece(index, free) {
+  if (_frozenBlock()) return;
   const piece = ARMOR_PIECES[index];
   if (!piece) return;
   const size = parseFloat(document.getElementById('shop-armor-size-' + index)?.value) || 0;
@@ -9803,7 +9812,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261222l';
+const VERSION = 'v0.1.20261222m';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11570,6 +11579,7 @@ function enterPlayMode() {
   }
   subscribeMapRealtime();
   loadGameClock();
+  loadPlayMode();
   loadActiveMap(activeMapId);
   initMapInteraction();
   _startOwnTokenPoll();
@@ -11619,6 +11629,66 @@ async function loadGameClock() {
   if (!error && data && data.game_seconds != null) { gameSeconds = Number(data.game_seconds) || 0; _gameClockOk = true; _applyMapLighting(false); }
   renderGameClock();
 }
+// ─── EXPLORE / COMBAT / FROZEN ──────────────────────────────────────────────
+// What players may do on the map. Combat is whenever initiative is running, Explore otherwise; Frozen is the GM's
+// switch (campaigns.frozen) - players can look, but not move, cast, attack or interact, and can't acquire anything.
+// Their own sheet (advancement, techniques, rearranging gear) stays open. The GM is never restricted.
+var _playFrozen = false, _playFrozenOk = false;
+function _playMode() { return _playFrozen ? 'frozen' : (_atIsCombatActive() ? 'combat' : 'explore'); }
+function _playIsFrozenForMe() { return _playFrozen && !isGM(); }
+// true (and says why) when a player's action has to be refused.
+function _frozenBlock() {
+  if (!_playIsFrozenForMe()) return false;
+  showToast('❄ The game is frozen by the GM.', 'warn');
+  return true;
+}
+const PLAY_MODE_LABELS = { explore: '🧭 Explore', combat: '⚔ Combat', frozen: '❄ Frozen' };
+function renderPlayMode() {
+  const el = document.getElementById('play-mode');
+  if (!el) return;
+  const mode = _playMode();
+  el.style.display = currentCampaignId ? 'inline-flex' : 'none';
+  el.textContent = PLAY_MODE_LABELS[mode];
+  el.style.cursor = isGM() ? 'pointer' : 'default';
+  el.style.color = mode === 'frozen' ? '#9fd8ff' : mode === 'combat' ? '#ff8a7a' : 'var(--gold2)';
+  el.style.borderColor = mode === 'frozen' ? '#9fd8ff' : 'var(--border)';
+  el.title = isGM() ? (_playFrozen ? 'Players are frozen. Click to unfreeze.' : 'Click to freeze the game: players can look but not act.')
+    : (_playFrozen ? 'The GM has frozen the game: you can look around and manage your sheet.' : 'How the map is being played right now.');
+}
+// Apply a new setting on this screen; anything a player was in the middle of is put away.
+function _setPlayFrozen(on, quiet) {
+  const changed = _playFrozen !== !!on;
+  _playFrozen = !!on;
+  if (_playIsFrozenForMe()) {
+    if (attackMode) exitAttackMode();
+    if (pathMode) exitPathMode();
+    if (aoeMode) exitAoeCastMode();
+    if (obstacleMode) exitObstacleCastMode();
+    if (targetAimMode) exitTargetAimMode();
+    ['give-modal', 'stow-drop-modal', 'pa-modal'].forEach(id => document.getElementById(id)?.remove());
+    if (document.getElementById('at-action-modal')?.style.display === 'flex') atCloseModal();
+    if (typeof lootClose === 'function') lootClose();
+    containerClose();
+  }
+  renderPlayMode();
+  if (changed && !quiet) showToast(_playFrozen ? '❄ The game is frozen.' : 'The game is unfrozen.', 'good');
+}
+async function loadPlayMode() {
+  _playFrozenOk = false;
+  if (!currentCampaignId) { _setPlayFrozen(false, true); return; }
+  const { data, error } = await sb.from('campaigns').select('frozen').eq('id', currentCampaignId).maybeSingle();
+  _playFrozenOk = !error && !!data && data.frozen != null;
+  _setPlayFrozen(_playFrozenOk && data.frozen, true);
+}
+async function toggleFrozen() {
+  if (!isGM()) return;
+  if (!_playFrozenOk) { showToast('Freezing needs supabase-play-frozen.sql run once.', 'error'); return; }
+  const next = !_playFrozen;
+  _setPlayFrozen(next);
+  const { error } = await sb.from('campaigns').update({ frozen: next }).eq('id', currentCampaignId);
+  if (error) { _setPlayFrozen(!next, true); _writeErrorToast(error, 'campaigns (frozen)'); }
+}
+
 // GM only: move the clock forward by `delta` seconds (or, with opts.set, to an absolute time). Returns true if it moved.
 async function advanceGameClock(delta, opts) {
   opts = opts || {};
@@ -12915,6 +12985,7 @@ function _exhaustionWatch() {
 
 function refreshUI() {
   _exhaustionWatch();
+  renderPlayMode();
   _updateAllTokenRings();
   if (_reachSelId && typeof drawSentinelRanges === 'function') drawSentinelRanges(); // a weapon change alters the reach
   scheduleLights(); // a held item changing (picking up/dropping a Torch) moves a light with it
@@ -13343,6 +13414,7 @@ function _extractItemFromInventory(row, name) {
 // Place an item token 1–4 ft from the dropper in a random direction — or, when
 // `maxFt` is given (thrown weapons), anywhere from 0 to maxFt away.
 async function dropItemOnMap(dropperTokenId, itemName, payload, maxFt) {
+  if (_frozenBlock()) return;
   const dropper = mapTokens[dropperTokenId];
   if (!dropper) return;
   const distFt = maxFt != null ? Math.random() * Math.max(0, maxFt) : 1 + Math.random() * 3;
@@ -13581,6 +13653,7 @@ async function _throwWeaponLands(attackerCombatantId, weaponName, targetTokenId)
 // `nearTokenId` (optional) drops it beside that token instead of the holder —
 // used for thrown weapons landing by their target.
 async function dropHeldItem(ref, side, nearTokenId, scatterMaxFt) {
+  if (_frozenBlock()) return;
   const ent = getEntity(ref);
   const name = ent?.held?.[side];
   if (!name) return;
@@ -13613,6 +13686,7 @@ async function dropHeldItem(ref, side, nearTokenId, scatterMaxFt) {
 // `grabberRef` (character OR creature) grabs the ground item into a free hand.
 // Characters also stash it in their inventory array; creatures just hold it.
 async function pickUpItem(itemTokenId, grabberRef, opts) {
+  if (_frozenBlock()) return;
   const item = mapTokens[itemTokenId];
   if (!item || item.entity_type !== 'item') return;
   if (_containerOf(item)) { openContainer(itemTokenId, grabberRef); return; } // chests and piles are opened, not carried off
@@ -13782,6 +13856,7 @@ function _lootItems(bodyRef, looterRef) {
   return out;
 }
 async function openLootModal(looterRef, bodyToken) {
+  if (_frozenBlock()) return;
   const bodyRef = _tokenCid(bodyToken);
   if (bodyToken.entity_type === 'character') await ensureEntityLoaded(bodyRef);
   if (!_entityCacheRow(bodyRef)) { showToast('Could not load the body.', 'error'); if (typeof _dlgMaybeReopen === 'function') _dlgMaybeReopen(); return; }
@@ -13834,6 +13909,7 @@ async function _lootTakeArmor(st, it, bodyRow, looterRow) {
   return true;
 }
 async function lootTake(i) {
+  if (_frozenBlock()) return;
   const st = _lootState;
   const it = st && st.items[i];
   if (!it || st.busy) return;
@@ -14859,6 +14935,7 @@ function _openPlaySpellBookModal(combatantId) {
 // individual with the finished pattern" implies you reach for the target
 // once you actually release it.
 async function atCastSpell(casterCid, spellName) {
+  if (_frozenBlock()) return;
   const spell = SPELLS.find(s => s.name === spellName);
   if (!spell) return;
   const ent = getEntity(casterCid);
@@ -14904,6 +14981,7 @@ let _castPendingRounds = 1;
 // Individual spells enter grab-style map targeting (mirrors Consume) so the
 // caster picks who receives it.
 async function atCompleteCast(casterCid, spellName) {
+  if (_frozenBlock()) return;
   _enchantCast = null; // a real cast - never inherits a cancelled item activation
   const c = atCombatants.find(x => x.id === casterCid);
   const startRound = c?.slots?.full?.startRound;
@@ -18594,6 +18672,7 @@ async function _awardXpToCharacter(characterId, amount) {
 }
 
 function atAcceptAction(combatantId) {
+  if (_frozenBlock()) return;
   // Players don't own turn order — relay Done to the GM, who advances
   if (!isGM()) {
     if (mapChannel) mapChannel.send({ type: 'broadcast', event: 'at-done',
@@ -18719,6 +18798,7 @@ let atModalSlot = null; // 'right' | 'left' | 'move'
 // Phase 2b: the per-slot modals are replaced by the unified action dialog
 // (atOpenActionDialog in panels.js). Kept as an alias for existing callers.
 async function atOpenSlotModal(combatantId, slot) {
+  if (_frozenBlock()) return;
   atModalTarget = combatantId;
   atModalSlot   = slot;
   atOpenActionDialog(combatantId, slot);
@@ -20174,6 +20254,7 @@ function subscribeMapRealtime() {
         if (typeof refreshUI === 'function') refreshUI(); // time-left readouts
         if (document.getElementById('game-clock-panel')) openGameClockPanel();
       }
+      if (payload.new.frozen != null) { _playFrozenOk = true; _setPlayFrozen(payload.new.frozen); }
       const newMapId = payload.new.active_map_id;
       if (newMapId !== activeMapId) {
         activeMapId = newMapId;
@@ -21831,6 +21912,7 @@ async function loadMapTokens(mapId) {
 // ── Token drag ────────────────────────────────────────────────────────────────
 function canMoveToken(t) {
   if (isGM()) return true;
+  if (_playFrozen) return false;
   return t.entity_type === 'character' && t.entity_id === currentCharacterId;
 }
 
@@ -21862,6 +21944,8 @@ function startTokenDrag(e, tokenId) {
   if (_aoeMyFlaggedToken(tokenId)) { e.preventDefault(); _aoePlayerSave(tokenId); return; }
   // In attack mode a token click selects the target
   if (attackMode) { e.preventDefault(); attackTokenClick(tokenId); return; }
+  // Frozen: a player's click only ever shows information.
+  if (_playIsFrozenForMe()) { e.preventDefault(); _tokenClickId = null; showTokenInfo(tokenId); return; }
 
   // During active combat, a player's own token only ever moves on their own
   // turn — off-turn, dragging is blocked outright (just shows info), same
@@ -22259,6 +22343,7 @@ function _whirlNext() {
 }
 
 function enterAttackMode(combatantId, weaponName, actionLabel, isRanged, rangeFt, aimed, heavy) {
+  if (_frozenBlock()) return;
   if (actionLabel === 'Loot') { isRanged = false; rangeFt = 0; } // (the dialog marks it ranged only so it ends the round)
   // A grenade is aimed at a spot on the map, not at a token - it uses the area-spell aiming instead.
   if (actionLabel === 'Throw Grenade') {
@@ -22379,6 +22464,7 @@ function _meleeGapFt(combId, target) {
 }
 
 function attackTokenClick(tokenId) {
+  if (_frozenBlock()) return;
   if (!attackMode) return false;
   const target = mapTokens[tokenId];
   if (!target) return false;
@@ -25276,6 +25362,7 @@ let pathPoints  = [];   // [{x,y}] in viewport coords
 let pathCharId  = null; // combatant id this path is for
 
 function enterPathMode(combatantId) {
+  if (_frozenBlock()) return;
   if (pathMode) exitPathMode();
   if (targetAimMode) exitTargetAimMode();
   pathMode   = true;
@@ -26034,6 +26121,7 @@ function pathMouseMove(e) {
 }
 
 async function pathCommit() {
+  if (_frozenBlock()) return;
   const combId = pathCharId;
   let feet = null;
 
@@ -26453,6 +26541,7 @@ function _doorNearest(vpX, vpY) {
 }
 
 async function toggleDoor(wallId) {
+  if (_frozenBlock()) return;
   const w = mapWalls.find(x => x.id === wallId);
   if (!w || !w.door) return;
   if (w.secret) { // hidden -> noticed -> open -> noticed
@@ -29740,6 +29829,7 @@ function _containerRefusal(token, looterRef) {
   return '';
 }
 function openContainer(tokenId, looterRef) {
+  if (_frozenBlock()) return;
   const token = mapTokens[tokenId];
   const why = _containerRefusal(token, looterRef);
   if (why) { showToast(why, 'warn'); return false; }
@@ -29797,6 +29887,7 @@ async function _containerAfterTake(st, c, tokenId) {
   refreshUI();
 }
 async function containerTake(i, all) {
+  if (_frozenBlock()) return;
   const st = _cLoot;
   if (!st || st.busy) return;
   const token = mapTokens[st.tokenId], c = _containerOf(token);
@@ -29819,6 +29910,7 @@ async function containerTake(i, all) {
   } finally { st.busy = false; }
 }
 async function containerTakeCoins() {
+  if (_frozenBlock()) return;
   const st = _cLoot;
   if (!st || st.busy) return;
   const token = mapTokens[st.tokenId], c = _containerOf(token);
@@ -30402,6 +30494,7 @@ async function _deleteMapPin(pinId) {
     <span id="play-title" class="mode-title">Grim Toll</span>
     <span id="play-active-map-name" style="font-size:0.76rem;color:var(--text-dim);margin-left:8px;font-style:italic;"></span>
     <span id="game-clock" onclick="openGameClockPanel()" style="display:none;align-items:center;margin-left:12px;padding:2px 10px;border:1px solid var(--border);border-radius:12px;font-size:0.76rem;color:var(--gold2);background:rgba(201,168,76,0.08);white-space:nowrap;"></span>
+    <span id="play-mode" onclick="toggleFrozen()" style="display:none;align-items:center;margin-left:8px;padding:2px 10px;border:1px solid var(--border);border-radius:12px;font-size:0.76rem;background:rgba(201,168,76,0.08);white-space:nowrap;"></span>
     <div id="play-actions" style="margin-left:auto;display:flex;gap:8px;align-items:center;">
       <button class="play-btn" style="margin-left:0;" onclick="openCampaignDiary()" title="Notes the whole party writes together">📖 Diary</button>
       <button id="player-notes-btn" class="play-btn" style="margin-left:0;display:none;" onclick="openCampaignNotesPanel()" title="Notes the GM has shared with the party">📓 Notes</button>
