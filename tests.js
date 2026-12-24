@@ -3958,3 +3958,23 @@ test('Spells', 'restore and damage values can come from the caster\'s stats', as
   const r = _spellsFromImport({ name: 'Wave', restoreToughness: 'intuition' });
   T.eq(r.errors, []); T.eq(r.spells[0].restoreToughness, 'Intuition');
 });
+
+test('Species', 'a species keeps its description and gives its innate abilities to everyone of that kind', async T => {
+  const saved = RACE_DATA['Testling'], ench = ENCHANTMENTS.slice();
+  T.stub('writeConfigToDisk', () => {}); T.stub('alert', () => {});
+  try {
+    ENCHANTMENTS.push({ name: 'Cat Eyes', kind: 'passive', effects: 'Night Vision +10' });
+    openSpeciesForm(null);
+    document.getElementById('smgr-name').value = 'Testling';
+    document.getElementById('smgr-description').value = 'Small and sharp-eyed.';
+    document.getElementById('smgr-innate-add').value = 'Cat Eyes'; addSpeciesInnate();
+    saveSpecies();
+    T.eq([RACE_DATA.Testling.description, RACE_DATA.Testling.innate], ['Small and sharp-eyed.', ['Cat Eyes']]);
+    const found = _entityEnchantItems({ species: 'Testling', stats: { Innate: ['Cat Eyes'] } }, true);
+    T.eq(found.map(x => [x.item, x.where]), [['Cat Eyes', 'innate']], 'once, even if also given personally');
+  } finally {
+    closeSpeciesForm(); replaceArrayContents(ENCHANTMENTS, ench);
+    if (saved) RACE_DATA.Testling = saved; else delete RACE_DATA.Testling;
+    buildCharSelects(); buildSpeciesManagerTable();
+  }
+});

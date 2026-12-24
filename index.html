@@ -1413,9 +1413,10 @@
             <input type="file" id="avatar-file-input" accept="image/*" onchange="onAvatarFileSelected(this)">
           </div>
           <div class="grid-2" style="margin-bottom:0">
+        <div id="species-info" style="display:none;grid-column:1/-1;order:99;font-size:0.82rem;color:var(--text-dim);font-style:italic;padding:8px 0 4px;"></div>
         <div class="field field-inline">
           <label>Species</label>
-          <select id="sel-race" onchange="recalc();applySpeciesDefaultAvatar()"></select>
+          <select id="sel-race" onchange="buildWornFields();recalc();applySpeciesDefaultAvatar()"></select>
         </div>
         <div class="field field-inline">
           <label>Body Type</label>
@@ -1629,6 +1630,11 @@
             <label for="smgr-monster-only" style="cursor:pointer;margin:0;">Monster only (not available to players)</label>
           </div>
         </div>
+
+        <div class="field" style="margin-bottom:12px;"><label>Description</label>
+          <textarea id="smgr-description" rows="3" style="width:100%;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px;font-family:var(--ui-font);" placeholder="Shown to players when they pick this species"></textarea></div>
+        <div class="field" style="margin-bottom:12px;"><label>Innate Abilities (every character and creature of this species has them)</label>
+          <div id="smgr-innate"></div></div>
 
         <!-- Only meaningful for a non-Humanoid Body Type — Humanoid creatures fight
              with held weapons (Loadout), not these. A creature spawned from this
@@ -7754,7 +7760,7 @@ function _entityEnchantItems(row, isChar) {
     if (!_equipRow(n)?.wearSlot) add(n, _itemEnchantName(n), 'held');
   }
   // Innate abilities: built into the creature or character, so there is no item to carry, lose or loot.
-  const innate = Array.isArray(row.stats?.Innate) ? row.stats.Innate : [];
+  const innate = [..._speciesInnateOf(row.species), ...(Array.isArray(row.stats?.Innate) ? row.stats.Innate : [])];
   for (const n of new Set(innate)) add(n, n, 'innate');
   return out;
 }
@@ -7794,7 +7800,7 @@ function calcAttributesWithEnchants(attrs) {
   if (_armorModsAny(mods)) attrs = _applyArmorMods(Object.assign({}, attrs), mods); // worn armor: vision, hearing, dexterity, coordination
   if (!ENCHANTMENTS.length) return attrs;
   const equipment = [...document.querySelectorAll('#equip-list tr')].map(tr => ({ name: tr.cells[0].textContent, qty: parseInt(tr.cells[1].textContent) || 1 }));
-  const row = { equipment, held_items: getHeldItems(), stats: { ArmorOwned: _ownedArmorPieces(), ArmorEquipped: getEquippedArmorIds(), Worn: { ...characterWorn }, Innate: [...characterInnate] } };
+  const row = { species: document.getElementById('sel-race')?.value, equipment, held_items: getHeldItems(), stats: { ArmorOwned: _ownedArmorPieces(), ArmorEquipped: getEquippedArmorIds(), Worn: { ...characterWorn }, Innate: [...characterInnate] } };
   const out = Object.assign({}, attrs), seen = new Set();
   for (const x of _entityEnchantItems(row, true)) {
     if (x.ench.kind === 'active' || seen.has(x.ench.name)) continue;
@@ -7950,12 +7956,14 @@ function buildInnateFields() {
   const box = document.getElementById('innate-fields');
   if (!box) return;
   const gm = isGM();
-  const rows = characterInnate.map(n => {
+  showSpeciesInfo();
+  const fromSpecies = _speciesInnateOf(document.getElementById('sel-race')?.value);
+  const rows = [...new Set([...fromSpecies, ...characterInnate])].map(n => {
     const e = _enchantByName(n);
     const info = e ? _enchantSummary(e) : 'no longer in Game Config > Enchantments';
-    return `<div class="ps-row"><span class="ps-label">✨ ${_paEsc(n)}</span><span class="ps-val" title="${_paEsc(e?.description || '')}">${_paEsc(info)}${gm ? ` <button class="btn danger" style="padding:1px 7px;margin-left:6px;" title="Remove this ability" onclick="removeInnate(this.dataset.n)" data-n="${_paEsc(n)}">✕</button>` : ''}</span></div>`;
+    return `<div class="ps-row"><span class="ps-label">✨ ${_paEsc(n)}</span><span class="ps-val" title="${_paEsc(e?.description || '')}">${_paEsc(info)}${fromSpecies.includes(n) ? ' <span style="color:var(--text-dim);">(species)</span>' : gm ? ` <button class="btn danger" style="padding:1px 7px;margin-left:6px;" title="Remove this ability" onclick="removeInnate(this.dataset.n)" data-n="${_paEsc(n)}">✕</button>` : ''}</span></div>`;
   }).join('');
-  const choices = ENCHANTMENTS.filter(e => !characterInnate.includes(e.name));
+  const choices = ENCHANTMENTS.filter(e => !characterInnate.includes(e.name) && !fromSpecies.includes(e.name));
   const add = gm ? `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;max-width:520px;">
       <select id="innate-add" style="flex:1;"><option value="">— Add an ability —</option>${choices.map(e => `<option value="${_paEsc(e.name)}">${_paEsc(e.name)} (${e.kind === 'active' ? 'activated' : 'passive'})</option>`).join('')}</select>
       <button class="btn" onclick="addInnate()">Add</button></div>` : '';
@@ -8021,7 +8029,7 @@ function buildWornFields() {
     const e = _enchantByName(_armorPieceEnchantName(inst)); if (e) rows.push([inst.name, e, 'worn']);
   }
   for (const sl of WEAR_SLOTS) { const n = characterWorn[sl.key]; const e = carried.includes(n) ? _enchantByName(_equipRow(n)?.enchant) : null; if (e) rows.push([n, e, 'worn']); }
-  for (const n of new Set(characterInnate)) { const e = _enchantByName(n); if (e) rows.push([n, e, 'innate']); }
+  for (const n of new Set([..._speciesInnateOf(document.getElementById('sel-race')?.value), ...characterInnate])) { const e = _enchantByName(n); if (e) rows.push([n, e, 'innate']); }
   const held = typeof getHeldItems === 'function' ? (getHeldItems() || {}) : {};
   for (const n of new Set([held.right, held.left].filter(Boolean))) { const e = _equipRow(n)?.wearSlot ? null : _enchantByName(_itemEnchantName(n)); if (e) rows.push([n, e, 'held']); }
   sum.innerHTML = rows.length ? `<h3 style="margin-bottom:6px;">Active Enchantments</h3>` + rows.map(([n, e, w]) =>
@@ -8073,6 +8081,7 @@ function saveEnchant() {
   // Renaming keeps the items that carry it attached.
   const oldName = editingEnchantIndex !== null ? ENCHANTMENTS[editingEnchantIndex].name : null;
   if (oldName && oldName !== name) [...EQUIPMENT, ...ARMOR_PIECES, ...MELEE_WEAPONS, ...RANGED_WEAPONS].forEach(it => { if (it.enchant === oldName) it.enchant = name; });
+  if (oldName && oldName !== name) Object.values(RACE_DATA).forEach(r => { if (Array.isArray(r.innate)) r.innate = r.innate.map(n => n === oldName ? name : n); });
   if (editingEnchantIndex !== null) ENCHANTMENTS[editingEnchantIndex] = row; else ENCHANTMENTS.push(row);
   writeConfigToDisk();
   closeEnchantForm();
@@ -8084,6 +8093,7 @@ function deleteEnchant(index) {
   closeEnchantForm();
   ENCHANTMENTS.splice(index, 1);
   [...EQUIPMENT, ...ARMOR_PIECES, ...MELEE_WEAPONS, ...RANGED_WEAPONS].forEach(it => { if (it.enchant === row.name) it.enchant = ''; });
+  Object.values(RACE_DATA).forEach(r => { if (Array.isArray(r.innate)) r.innate = r.innate.filter(n => n !== row.name); });
   writeConfigToDisk();
   buildEnchantManagerTable();
 }
@@ -9092,6 +9102,40 @@ function _buildSpeciesAttrInputs() {
   });
 }
 
+// Species description and innate abilities (enchantment names, like a character's own innate abilities).
+var _speciesInnate = []; // the form's working list
+function _speciesInnateOf(species) { const list = RACE_DATA[species]?.innate; return Array.isArray(list) ? list.filter(n => typeof n === 'string') : []; }
+function _buildSpeciesInnateInput() {
+  const box = document.getElementById('smgr-innate');
+  if (!box) return;
+  const rows = _speciesInnate.map(n => {
+    const e = _enchantByName(n);
+    return `<div class="ps-row"><span class="ps-label">✨ ${_paEsc(n)}</span><span class="ps-val">${_paEsc(e ? _enchantSummary(e) : 'no longer in Enchantments')}
+      <button class="btn danger" style="padding:1px 7px;margin-left:6px;" title="Remove this ability" onclick="removeSpeciesInnate(this.dataset.n)" data-n="${_paEsc(n)}">✕</button></span></div>`;
+  }).join('');
+  const choices = ENCHANTMENTS.filter(e => !_speciesInnate.includes(e.name));
+  box.innerHTML = rows + `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;max-width:520px;">
+    <select id="smgr-innate-add" style="flex:1;"><option value="">— Add an ability —</option>${choices.map(e => `<option value="${_paEsc(e.name)}">${_paEsc(e.name)} (${e.kind === 'active' ? 'activated' : 'passive'})</option>`).join('')}</select>
+    <button class="btn" onclick="addSpeciesInnate()">Add</button></div>`;
+}
+function addSpeciesInnate() {
+  const sel = document.getElementById('smgr-innate-add');
+  if (!sel || !sel.value || _speciesInnate.includes(sel.value)) return;
+  _speciesInnate.push(sel.value); _buildSpeciesInnateInput();
+}
+function removeSpeciesInnate(name) { _speciesInnate = _speciesInnate.filter(n => n !== name); _buildSpeciesInnateInput(); }
+// The chosen species' description and abilities, under the Species picker.
+function showSpeciesInfo() {
+  const box = document.getElementById('species-info');
+  if (!box) return;
+  const species = document.getElementById('sel-race')?.value;
+  const text = RACE_DATA[species]?.description || '';
+  const names = _speciesInnateOf(species);
+  box.style.display = text || names.length ? 'block' : 'none';
+  box.innerHTML = (text ? `<div style="white-space:pre-wrap;">${_paEsc(text)}</div>` : '')
+    + (names.length ? `<div style="margin-top:4px;color:var(--gold2);">✨ ${names.map(n => `<span title="${_paEsc(_enchantByName(n)?.description || '')}">${_paEsc(n)}</span>`).join(', ')}</div>` : '');
+}
+
 function openSpeciesForm(name) {
   _speciesEditName = name;
   _buildSpeciesAttrInputs();
@@ -9106,6 +9150,9 @@ function openSpeciesForm(name) {
   document.getElementById('smgr-body-type').value    = d.BodyType ?? 'Humanoid';
   document.getElementById('smgr-monster-only').checked = !!d.monsterOnly;
   _setSpeciesAvatarPreview(d.avatarUrl || '');
+  document.getElementById('smgr-description').value = d.description || '';
+  _speciesInnate = [..._speciesInnateOf(name)];
+  _buildSpeciesInnateInput();
 
   SPECIES_ATTR_FIELDS.forEach(f => {
     const el = document.getElementById('smgr-attr-' + f.raceKey);
@@ -9194,6 +9241,8 @@ function saveSpecies() {
     entry[s.raceKey] = document.getElementById('smgr-natural-' + s.key)?.value || '';
   });
 
+  entry.description = _cleanSpellText(document.getElementById('smgr-description').value.trim());
+  entry.innate = [..._speciesInnate];
   if (isRename) delete RACE_DATA[oldName];
   RACE_DATA[nameInput] = entry;
   buildCharSelects();
@@ -9872,7 +9921,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261223f';
+const VERSION = 'v0.1.20261224a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
