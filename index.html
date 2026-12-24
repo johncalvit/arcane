@@ -2154,9 +2154,10 @@
           <div class="field"><label>Shield Multiplier</label><input type="text" id="spf-shieldmult" placeholder="e.g. 5 - attacker's hit chance drops by attribute x this"></div>
           <div class="field"><label>Shield Nullifies</label><input type="text" id="spf-nullifies" placeholder="e.g. shock, quint - slash, pierce, crush, burn, shock, freeze, corrode, quint"></div>
           <div class="field"><label>Obstacle HP (Creation spells)</label><input type="text" id="spf-obstaclehp" placeholder="e.g. 200 — a Line obstacle this durable, blocking vision+movement, until destroyed or unmaintained"></div>
-          <div class="field"><label>Restore Toughness</label><input type="text" id="spf-toughness" placeholder="0"></div>
-          <div class="field"><label>Restore Stamina</label><input type="text" id="spf-stamina" placeholder="0"></div>
-          <div class="field"><label>Restore Blood</label><input type="text" id="spf-blood" placeholder="0"></div>
+          <div class="field" title="A number, or one of the caster's stats: the spell restores that much"><label>Restore Toughness</label><input type="text" id="spf-toughness" list="spf-stat-list" placeholder="0, or e.g. Intuition"></div>
+          <div class="field" title="A number, or one of the caster's stats: the spell restores that much"><label>Restore Stamina</label><input type="text" id="spf-stamina" list="spf-stat-list" placeholder="0, or e.g. Intuition"></div>
+          <div class="field" title="A number, or one of the caster's stats: the spell restores that much"><label>Restore Blood</label><input type="text" id="spf-blood" list="spf-stat-list" placeholder="0, or e.g. Intuition"></div>
+          <datalist id="spf-stat-list"><option>Logic</option><option>Intuition</option><option>Knowledge</option><option>Social Skills</option><option>Power</option><option>Toughness</option><option>Stamina</option><option>Quintessence</option></datalist>
           <div class="field"><label>Clears (conditions)</label><input type="text" id="spf-clears" placeholder="e.g. bleeding, stunned"></div>
           <div class="field"><label>Sets Condition</label><input type="text" id="spf-setscondition" placeholder="e.g. obscured"></div>
           <div class="field"><label>Secondary Chance % (Attack, on hit)</label><input type="text" id="spf-secondarychance" placeholder="e.g. 60 — rolled like Bleeding; blank/100 = guaranteed"></div>
@@ -4023,7 +4024,7 @@ function _spellDetailCardHTML(spell) {
       ${spell.castingTime ? `<div class="ps-row"><span class="ps-label">Casting Time</span><span class="ps-val">${_paEsc(String(spell.castingTime))} s</span></div>` : ''}
       ${spell.targetType ? `<div class="ps-row"><span class="ps-label">Target</span><span class="ps-val">${_paEsc(spell.targetType)}</span></div>` : ''}
       ${spell.saveFormula ? `<div class="ps-row"><span class="ps-label">Save</span><span class="ps-val">${_paEsc(spell.saveFormula)}</span></div>` : ''}
-      ${spell.restoreToughness || spell.restoreStamina || spell.restoreBlood ? `<div class="ps-row"><span class="ps-label">Restores</span><span class="ps-val">${[['Toughness', spell.restoreToughness], ['Stamina', spell.restoreStamina], ['Blood', spell.restoreBlood]].filter(r => r[1]).map(r => r[0] + ' ' + r[1]).join(', ')}</span></div>` : ''}
+      ${spell.restoreToughness || spell.restoreStamina || spell.restoreBlood ? `<div class="ps-row"><span class="ps-label">Restores</span><span class="ps-val">${[['Toughness', spell.restoreToughness], ['Stamina', spell.restoreStamina], ['Blood', spell.restoreBlood]].filter(r => r[1]).map(r => r[0] + ' ' + _spellRestoreText(r[1])).join(', ')}</span></div>` : ''}
       ${spell.setsCondition ? `<div class="ps-row"><span class="ps-label">Condition</span><span class="ps-val">${_paEsc(spell.setsCondition)}</span></div>` : ''}
       ${spell.buffAttr ? `<div class="ps-row"><span class="ps-label">Buff</span><span class="ps-val">${_paEsc(spell.buffAttr)} +${_paEsc(String(spell.buffAmount))}${spell.buffMinutes ? ' for ' + _paEsc(_fxDurLabel(spell.buffMinutes)) : ''}</span></div>` : ''}
       ${spell.maintained ? `<div class="ps-row"><span class="ps-label">Duration</span><span class="ps-val">Until the caster stops</span></div>`
@@ -8371,9 +8372,9 @@ function openSpellForm(index, copyFrom) {
   document.getElementById('spf-shieldmult').value      = row && row.shieldMult ? row.shieldMult : '';
   document.getElementById('spf-nullifies').value       = row ? (row.nullifies || '') : '';
   document.getElementById('spf-obstaclehp').value      = row && row.obstacleHp ? row.obstacleHp : '';
-  document.getElementById('spf-toughness').value       = row ? row.restoreToughness : '';
-  document.getElementById('spf-stamina').value         = row ? row.restoreStamina : '';
-  document.getElementById('spf-blood').value           = row ? row.restoreBlood : '';
+  document.getElementById('spf-toughness').value = row ? (_spellStatDef(row.restoreToughness)?.label || row.restoreToughness || 0) : '';
+  document.getElementById('spf-stamina').value = row ? (_spellStatDef(row.restoreStamina)?.label || row.restoreStamina || 0) : '';
+  document.getElementById('spf-blood').value = row ? (_spellStatDef(row.restoreBlood)?.label || row.restoreBlood || 0) : '';
   document.getElementById('spf-clears').value          = row ? (row.clears || '') : '';
   document.getElementById('spf-setscondition').value   = row ? (row.setsCondition || '') : '';
   document.getElementById('spf-secondarychance').value = row && row.secondaryChance ? row.secondaryChance : '';
@@ -8447,9 +8448,9 @@ function saveSpell() {
     shieldMult: parseFloat(document.getElementById('spf-shieldmult').value) || 0,
     nullifies: document.getElementById('spf-nullifies').value.trim().toLowerCase(),
     obstacleHp: parseFloat(document.getElementById('spf-obstaclehp').value) || 0,
-    restoreToughness: parseFloat(document.getElementById('spf-toughness').value) || 0,
-    restoreStamina: parseFloat(document.getElementById('spf-stamina').value) || 0,
-    restoreBlood: parseFloat(document.getElementById('spf-blood').value) || 0,
+    restoreToughness: _parseSpellRestore(document.getElementById('spf-toughness').value),
+    restoreStamina: _parseSpellRestore(document.getElementById('spf-stamina').value),
+    restoreBlood: _parseSpellRestore(document.getElementById('spf-blood').value),
     clears: document.getElementById('spf-clears').value.trim(),
     setsCondition: document.getElementById('spf-setscondition').value.trim(),
     secondaryChance: parseFloat(document.getElementById('spf-secondarychance').value) || 0,
@@ -8460,6 +8461,7 @@ function saveSpell() {
     durationUnit: document.getElementById('spf-duru').value || '',
     description: document.getElementById('spf-description').value.trim(),
   };
+  if (SPELL_RESTORE_FIELDS.some(k => row[k] === null)) { showToast('A Restore box takes a number or a stat name, such as Intuition.', 'error'); return; }
   if (editingSpellIndex !== null) {
     SPELLS[editingSpellIndex] = _cleanSpell(row);
   } else {
@@ -8493,6 +8495,34 @@ const SPELL_IMPORT_CHOICES = {
   spellType: ['Attack', 'Buff/Debuff', 'Control', 'Creation', 'Defense', 'Summon/Transport'],
   castFx: ['', 'hand', 'illusion', 'none'],
 };
+// ── Spell values taken from the caster ──
+// A restore value is a number, or the name of one of the caster's stats ("Intuition"); the damage cap can come from a
+// stat too (Damage Stat). Stats are named by label or key ("Manual Dexterity" or ManualDex).
+const SPELL_RESTORE_FIELDS = ['restoreToughness', 'restoreStamina', 'restoreBlood'];
+function _spellStatDef(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return n ? ATTRIBUTES.find(a => a.key.toLowerCase() === n || a.label.toLowerCase() === n) || null : null;
+}
+function _spellStatValue(name, ent) {
+  const def = _spellStatDef(name);
+  return def ? Math.max(0, Math.round(ent?.attrs?.[def.key] || 0)) : 0;
+}
+// What was typed -> what is stored: a number, a stat key, or null when it is neither.
+function _parseSpellRestore(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return 0;
+  const n = Number(t);
+  if (Number.isFinite(n)) return n;
+  return _spellStatDef(t)?.key || null;
+}
+function _spellRestoreAmount(v, casterEnt) {
+  const parsed = _parseSpellRestore(v);
+  return typeof parsed === 'number' ? parsed : parsed ? _spellStatValue(parsed, casterEnt) : 0;
+}
+function _spellRestoreText(v) {
+  const def = typeof v === 'string' ? _spellStatDef(v) : null;
+  return def ? `${def.label} (caster's)` : String(v);
+}
 function _spellNameKey(name) { return String(name || '').trim().toLowerCase(); }
 // File contents -> { spells: [normalized spell], errors: [text] }. Never throws on a bad entry: it is reported and skipped.
 function _spellsFromImport(data) {
@@ -8510,7 +8540,10 @@ function _spellsFromImport(data) {
     const sp = Object.assign({}, SPELL_FIELD_DEFAULTS, raw, { name });
     const bad = [];
     for (const [k, def] of Object.entries(SPELL_FIELD_DEFAULTS)) {
-      if (typeof def === 'number') {
+      if (SPELL_RESTORE_FIELDS.includes(k)) {
+        const v = _parseSpellRestore(sp[k]);
+        if (v === null) bad.push(`${k} should be a number or a stat name`); else sp[k] = v;
+      } else if (typeof def === 'number') {
         if (sp[k] === '' || sp[k] == null) { sp[k] = 0; continue; }
         const n = Number(sp[k]);
         if (Number.isFinite(n)) sp[k] = n; else bad.push(`${k} should be a number`);
@@ -9839,7 +9872,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261223e';
+const VERSION = 'v0.1.20261223f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -16336,7 +16369,7 @@ async function _lockOnAtTurnEnd(combatantId) {
     return;
   }
   const atkPower = casterEnt?.attrs?.Power || 1;
-  const dmgCap = spell.damageMax || (spell.damageStat ? Math.round(casterEnt?.attrs?.[spell.damageStat] || 0) : 10);
+  const dmgCap = spell.damageMax || (spell.damageStat ? _spellStatValue(spell.damageStat, casterEnt) : 10);
   const row = targetTok.entity_type === 'character' ? playCharCache[targetTok.entity_id] : sessionCreatureCache[targetTok.entity_id];
   const bodyType = row?.body_type || 'Humanoid';
   const hitPart = rollHitLocation(bodyType);
@@ -16573,7 +16606,7 @@ async function _applyAoeFailure(casterEnt, spell, ent, token, opts = {}) {
   } else if (spell.drainAttribute) {
     effectText = await _applyAttributeDrain(spell, ent, token);
   } else {
-    const dmgCap = spell.damageMax || (spell.damageStat ? Math.round(casterEnt.attrs[spell.damageStat] || 0) : 0);
+    const dmgCap = spell.damageMax || (spell.damageStat ? _spellStatValue(spell.damageStat, casterEnt) : 0);
     if (dmgCap > 0) {
       // No called shot for an area effect — falls back to this body type's
       // own "main body" slot (Torso for most, Body/Trunk/Abdomen for types
@@ -16658,10 +16691,14 @@ async function _applySpellEffectToTarget(spell, targetRef, opts = {}) {
   const bMax = _bloodMax(tMax, ent.baseAttrs._bloodMult);
   const wasUnconscious = ent.conditions.has('unconscious');
   const wasDead = ent.conditions.has('dead');
+  const [rT, rS, rB] = SPELL_RESTORE_FIELDS.map(k => _spellRestoreAmount(spell[k], opts.casterEnt));
+  const fromStat = [['Toughness', 'restoreToughness', rT], ['Stamina', 'restoreStamina', rS], ['Blood', 'restoreBlood', rB]]
+    .filter(([, k]) => _spellStatDef(spell[k])).map(([name, k, n]) => `${n} ${name} (${_spellStatDef(spell[k]).label})`);
+  if (fromStat.length) logCombat(`${spell.name} restores ${fromStat.join(', ')} to ${ent.name}.`, 'good');
   const newDamage = {
-    toughness:    Math.max(0, Math.min(tMax, (ent.damage.toughness || 0) - (spell.restoreToughness || 0))),
-    stamina:      Math.max(0, Math.min(sMax, (ent.damage.stamina   || 0) - (spell.restoreStamina   || 0))),
-    blood:        Math.max(0, Math.min(bMax, (ent.damage.blood     || 0) - (spell.restoreBlood     || 0))),
+    toughness:    Math.max(0, Math.min(tMax, (ent.damage.toughness || 0) - rT)),
+    stamina:      Math.max(0, Math.min(sMax, (ent.damage.stamina   || 0) - rS)),
+    blood:        Math.max(0, Math.min(bMax, (ent.damage.blood     || 0) - rB)),
     quintessence: ent.damage.quintessence || 0,
   };
   await updateEntity(targetRef, { damage: newDamage });
@@ -17242,7 +17279,7 @@ async function _resolveSpellAttack(casterEnt, spell, targetToken, castThreshold)
   const atkPower = casterEnt.attrs.Power || 1;
   // A web does no damage: without this a damage-less spell would fall back to the default cap of 10.
   const dmgCap   = spell.setsCondition === 'webbed' && !spell.damageMax && !spell.damageStat ? 0
-    : spell.damageMax || (spell.damageStat ? Math.round(casterEnt.attrs[spell.damageStat] || 0) : 10);
+    : spell.damageMax || (spell.damageStat ? _spellStatValue(spell.damageStat, casterEnt) : 10);
   // _applyDamageAfterHit's roll is atkPower × maxPowerMod — pick maxPowerMod
   // so that product cancels back down to exactly dmgCap regardless of the
   // caster's actual Power, reusing that function unmodified for the roll.
@@ -17845,7 +17882,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
       // A spell's restore/clears/buff fields still apply unconditionally on
       // a hit; its secondary CONDITION (setsCondition) is now rolled above,
       // inside _runHitEffects, same as bleeding — so skip it here.
-      if (ctx.spell && finalDamage > 0 && !baseNull) await _applySpellEffectToTarget(ctx.spell, ref, { skipCondition: true });
+      if (ctx.spell && finalDamage > 0 && !baseNull) await _applySpellEffectToTarget(ctx.spell, ref, { casterEnt: getEntity(ctx.attackerCombatantId), skipCondition: true });
       // Downed state — re-read in case an effect shifted Blood
       const downed = await _checkDownedState(targetTokenId, getEntity(ref));
       if (downed === 'dead' && dmgEl)

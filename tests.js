@@ -3944,3 +3944,17 @@ test('Possessions', 'the playsheet armor table shows what each location stops', 
   T.eq(cells(0)[0], String(getArmorDR('Iron Chainmail', 'slash'))); T.eq(cells(0)[8], '7%');
   T.ok(cells(1).every(v => v === '–'), 'bare: nothing stopped');
 });
+
+test('Spells', 'restore and damage values can come from the caster\'s stats', async T => {
+  const caster = { attrs: { Intuition: 13, ManualDex: 9 } };
+  T.eq(_parseSpellRestore('intuition'), 'Intuition'); T.eq(_parseSpellRestore('5'), 5); T.eq(_parseSpellRestore(''), 0); T.eq(_parseSpellRestore('charm'), null);
+  T.eq(_spellRestoreAmount('Intuition', caster), 13); T.eq(_spellRestoreAmount(4, caster), 4);
+  T.eq(_spellStatValue('Manual Dexterity', caster), 9, 'the Damage Stat list uses labels');
+  let wrote = null;
+  T.stub('getEntity', () => ({ name: 'Bo', attrs: {}, baseAttrs: { Toughness: 30, Stamina: 20 }, damage: { toughness: 20 }, conditions: new Set() }));
+  T.stub('updateEntity', async (ref, p) => { wrote = p; }); T.stub('logCombat', () => {});
+  await _applySpellEffectToTarget({ name: 'Healing Wave', restoreToughness: 'Intuition' }, 'creature::x', { casterEnt: caster });
+  T.eq(wrote.damage.toughness, 7);
+  const r = _spellsFromImport({ name: 'Wave', restoreToughness: 'intuition' });
+  T.eq(r.errors, []); T.eq(r.spells[0].restoreToughness, 'Intuition');
+});
