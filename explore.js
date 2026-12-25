@@ -157,18 +157,27 @@ async function _exRest(moved) {
     await recoverStamina(t.entity_type === 'character' ? 'character' : 'creature', t.entity_id, 1);
   }
 }
-// Bleeding and disease drain as they do each combat round.
+// Bleeding, disease and poison drain as they do each combat round.
 async function _exLastingHarm() {
   for (const t of Object.values(mapTokens || {})) {
     if (t.entity_type === 'item') continue;
     const conds = getConditions(t.id);
     if (conds.has('dead')) continue;
     const loss = (conds.has('bleeding') ? _bleedRate(conds) : 0) + (conds.has('diseased') ? _DISEASE_RATE : 0);
-    if (!loss) continue;
-    const ent = getEntity(_tokenCid(t));
+    const poisoned = conds.has('poisoned');
+    if (!loss && !poisoned) continue;
+    let ent = getEntity(_tokenCid(t));
     if (!ent) continue;
-    await applyBloodLoss(ent, loss);
-    logCombat(`${ent.name || t.label} loses ${loss} Blood.`, 'dmg');
+    if (loss) {
+      await applyBloodLoss(ent, loss);
+      logCombat(`${ent.name || t.label} loses ${loss} Blood.`, 'dmg');
+      ent = getEntity(_tokenCid(t));
+    }
+    if (poisoned && ent) {
+      await applyPoisonTick(ent);
+      logCombat(`${ent.name || t.label} loses ${_POISON_TOUGHNESS} Toughness and ${_POISON_BLOOD} Blood to poison.`, 'dmg');
+      await _checkDownedState(t.id, getEntity(_tokenCid(t)));
+    }
   }
 }
 

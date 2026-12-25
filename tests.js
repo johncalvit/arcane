@@ -3978,3 +3978,15 @@ test('Species', 'a species keeps its description and gives its innate abilities 
     buildCharSelects(); buildSpeciesManagerTable();
   }
 });
+
+test('Conditions', 'poison drains Toughness and Blood together and gets easier to shake off', async T => {
+  T.map(); T.token('p', 5, 5);
+  let wrote = null;
+  T.stub('updateEntity', async (ref, p) => { wrote = p; }); T.stub('_wakeOnHurt', async () => {});
+  await applyPoisonTick({ ref: 'creature::p', baseAttrs: { Toughness: 12 }, damage: { toughness: 3, blood: 2 } });
+  T.eq([wrote.damage.toughness, wrote.damage.blood], [4, 3]);
+  const conds = new Set(['poisoned']); _markPoisonStart(conds);
+  T.ok([...conds].some(c => c.startsWith('poisonsince:')), 'start round recorded however it was applied');
+  T.ok(CONDITION_DEFS.some(d => d.key === 'poisoned') && HIT_EFFECTS.some(e => e.key === 'poisoned'));
+  T.eq(_parseEnchantEffects('').attrs.length, 0);
+});

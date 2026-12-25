@@ -1510,6 +1510,7 @@ function _dlgRender(body) {
   if (conds.has('bleeding'))    recoverable.push({ key: 'bleeding',    label: 'Stanch Bleeding' });
   if (conds.has('slowed'))      recoverable.push({ key: 'slowed',      label: 'Shake Off Slow' });
   if (conds.has('webbed'))      recoverable.push({ key: 'webbed',      label: 'Break Free' });
+  if (conds.has('poisoned'))    recoverable.push({ key: 'poisoned',    label: 'Fight Off Poison' });
   if (conds.has('corroding'))   recoverable.push({ key: 'corroding',   label: 'Neutralize Acid' });
   if (conds.has('burning'))     recoverable.push({ key: 'burning',     label: 'Quench Flame' });
   if (conds.has('diseased'))    recoverable.push({ key: 'diseased',    label: 'Fight Off Disease' });

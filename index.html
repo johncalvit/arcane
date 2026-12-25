@@ -7698,7 +7698,7 @@ function _enchantSummary(e) {
 // "Noise -50%, Night Vision +5" -> { attrs:[{key,amt,pct}], noisePct, bad:[unparsed parts] }
 const _enchFxCache = {};
 const _ENCH_ELEMENTS = { burn: 'burn', fire: 'burn', shock: 'shock', lightning: 'shock', freeze: 'freeze', frost: 'freeze', cold: 'freeze', corrode: 'corrode', acid: 'corrode' };
-const _ENCH_CONDS = { bleeding: 'bleeding', bleed: 'bleeding', burning: 'burning', corroding: 'corroding', slowed: 'slowed', slow: 'slowed', stunned: 'stunned', stun: 'stunned', blinded: 'blinded', paralyzed: 'paralyzed' };
+const _ENCH_CONDS = { bleeding: 'bleeding', bleed: 'bleeding', burning: 'burning', corroding: 'corroding', poisoned: 'poisoned', poison: 'poisoned', slowed: 'slowed', slow: 'slowed', stunned: 'stunned', stun: 'stunned', blinded: 'blinded', paralyzed: 'paralyzed' };
 function _parseEnchantEffects(str) {
   str = String(str || '');
   if (_enchFxCache[str]) return _enchFxCache[str];
@@ -9921,7 +9921,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261224b';
+const VERSION = 'v0.1.20261224c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12166,6 +12166,8 @@ const CONDITION_DEFS = [
     desc:'Losing 1 to 3 Blood each round (deeper and repeated wounds bleed faster). Blood lost also weakens every physical stat but Toughness by that same % (restored as Blood heals). Clear the condition (or bind wounds) to stop.' },
   { key:'diseased',    label:'Diseased',    icon:'🤢', color:'#9aa63a', noArt:true,
     desc:'Sick: loses 1 Blood each combat round (which also weakens every physical stat but Toughness). Fight it off with a Toughness roll (uses your turn; the odds don\'t improve), or be cured by a spell or potion that clears it.' },
+  { key:'poisoned',    label:'Poisoned',    icon:'🐍', color:'#a86adf', noArt:true,
+    desc:'Poisoned: loses 1 Toughness and 1 Blood each round. Shake it off with a Toughness roll that gets easier each round, or be cured by a spell or potion that clears it.' },
   { key:'deafened',    label:'Deafened',    icon:'🔇', color:'#888888',
     desc:'Cannot hear.' },
   { key:'held',        label:'Held',        icon:'✊', color:'#d98c40',
@@ -12297,10 +12299,11 @@ async function setCondition(tokenId, condition, active, opts) {
   // Clearing a visible condition also sweeps its hidden sub-markers, so e.g.
   // clearing Slow restores full speed and clearing Stun resets its save counter.
   if (!active) {
-    const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
+    const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', poisoned: 'poisonsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
     if (condition === 'bleeding') for (const c of [...current]) if (c.startsWith('bleedrate:')) current.delete(c);
   }
+  _markPoisonStart(current);
   _dropStunIfDown(current);
   const newConds = [...current];
   t.conditions = newConds;
@@ -12339,12 +12342,13 @@ async function setConditions(tokenId, changes) {
   for (const [condition, active] of changes) {
     if (active) { current.add(condition); if (condition === 'burning') _burnAwayWeb(current); continue; }
     current.delete(condition);
-    const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
+    const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', poisoned: 'poisonsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
     if (condition === 'bleeding') for (const c of [...current]) if (c.startsWith('bleedrate:')) current.delete(c);
   }
   const asleepChange = changes.filter(c => c[0] === 'asleep').pop();
   if (asleepChange) _linkAsleep(tokenId, current, !!asleepChange[1]);
+  _markPoisonStart(current);
   _dropStunIfDown(current);
   const newConds = [...current];
   t.conditions = newConds;
@@ -13462,6 +13466,10 @@ function _woundBleed(damage, toughnessMax) { const f = damage / toughnessMax; re
 // Blood per round for a bleeding token (the 'bleedrate:N' marker; none = 1).
 function _bleedRate(conds) { const m = [...conds].find(c => c.startsWith('bleedrate:')); return m ? Math.min(_BLEED_MAX, Math.max(1, parseInt(m.slice(10), 10) || 1)) : 1; }
 const _DISEASE_RATE = 1; // Blood lost per round while diseased
+const _POISON_TOUGHNESS = 1, _POISON_BLOOD = 1; // lost per round while poisoned
+function _markPoisonStart(conds) {
+  if (conds.has('poisoned') && ![...conds].some(c => c.startsWith('poisonsince:'))) conds.add('poisonsince:' + _atSharedRound());
+}
 
 // Location-effect chance modifiers by damage type (0 = that type can't cause it).
 // Base chance is damage÷maxToughness (same as bleeding); this multiplies it.
@@ -14351,6 +14359,13 @@ const HIT_EFFECTS = [
     deathMsg: 'died of disease',
   },
   {
+    // Poison: drains Toughness and Blood together; only set directly (a spell, an enchantment or the GM).
+    key: 'poisoned', label: 'Poisoned', icon: '🐍',
+    gate: () => false,
+    onTick: async ent => { await applyPoisonTick(ent); },
+    deathMsg: 'died of poison',
+  },
+  {
     // Acid Shower's residual burn — a plain damage-over-time tick, no onHit
     // of its own since the condition is only ever set directly (by the AOE
     // save resolver), never rolled off a hit like Bleeding. gate:()=>false
@@ -14754,6 +14769,7 @@ function _recoverTarget(ent, tokenId, effectKey) {
     bleeding:  { since: 'bleedsince:',   stat: 'Toughness' },
     slowed:    { since: 'slowsince:',    stat: 'Power' },
     corroding: { since: 'corrodesince:', stat: 'Toughness' },
+    poisoned:  { since: 'poisonsince:',  stat: 'Toughness' },
     burning:   { since: 'burnsince:',    stat: 'Toughness' },
   }[effectKey];
   if (!cfg) return { pct: 0, rounds: 1 };
@@ -14816,6 +14832,7 @@ async function atResolveRecovery(combatantId, effectKey, endsTurn) {
     bleeding:  { label: 'Stanch Bleeding' },
     slowed:    { label: 'Shake Off Slow' },
     corroding: { label: 'Neutralize Acid' },
+    poisoned:  { label: 'Fight Off Poison' },
     burning:   { label: 'Quench Flame' },
     webbed:    { label: 'Break Free' },
     diseased:  { label: 'Fight Off Disease' },
@@ -16698,7 +16715,7 @@ async function _applyAoeFailure(casterEnt, spell, ent, token, opts = {}) {
 // shared by guaranteed spell effects (_applySpellEffectToTarget) and the
 // chance-rolled 'spell-secondary' HIT_EFFECTS entry below.
 async function _applySpellCondition(tokenId, conditionKey, casterEnt, spell) {
-  const wanted = /^disease$/i.test(conditionKey) ? 'diseased' : conditionKey; // the spell may name the illness, not the state
+  const wanted = /^disease$/i.test(conditionKey) ? 'diseased' : /^poison$/i.test(conditionKey) ? 'poisoned' : conditionKey; // the spell may name the illness, not the state
   const condDef = CONDITION_DEFS.find(d => d.key === wanted || d.label.toLowerCase() === wanted.toLowerCase());
   if (!condDef) return;
   if (condDef.key === 'webbed') { await applyWeb(tokenId, _webStrength(casterEnt, 'spell')); if (spell) await _addSpellEffect(tokenId, spell, casterEnt, { cond: 'webbed' }); return; } // strength comes from the caster; a timed Web also dissolves on the clock
@@ -17634,6 +17651,18 @@ async function applyBloodLoss(ent, amount) {
   const bMax = _bloodMax(Math.round(ent.baseAttrs.Toughness ?? 10), ent.baseAttrs._bloodMult);
   const newBlood = Math.min(bMax, (ent.damage.blood || 0) + amount);
   await updateEntity(ent.ref, { damage: Object.assign({}, ent.damage, { blood: newBlood }) });
+}
+
+// One round of poison, written once: Toughness (spilling into Blood) and Blood together.
+async function applyPoisonTick(ent) {
+  if (!ent) return;
+  const tMax = Math.max(1, Math.round(ent.baseAttrs.Toughness ?? 10));
+  const bMax = _bloodMax(tMax, ent.baseAttrs._bloodMult);
+  let toughness = (ent.damage.toughness || 0) + _POISON_TOUGHNESS;
+  let blood = (ent.damage.blood || 0) + _POISON_BLOOD;
+  if (toughness > tMax) { blood += toughness - tMax; toughness = tMax; }
+  await updateEntity(ent.ref, { damage: Object.assign({}, ent.damage, { toughness, blood: Math.min(bMax, blood) }) });
+  await _wakeOnHurt(ent.ref);
 }
 
 // Direct Toughness drain that ignores armor (a residual effect already past
