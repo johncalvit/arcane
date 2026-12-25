@@ -2659,7 +2659,7 @@ test('Parry', 'skill x 3 x leverage: force is Power x root of weight, two hands 
   const ratio = (15 * Math.sqrt(3.5)) / (30 * Math.sqrt(12) * 1.5);
   T.eq(value(axe), Math.round(90 * ratio), 'overpowered by a two-handed greataxe');
   ids = [_techSlug('Longsword') + '-1', _techSlug('Longsword') + '-2', _techSlug('Longsword') + '-3'];
-  T.eq(value(axe), Math.round(90 * (ratio + (1 - ratio) * 0.75)), 'three tiers win back three quarters');
+  T.eq(value(axe), Math.round(90 * (ratio + (1 - ratio) * 0.3)), 'three tiers win back three tenths');
   T.eq(_parryWeight('Bite', 8), 4, 'natural weapons weigh half the body size');
 });
 test('Maps', 'moving a map renumbers the whole list; renaming saves the new name', async T => {

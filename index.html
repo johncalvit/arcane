@@ -9921,7 +9921,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261224a';
+const VERSION = 'v0.1.20261224b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -22994,10 +22994,10 @@ function _shieldBlockValue(itemName, bodySize) {
 }
 // Parry is skill against force, not body size: the weapon's parry formula x PARRY_MULT x leverage, plus techniques.
 // Force = Power x sqrt(weapon weight), x1.5 in a two-handed grip. Leverage is the defender's force over the attacker's,
-// at most 100%; each Technique tier (I-III) with the parrying weapon wins back a quarter of what was lost.
+// at most 100%; each Technique tier (I-III) with the parrying weapon wins back a tenth of what was lost.
 const PARRY_MULT = 3;
 const PARRY_TWO_HANDED = 1.5;
-const PARRY_PER_TIER = 0.25;
+const PARRY_PER_TIER = 0.1;
 // Pounds. Claws, bites and bare hands have no listed weight: half the body's size stands in.
 function _parryWeight(itemName, bodySize) {
   const norm = normalizeWeaponName(itemName || BARE_HANDED);
