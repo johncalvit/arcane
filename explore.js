@@ -176,7 +176,15 @@ async function _exLastingHarm() {
     if (poisoned && ent) {
       await applyPoisonTick(ent);
       logCombat(`${ent.name || t.label} loses ${_POISON_TOUGHNESS} Toughness and ${_POISON_BLOOD} Blood to poison.`, 'dmg');
-      await _checkDownedState(t.id, getEntity(_tokenCid(t)));
+    }
+    // Same as a combat round: the drain can knock out or kill.
+    const after = getEntity(_tokenCid(t));
+    if (await _checkDownedState(t.id, after) === 'dead') {
+      for (const eff of HIT_EFFECTS) {
+        if (!['bleeding', 'diseased', 'poisoned'].includes(eff.key) || !conds.has(eff.key)) continue;
+        await setCondition(t.id, eff.key, false);
+        logCombat(`${after?.name || t.label} ${eff.deathMsg || 'died'} — ☠ dead`, 'kill');
+      }
     }
   }
 }

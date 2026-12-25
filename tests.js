@@ -3990,3 +3990,15 @@ test('Conditions', 'poison drains Toughness and Blood together and gets easier t
   T.ok(CONDITION_DEFS.some(d => d.key === 'poisoned') && HIT_EFFECTS.some(e => e.key === 'poisoned'));
   T.eq(_parseEnchantEffects('').attrs.length, 0);
 });
+
+test('Explore', 'bleeding out in an Explore round kills and stops the drain, as in combat', async T => {
+  T.map(); T.token('b', 5, 5);
+  mapTokens.b.conditions = ['bleeding'];
+  const cleared = [], said = [];
+  T.stub('getEntity', () => ({ name: 'Bo', ref: 'creature::b' }));
+  T.stub('applyBloodLoss', async () => {}); T.stub('_checkDownedState', async () => 'dead');
+  T.stub('setCondition', async (id, c, on) => { cleared.push([c, on]); }); T.stub('logCombat', m => said.push(m));
+  await _exLastingHarm();
+  T.eq(cleared, [['bleeding', false]]);
+  T.ok(said.some(m => /bled out/.test(m)));
+});
