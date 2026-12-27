@@ -1153,7 +1153,7 @@ test('Armor', 'worn armor Dexterity / Coordination modifiers apply by slot and a
   T.ok(!_armorModsAny(_armorModTotals([], {})), 'no armor, no modifiers');
 });
 
-test('Damage', 'doubling happens before armor; technique damage is added after the weapon cap', async T => {
+test('Damage', 'bonus damage applies before armor; technique damage is added after the weapon cap', async T => {
   T.random(0.99);
   T.stub('applyDamage', async (ty, id, d) => { got = d; });
   T.stub('getArmorDR', () => 3);
@@ -1176,7 +1176,7 @@ test('Damage', 'doubling happens before armor; technique damage is added after t
   T.stub('getEntity', () => ({ bodyType: 'Humanoid', baseAttrs: { Toughness: 10 }, conditions: new Set() }));
   got = null;
   await _applyDamageAfterHit(Object.assign({}, ctx, { targetTokenId: 't' }), 'Torso', 'Torso', 50);
-  T.eq(got, 3, 'an unconscious target is easier to hit, not hurt more');
+  T.eq(got, 9, 'an unconscious target takes an extra helping of damage');
   T.stub('getConditions', () => new Set());
   T.stub('_combatantTechBonus', () => ({ damage: 10, dmgNames: ['x'] }));
   got = null;
@@ -1773,6 +1773,10 @@ test('Enchanted items', "a weapon's Hit and Damage enchantment applies to that w
     T.eq(await hit('Knife'), 1, 'plain: roll ~4 - 3 armor');
     T.eq(await hit('Zz Fang'), 3, 'enchanted: +2 once through the armor');
     role = 'head'; T.eq(await hit('Zz Fang'), 9, 'doubled on a head hit');
+    T.stub('_isHelpless', () => true);
+    T.eq(await hit('Zz Fang'), 15, 'helpless head hit: damage x3 (not x4)');
+    role = 'torso'; T.eq(await hit('Zz Fang'), 9, 'helpless alone: x2');
+    T.stub('_isHelpless', () => false);
     role = 'torso'; dr = 20; T.eq(await hit('Zz Fang'), 0, 'nothing if the armor stops the blow');
   } finally { replaceArrayContents(MELEE_WEAPONS, melee); replaceArrayContents(RANGED_WEAPONS, ranged); replaceArrayContents(ENCHANTMENTS, ench); }
 });

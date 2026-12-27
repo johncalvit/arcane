@@ -9921,7 +9921,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261226a';
+const VERSION = 'v0.1.20261227a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12151,15 +12151,15 @@ const CONDITION_DEFS = [
   { key:'stunned',     label:'Stunned',     icon:'💫', color:'#ff5555',
     desc:'Disoriented; cannot take actions or defend.' },
   { key:'paralyzed',   label:'Paralyzed',   icon:'⛓', color:'#ff5555',
-    desc:'Cannot act, move or defend. Twice as easy to hit.' },
+    desc:'Cannot act, move or defend. Twice as easy to hit, and hits do extra damage.' },
   { key:'surprised',   label:'Surprised',   icon:'❗', color:'#ffb020', noArt:true,
-    desc:'Caught unaware: no turn and no defense, and twice as easy to hit. Rolls under Coordination + Intuition to act in round 1, under double that in round 2; from round 3 acts normally.' },
+    desc:'Caught unaware: no turn and no defense, twice as easy to hit, and hits do extra damage. Rolls under Coordination + Intuition to act in round 1, under double that in round 2; from round 3 acts normally.' },
   { key:'blinded',     label:'Blinded',     icon:'🚫', color:'#ff5555',
     desc:'Cannot see; attack penalties apply.' },
   { key:'asleep',      label:'Asleep',      icon:'😴', color:'#9a8fd0',
     desc:'Magically asleep (Sleep): Unconscious until they take any damage or the spell wears off. Setting Asleep also sets Unconscious; clearing it wakes them.' },
   { key:'unconscious', label:'Unconscious', icon:'💤', svg:'dizzy', color:'#888888',
-    desc:'Unconscious or asleep; cannot act or defend. Twice as easy to hit. If downed by 0 Toughness in combat, has a small automatic chance each round (roll under Toughness%) to stabilize at 1 Toughness on their own.' },
+    desc:'Unconscious or asleep; cannot act or defend. Twice as easy to hit, and hits do extra damage. If downed by 0 Toughness in combat, has a small automatic chance each round (roll under Toughness%) to stabilize at 1 Toughness on their own.' },
   { key:'dead',        label:'Dead',        icon:'☠', color:'#cc2222',
     desc:'Killed in combat.' },
   { key:'bleeding',    label:'Bleeding',    icon:'🩸', color:'#c02020',
@@ -17378,6 +17378,7 @@ async function _resolveSpellAttack(casterEnt, spell, targetToken, castThreshold)
     attackerCombatantId: casterEnt.ref,
     damageCategory: spell.damageCategory || undefined,
     spell,
+    unaware,
   };
 
   // Same stray-hit mechanic a ranged weapon miss gets (_triggerStrayShot) —
@@ -17798,6 +17799,9 @@ async function _tickHitEffects(combatantId) {
 // ═══ END HIT EFFECTS ═══════════════════════════════════════════════════════════
 
 // A target that can't get out of the way is twice as easy to hit. Merely standing your ground doesn't count.
+// Helpless: can neither defend nor see it coming - takes extra damage as well as being easier to hit.
+const HELPLESS_CONDS = ['unconscious', 'asleep', 'paralyzed', 'surprised'];
+function _isHelpless(tokenId) { const c = tokenId ? getConditions(tokenId) : null; return !!c && HELPLESS_CONDS.some(k => c.has(k)); }
 const IMMOBILE_CONDS = ['paralyzed', 'unconscious', 'asleep', 'webbed', 'held', 'surprised'];
 function _isImmobile(tokenId) { const c = tokenId ? getConditions(tokenId) : null; return !!c && IMMOBILE_CONDS.some(k => c.has(k)); }
 
@@ -17882,11 +17886,13 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
   const isPreciseHit = hitRoll != null && hitRoll <= 3 && dmgCap > 0;
   const bonusRoll   = Math.random() * (maxRoll - 1) + 1;
   const rawRoll     = isPreciseHit ? baseCap + bonusRoll : bonusRoll;
-  // Head hits and stealth attacks double the damage BEFORE armor is subtracted (so armor matters less against them).
+  // Damage bonuses STACK: a helpless target, a head hit and a stealth attack each add one more helping (x2, x3, x4),
+  // BEFORE armor is subtracted (so armor matters less against them).
   const _tgtBody  = getEntity(_entityRef(targetEntityType, targetEntityId))?.bodyType || 'Humanoid';
   const isHeadHit = dmgCap > 0 && _partRole(_tgtBody, hitPart) === 'head';
   const isStealthHit = dmgCap > 0 && !!ctx.stealth;
-  const mult        = (isHeadHit ? 2 : 1) * (isStealthHit ? 2 : 1);
+  const isHelplessHit = dmgCap > 0 && (!!ctx.unaware || _isHelpless(targetTokenId));
+  const mult        = 1 + (isHelplessHit ? 1 : 0) + (isHeadHit ? 1 : 0) + (isStealthHit ? 1 : 0);
   const afterArmor  = Math.max(0, rawRoll * mult - dr);
   // The weapon part is capped at its max damage (doubled too); technique damage rides on top once armor is penetrated.
   const weaponDmg   = isPreciseHit ? afterArmor : Math.min(afterArmor, baseCap * mult);
@@ -17922,7 +17928,7 @@ async function _applyDamageAfterHit(ctx, hitPart, partLabel, hitRoll) {
             ? `Roll ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''} − ${dr} armor = ${Math.round(afterArmor)}${capNote}${addNote}`
             : `Roll ${rawDisplay}${mult > 1 ? ` ×${mult} = ${Math.round(rawRoll * mult)}` : ''}${capNote}${addNote}`;
       dmgEl.innerHTML = `
-        <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:2px;">${partLabel} · ${armorType} · ${category}${isHeadHit ? ' · 🎯 headshot ×2' : ''}${isStealthHit ? ' · 🗡 stealth ×2' : ''}${gapHit ? ' · 🗡 gap!' : ''}${gapMult > 1 ? ` · 🎯 ${gapTech.gapNames.join(', ')} (gap ${baseGap}→${armorGap})` : ''}${isPreciseHit ? ' · ⚡ precise!' : ''}${whirlCut ? ` · 🌀 Whirlwind (max dmg -${whirlCut})` : ''}${techDmg ? ` · 🥋 +${techDmg} ${[...(techDmgB ? techDmgB.dmgNames : []), ...(heavyDmg ? [ctx.heavy.name] : [])].join(', ')}` : ''}${enchDmg ? ` · ✨ ${_signed(enchDmg)} ${enchDmgB.name}` : ''}</div>
+        <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:2px;">${partLabel} · ${armorType} · ${category}${isHelplessHit ? ' · 💤 helpless' : ''}${isHeadHit ? ' · 🎯 headshot' : ''}${isStealthHit ? ' · 🗡 stealth' : ''}${mult > 1 ? ` · damage ×${mult}` : ''}${gapHit ? ' · 🗡 gap!' : ''}${gapMult > 1 ? ` · 🎯 ${gapTech.gapNames.join(', ')} (gap ${baseGap}→${armorGap})` : ''}${isPreciseHit ? ' · ⚡ precise!' : ''}${whirlCut ? ` · 🌀 Whirlwind (max dmg -${whirlCut})` : ''}${techDmg ? ` · 🥋 +${techDmg} ${[...(techDmgB ? techDmgB.dmgNames : []), ...(heavyDmg ? [ctx.heavy.name] : [])].join(', ')}` : ''}${enchDmg ? ` · ✨ ${_signed(enchDmg)} ${enchDmgB.name}` : ''}</div>
         <div style="font-size:0.68rem;color:var(--text-dim);margin-bottom:6px;">${rollLine}</div>
         <div style="font-size:1.7rem;font-weight:bold;color:${finalDamage > 0 ? '#e05555' : 'var(--text-dim)'};">${finalDamage > 0 ? '−' + finalDamage : 'Absorbed'}</div>
         <div style="font-size:0.7rem;color:var(--text-dim);margin-top:2px;">damage to Toughness</div>`;
@@ -22804,7 +22810,7 @@ function attackTokenClick(tokenId) {
     }
   }
   // Stealth attack: made while hiding or sneaking against someone who has not noticed you (nobody recorded as
-  // 'noticedby'). Double chance to hit, double damage, and no defense roll - they did not see it coming.
+  // 'noticedby'). Double chance to hit, extra damage, and no defense roll - they did not see it coming.
   const _atkTokS = _pathFindToken(attackCombatantId);
   const _atkConds = _atkTokS ? getConditions(_atkTokS.id) : new Set();
   const _sneaky = _atkConds.has('hiding') || _atkConds.has('infiltrating');
@@ -22825,7 +22831,7 @@ function attackTokenClick(tokenId) {
     attackerCombatantId: attackCombatantId,
     heavy: attackHeavy,
     whirl: whirl ? whirl.n : 0,
-    stealth: stealthAttack, // double damage, see applyDamage
+    stealth: stealthAttack, // extra damage, see _applyDamageAfterHit
     thrown: _isThrow ? attackWeaponName : null,
     catchState: { mode: null, pending: false }, // Monk Catch / Return to Sender, chosen as a defense
     melee: !attackIsRanged, // a swing (not a shot or a throw): a critical miss has consequences, see _meleeCritMiss
@@ -22885,6 +22891,7 @@ function attackTokenClick(tokenId) {
   // Unaware (a stealth attack) or unable to move: double the chance. It doesn't stack with the prone bonus.
   const unaware = stealthAttack || encUnaware(_atkTokS, target); // the blow that starts a surprise counts too
   const immobile = unaware || _isImmobile(target.id);
+  damageContext.unaware = unaware;
   const hitMult  = immobile ? 2 : proneMeleeMult;
   const rawThreshold = hitValue != null ? hitValue * targetAdj * hitMult + techHit + enchB.hit : null;
   const threshold    = rawThreshold != null ? Math.round(rawThreshold) : null; // before range — the modal subtracts it
@@ -22999,7 +23006,7 @@ function attackTokenClick(tokenId) {
   const { defenseOptions, targetBodyType } = _buildDefenseOptions(target, wasRanged, rawThreshold, parryAttacker);
   if (stealthAttack) {
     defenseOptions.length = 0; // unaware: no Block / Parry / Evade
-    logCombat(`${_logName(throwerCid)} strikes ${target.label} unseen - a stealth attack: double chance to hit, double damage, no defense.`, 'roll');
+    logCombat(`${_logName(throwerCid)} strikes ${target.label} unseen - a stealth attack: double chance to hit, extra damage, no defense.`, 'roll');
     // The stance ends with the attack (the tracker does it when this combatant is in it; otherwise do it here).
     if (_atkTokS && !atCombatants.find(x => x.id === throwerCid)) { setCondition(_atkTokS.id, 'hiding', false); setCondition(_atkTokS.id, 'infiltrating', false); }
   }
