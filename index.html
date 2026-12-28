@@ -9937,7 +9937,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261228a';
+const VERSION = 'v0.1.20261228b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -13898,7 +13898,7 @@ function _isFetch(spell) { return !!spell?.fetch; }
 async function _moveItemTo(tokenId, x_pct, y_pct) {
   const t = mapTokens[tokenId];
   if (!t) return;
-  t.x_pct = x_pct; t.y_pct = y_pct;
+  t.x_pct = x_pct; t.y_pct = y_pct; _tokenLiveAt[tokenId] = Date.now();
   const el = document.getElementById('token-' + tokenId);
   if (el) { el.style.left = x_pct + '%'; el.style.top = y_pct + '%'; }
   tokenChannel?.send({ type: 'broadcast', event: 'token-move', payload: { id: tokenId, x_pct, y_pct } });
@@ -16186,6 +16186,7 @@ async function _blowbackSlide(tok, entRef, ux, uy, pushFt, weight, verb) {
     const el = document.getElementById('token-' + tok.id);
     if (el) { el.style.transition = 'left 0.4s ease-out, top 0.4s ease-out'; el.style.left = nx + '%'; el.style.top = ny + '%'; setTimeout(() => { el.style.transition = ''; }, 600); }
     tokenChannel?.send({ type: 'broadcast', event: 'token-move', payload: { id: tok.id, x_pct: nx, y_pct: ny, forced: true } });
+    _tokenLiveAt[tok.id] = Date.now();
     await sb.from('map_tokens').update({ x_pct: nx, y_pct: ny }).eq('id', tok.id);
   }
   // slam
@@ -20666,6 +20667,7 @@ function subscribeMapRealtime() {
       if (typeof drawFog === 'function') drawFog();
     })
     .on('broadcast', { event: 'at-state' }, ({ payload }) => {
+      _resyncTokens(); // a turn changed: whoever just acted may have moved
       if (!isGM()) { _atStateFromGM = payload; if (payload && payload.round) atRound = payload.round; _atUpdateBlink(); renderAtList(); renderPlayCharacter(); }
     })
     .on('broadcast', { event: 'ex-state' }, ({ payload }) => { exReceive(payload); })
@@ -20833,6 +20835,7 @@ function _armVisibilityResync() {
   if (_visibilityResyncArmed) return;
   _visibilityResyncArmed = true;
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') _resyncTokens();
     if (document.visibilityState === 'visible' && !isGM() && mapChannel)
       mapChannel.send({ type: 'broadcast', event: 'at-sync-request', payload: {} });
     if (document.visibilityState === 'visible' && !isGM() && mapChannel)
@@ -22394,6 +22397,7 @@ async function onTokenMouseUp(e) {
       mapTokens[movedId].x_pct = x_pct;
       mapTokens[movedId].y_pct = y_pct;
     }
+    _tokenLiveAt[movedId] = Date.now();
     await sb.from('map_tokens').update({ x_pct, y_pct }).eq('id', movedId);
     if (!_atIsCombatActive() && _dragStartXPct != null && !(isGM() && _shiftDown))
       encMoved(movedId, [{ x_pct: _dragStartXPct, y_pct: _dragStartYPct }, { x_pct, y_pct }]);
@@ -24286,6 +24290,7 @@ async function _moveTokenTo(token, x_pct, y_pct) {
   const el = document.getElementById('token-' + token.id);
   if (el) { el.style.left = x_pct + '%'; el.style.top = y_pct + '%'; }
   token.x_pct = x_pct; token.y_pct = y_pct;
+  _tokenLiveAt[token.id] = Date.now();
   scheduleLights();
   tokenChannel?.send({ type: 'broadcast', event: 'token-move', payload: { id: token.id, x_pct, y_pct } });
   await sb.from('map_tokens').update({ x_pct, y_pct }).eq('id', token.id);
@@ -24753,6 +24758,50 @@ function _startOwnTokenPoll() {
 }
 function _stopOwnTokenPoll() { clearInterval(_ownTokenPoll); _ownTokenPoll = null; }
 
+// A move reaches other screens as a one-off live message. One that's missed (window in the background, a
+// connection that dropped and rejoined) used to leave that token in the wrong place until a reload, so the
+// saved positions are checked again: on coming back, on rejoining, on a turn change and every few seconds.
+const _tokenLiveAt = {}; // token id → when it last moved live; the saved row may not have caught up yet
+const TOKEN_LIVE_MS = 5000;
+let _tokenResyncing = false;
+async function _resyncTokens() {
+  const mapId = activeMapId;
+  if (_tokenResyncing || dragTokenId || !mapId || !currentCampaignId) return; // mid-drag: try again later
+  _tokenResyncing = true;
+  try {
+    const started = Date.now();
+    const { data, error } = await sb.from('map_tokens').select('*').eq('map_id', mapId).eq('campaign_id', currentCampaignId);
+    if (error || !data || mapId !== activeMapId) return;
+    const moving = id => id === dragTokenId || started - (_tokenLiveAt[id] || 0) < TOKEN_LIVE_MS;
+    let changed = false;
+    for (const row of data) {
+      if (moving(row.id)) continue;
+      const t = mapTokens[row.id];
+      if (!t) { await _onTokenInserted(row); continue; }
+      if (Math.abs(t.x_pct - row.x_pct) < 0.01 && Math.abs(t.y_pct - row.y_pct) < 0.01
+          && JSON.stringify(t.conditions || []) === JSON.stringify(row.conditions || [])) continue;
+      mapTokens[row.id] = row;
+      upsertTokenElement(row);
+      _refreshTokenBadges(row.id);
+      changed = true;
+    }
+    if (data.length) {
+      const saved = new Set(data.map(r => r.id));
+      Object.keys(mapTokens).filter(id => !saved.has(mapTokens[id].id) && !moving(mapTokens[id].id))
+        .forEach(id => _removeTokenLocal(mapTokens[id].id));
+    }
+    if (changed) {
+      if (typeof drawFog === 'function') drawFog();
+      scheduleLights();
+      refreshUI();
+    }
+  } catch (e) { console.warn('could not check token positions', e); }
+  finally { _tokenResyncing = false; }
+}
+setInterval(() => {
+  if (!document.hidden && document.getElementById('play-mode')?.classList.contains('active')) _resyncTokens();
+}, 10000);
+
 function subscribeTokenRealtime() {
   tokenChannel?.unsubscribe();
   if (!currentCampaignId) return;
@@ -24761,6 +24810,7 @@ function subscribeTokenRealtime() {
     // fast broadcast for drag moves
     .on('broadcast', { event: 'token-move' }, ({ payload }) => {
       if (payload.id === dragTokenId) return; // we're the dragger
+      _tokenLiveAt[payload.id] = Date.now();
       const el = document.getElementById('token-' + payload.id);
       if (el && payload.forced) { el.style.transition = 'left 0.4s ease-out, top 0.4s ease-out'; setTimeout(() => { el.style.transition = ''; }, 600); }
       if (el) { el.style.left = payload.x_pct + '%'; el.style.top = payload.y_pct + '%'; }
@@ -24828,7 +24878,7 @@ function subscribeTokenRealtime() {
       ({ old: row }) => { if (row?.id) { delete playCharCache[row.id]; refreshUI(); } })
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'session_creatures' },
       ({ old: row }) => { if (row?.id) { delete sessionCreatureCache[row.id]; refreshUI(); } })
-    .subscribe();
+    .subscribe(status => { if (status === 'SUBSCRIBED') _resyncTokens(); }); // first join, and after any reconnect
 }
 
 // ── Add / remove tokens (GM) ──────────────────────────────────────────────────

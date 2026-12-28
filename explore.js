@@ -359,6 +359,7 @@ async function encMoved(tokenId, points) {
   if (!_encArmed() || !(mapScalePPF > 0) || !_encPresent(mover)) return;
   const end = points[points.length - 1];
   mover.x_pct = end.x_pct; mover.y_pct = end.y_pct; // a player's move can arrive before the database row does
+  if (typeof _tokenLiveAt === 'object') _tokenLiveAt[mover.id] = Date.now();
   const hit = _encScan(mover, points);
   if (!hit) {
     if (!_isTokenFoe(mover)) await _encSpotHiders(mover, points);

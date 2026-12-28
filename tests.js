@@ -4007,6 +4007,24 @@ test('Explore', 'bleeding out in an Explore round kills and stops the drain, as 
   T.ok(said.some(m => /bled out/.test(m)));
 });
 
+test('Map', 'a token move this screen missed is picked up from the saved position', async T => {
+  T.map();
+  const saveMap = activeMapId, saveCamp = currentCampaignId, saveTokens = mapTokens;
+  activeMapId = 'm1'; currentCampaignId = 'c1'; mapTokens = {};
+  try {
+    T.token('lag', 10, 10); T.token('gone', 30, 30); T.token('live', 50, 50);
+    const rows = [{ ...mapTokens.lag, x_pct: 40, y_pct: 45 }, { ...mapTokens.live, x_pct: 5 }];
+    const q = { select: () => q, eq: () => q, then: f => f({ data: rows }) };
+    T.stubObj(sb, 'from', () => q);
+    for (const f of ['upsertTokenElement', '_refreshTokenBadges', 'drawFog', 'refreshUI', 'scheduleLights']) T.stub(f, () => {});
+    _tokenLiveAt.live = Date.now(); // still moving: its saved row is behind
+    await _resyncTokens();
+    T.eq([mapTokens.lag.x_pct, mapTokens.lag.y_pct], [40, 45], 'the missed move is applied');
+    T.ok(!mapTokens.gone, 'a token removed elsewhere goes away');
+    T.eq(mapTokens.live.x_pct, 50, 'a token moving live is not snapped back');
+  } finally { delete _tokenLiveAt.live; activeMapId = saveMap; currentCampaignId = saveCamp; mapTokens = saveTokens; }
+});
+
 test('Lock on', "the GM's browser restores a player's lock that was not saved, and caps a stale round", async T => {
   T.map(); T.fakeWrites();
   const q = { update: () => q, eq: async () => ({ error: null }) };
