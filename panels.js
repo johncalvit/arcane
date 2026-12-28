@@ -1627,10 +1627,11 @@ function _dlgRender(body) {
     ${escapeHtml}
     ${recoverHtml}
     ${moveHtml}
+    ${arcaneHtml}
     ${_dlgSection('⚡ Full Body — replaces arm and movement actions', fullChips, false)}
     ${channelHtml}
     ${carryHtml}
-    ${arcaneHtml}${_enchantSectionHtml(ent, 'enchact', fullActive)}
+    ${_enchantSectionHtml(ent, 'enchact', fullActive)}
     <div style="display:flex;gap:6px;margin-top:14px;">
       <input type="text" id="dlg-custom-label" placeholder="Custom action…" style="${selStyle}flex:1;">
       <select id="dlg-custom-slot" style="${selStyle}">${channelOpts}</select>
@@ -2215,7 +2216,7 @@ function _exploreRender(body) {
   body.innerHTML = `
     <h3 style="margin:0 0 2px;">${_paEsc(ent.name)} - Explore</h3>
     <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:8px;">Out of combat: free and untimed.</div>
-    ${banner}${stanceHtml}${spellHtml}${c ? _enchantSectionHtml(ent, 'xenchact', false) : ''}${checkHtml}${grabHtml}${_exploreRestHtml(ent)}${gearHtml}${consumeHtml}
+    ${banner}${spellHtml}${stanceHtml}${c ? _enchantSectionHtml(ent, 'xenchact', false) : ''}${checkHtml}${grabHtml}${_exploreRestHtml(ent)}${gearHtml}${consumeHtml}
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
       <button class="at-btn" data-dact="close">Close</button>
     </div>`;

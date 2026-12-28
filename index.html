@@ -273,7 +273,6 @@
   #play-top .pa-id-name + .pa-sec .pa-sec-b { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
   #play-top .pa-id-name + .pa-sec .pa-sec-b > div { margin-bottom: 2px !important; }
   #play-top .pa-sec + .pa-sec .pa-sec-b { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-  #play-gm-panel #combat-log-wrap { margin-top: auto; }
   #play-gm-panel.for-player > .gm-tabs, #play-gm-panel.for-player > [id^="gm-tab-content-"] { display: none !important; }
   #play-char-content .pa-id2-top .pa-id-name { display: none; } /* the name is already at the top of the panel */
   #at-dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; }
@@ -9938,7 +9937,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261228c';
+const VERSION = 'v0.1.20261228d';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -30857,11 +30856,17 @@ async function _deleteMapPin(pinId) {
       <div class="play-panel-header">
         <span class="panel-title"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 6-8 12L4 9z M4 9h16"/></svg>Character</span>
       </div>
-      <!-- Persistent active-turn banner (survives content re-renders) -->
-      <div id="play-active-banner" style="padding:0;flex-shrink:0;"></div>
       <!-- Name, Health and Conditions of whoever is shown below; always in view -->
       <div id="play-top"></div>
       <div id="play-char-content" style="padding:10px 12px;flex:1;overflow-y:auto;min-height:0;"></div>
+      <!-- Combat journal pinned to the bottom -->
+      <div id="combat-log-wrap" style="flex-shrink:0;border-top:1px solid var(--border);background:var(--bg);">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 10px;font-size:0.62rem;text-transform:uppercase;letter-spacing:0.09em;color:var(--text-dim);">
+          <span>📜 Journal</span>
+          <span id="journal-clear-btn" onclick="clearCombatLog()" title="Hide the journal on your screen (until reload)" style="cursor:pointer;">✕</span>
+        </div>
+        <div id="combat-log" style="max-height:22vh;overflow-y:auto;padding:0 10px 8px;font-size:0.72rem;line-height:1.45;"></div>
+      </div>
     </div>
 
     <div class="play-resize-handle" id="resize-left" onmousedown="startPanelResize(event,'left')"></div>
@@ -31009,6 +31014,8 @@ async function _deleteMapPin(pinId) {
 
     <!-- RIGHT: the actions and the journal under them; the GM's tabs share this column -->
     <div class="play-panel play-panel-right" id="play-gm-panel" style="display:none;flex-direction:column;">
+      <!-- Persistent active-turn banner (survives content re-renders) -->
+      <div id="play-active-banner" style="padding:0;flex-shrink:0;"></div>
       <div class="gm-tabs">
         <button class="gm-tab active" id="gm-tab-maps"    onclick="switchGmTab('maps')">Maps</button>
         <button class="gm-tab"        id="gm-tab-tokens"  onclick="switchGmTab('tokens')">Tokens</button>
@@ -31090,14 +31097,7 @@ async function _deleteMapPin(pinId) {
       </div>
 
       <div id="at-dialog-body" style="display:none;"><!-- the actions, built by _paRenderActions (panels.js) --></div>
-      <!-- Combat journal pinned to the bottom -->
-      <div id="combat-log-wrap" style="flex-shrink:0;border-top:1px solid var(--border);background:var(--bg);">
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 10px;font-size:0.62rem;text-transform:uppercase;letter-spacing:0.09em;color:var(--text-dim);">
-          <span>📜 Journal</span>
-          <span id="journal-clear-btn" onclick="clearCombatLog()" title="Hide the journal on your screen (until reload)" style="cursor:pointer;">✕</span>
-        </div>
-        <div id="combat-log" style="max-height:24vh;overflow-y:auto;padding:0 10px 8px;font-size:0.72rem;line-height:1.45;"></div>
-      </div>
+
 
     </div>
 

@@ -4007,13 +4007,12 @@ test('Explore', 'bleeding out in an Explore round kills and stops the drain, as 
   T.ok(said.some(m => /bled out/.test(m)));
 });
 
-test('App', 'the actions and journal share the right column, not the character panel', async T => {
+test('App', 'turn box and actions are on the right, the journal under the character sheet', async T => {
   const right = document.getElementById('play-gm-panel'), left = document.getElementById('play-char-panel');
-  for (const id of ['at-dialog-body', 'combat-log-wrap', 'gm-tab-turn']) {
-    T.ok(right.contains(document.getElementById(id)), id + ' belongs in the right column');
-    T.ok(!left.contains(document.getElementById(id)), id + ' is not in the character panel');
-  }
-  T.ok(!document.getElementById('gm-tab-content-actions').contains(document.getElementById('at-dialog-body')), 'it is not buried in the Encounter tab');
+  for (const id of ['play-active-banner', 'at-dialog-body', 'gm-tab-turn']) T.ok(right.contains(document.getElementById(id)), id + ' belongs in the right column');
+  T.ok(left.contains(document.getElementById('combat-log-wrap')), 'the journal is in the character panel');
+  T.ok(right.firstElementChild.id === 'play-active-banner', 'the turn box leads the right column');
+  T.ok(!document.getElementById('gm-tab-content-actions').contains(document.getElementById('at-dialog-body')), 'the actions are not buried in the Encounter tab');
 });
 
 test('Map', 'a token move this screen missed is picked up from the saved position', async T => {
