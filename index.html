@@ -263,7 +263,23 @@
     max-height: 88vh; overflow-y: auto;
   }
   /* The action dialog can grow wide, so a long list of spells wraps into rows instead of needing a scroll. */
-  #at-dialog-body.at-modal { max-width: min(960px, 96vw); }
+  #play-top { flex-shrink: 0; max-height: 42%; overflow-y: auto; padding: 8px 12px 0; }
+  #play-top:empty { display: none; }
+  /* compact, so the actions get the room: health in two columns, tighter section headings, a shorter journal */
+  #play-top .pa-id-name { margin-bottom: 4px !important; }
+  #play-top .pa-sec { margin-bottom: 4px; }
+  #play-top .pa-sec-h { padding: 2px 8px; font-size: 0.66rem; }
+  #play-top .pa-sec-b { padding: 3px 8px; }
+  #play-top .pa-id-name + .pa-sec .pa-sec-b { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+  #play-top .pa-id-name + .pa-sec .pa-sec-b > div { margin-bottom: 2px !important; }
+  #play-top .pa-sec + .pa-sec .pa-sec-b { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  #play-char-panel.pa-acting #combat-log { max-height: 80px; }
+  #play-char-content .pa-id2-top .pa-id-name { display: none; } /* the name is already at the top of the panel */
+  #at-dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; }
+  #at-dialog-body h3 { color: var(--gold2); font-size: 0.9rem; }
+  #at-dialog-body div[style*="display:flex"] { flex-wrap: wrap; }
+  #at-dialog-body [data-dact="close"] { display: none; } /* the tabs replace Close */
+  #at-dialog-body.pa-busy { pointer-events: none; opacity: 0.45; }
   .at-modal h3 { color: var(--gold2); margin-bottom: 14px; font-size: 0.95rem; }
   .at-action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 14px; }
   .at-action-pick-btn {
@@ -9921,7 +9937,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261227b';
+const VERSION = 'v0.1.20261228a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11775,7 +11791,6 @@ function _setPlayFrozen(on, quiet) {
     if (obstacleMode) exitObstacleCastMode();
     if (targetAimMode) exitTargetAimMode();
     ['give-modal', 'stow-drop-modal', 'pa-modal'].forEach(id => document.getElementById(id)?.remove());
-    if (document.getElementById('at-action-modal')?.style.display === 'flex') atCloseModal();
     if (typeof lootClose === 'function') lootClose();
     containerClose();
   }
@@ -13130,6 +13145,7 @@ function refreshUI() {
   scheduleLights(); // a held item changing (picking up/dropping a Torch) moves a light with it
   if (_tokenInfoViewId && mapTokens[_tokenInfoViewId]) {
     showTokenInfo(_tokenInfoViewId);
+    _paRenderActions();
   } else {
     _tokenInfoViewId = null;
     renderPlayCharacter();
@@ -14243,6 +14259,7 @@ function _adjacentControllableChars(item, rangeFt) {
 function renderItemPanel(item) {
   const el = document.getElementById('play-char-content');
   if (!el) return;
+  _paClearTop();
   if (_containerOf(item)) { renderContainerPanel(item); return; }
   const range = mapScalePPF > 0 ? 5 : 8; // 5 ft, or 8% on an uncalibrated map
   const cands = _adjacentControllableChars(item, range);
@@ -19004,8 +19021,8 @@ async function atOpenSlotModal(combatantId, slot) {
   atOpenActionDialog(combatantId, slot);
 }
 
+// The actions live in the left panel now, so there is nothing to hide: this only forgets the slot being filled.
 function atCloseModal() {
-  document.getElementById('at-action-modal').style.display = 'none';
   atModalTarget = null;
   atModalSlot   = null;
 }
@@ -20602,7 +20619,7 @@ function subscribeMapRealtime() {
     .on('broadcast', { event: 'explore-difficulty' }, ({ payload }) => {
       if (payload && EXPLORE_DIFFICULTY[payload.level]) _exploreDifficulty = payload.level;
       const body = document.getElementById('at-dialog-body');
-      if (body && body.dataset.mode === 'explore' && document.getElementById('at-action-modal')?.style.display === 'flex') _exploreRender(body);
+      if (body && body.dataset.mode === 'explore' && _paTab === 'act') _exploreRender(body);
     })
     .on('broadcast', { event: 'map-ping' }, ({ payload }) => {
       if (payload && payload.mapId === activeMapId) _pingShow(payload.x, payload.y, payload.who);
@@ -24318,9 +24335,9 @@ function _resolveSentinelCheck(sentinelCid, moverCid, xPct, yPct, preSense) {
   // narrow but real window for a stray click to interfere with a reaction
   // still resolving underneath. Reopened below once the reaction is done,
   // same "only if it's still actually their turn" guard _dlgMaybeReopen uses.
-  const modal = document.getElementById('at-action-modal');
-  const wasOpen = !!modal && modal.style.display !== 'none';
-  if (wasOpen) atCloseModal();
+  const actions = document.getElementById('at-dialog-body');
+  const wasOpen = _paTab === 'act';
+  actions?.classList.add('pa-busy'); // no clicking actions while the reaction resolves
   return new Promise(resolve => {
     _sentinelCheckPending = { checkId, sentinelCid, moverCid, x_pct: xPct, y_pct: yPct, vigilantSense, resolve };
     mapChannel?.send({ type: 'broadcast', event: 'sentinel-check-start',
@@ -24329,6 +24346,7 @@ function _resolveSentinelCheck(sentinelCid, moverCid, xPct, yPct, preSense) {
     // another monster's watch, or solo testing, with no network round trip.
     _maybeShowSentinelPrompt({ checkId, sentinelCid, moverCid, x_pct: xPct, y_pct: yPct, vigilantSense });
   }).then((reactionStarted) => {
+    actions?.classList.remove('pa-busy');
     // The reaction (if any) has been fully resolved on the watcher's screen before this runs. A move that still has
     // legs to go does not reopen the action dialog; the move-commit code reopens it when the whole move is done.
     if (reactionStarted || !wasOpen || !_atIsCombatActive() || _atSharedActive()?.id !== moverCid) return;
@@ -24610,6 +24628,7 @@ async function showTokenInfo(tokenId) {
   const el = document.getElementById('play-char-content');
   if (!el) return;
 
+  if (_tokenInfoViewId !== tokenId) paSetTab('char'); // a newly clicked token is shown, not hidden behind the actions
   _tokenInfoViewId = tokenId; // refreshUI() re-renders this view on data changes
   _setReachSelected(tokenId); // its melee reach shows on the map
   if (typeof _renderActiveBanner === 'function') _renderActiveBanner(); // keep the banner up
@@ -26093,7 +26112,7 @@ function _dragClip(tokenId, xp, yp) {
   if (res.stop === 'wall') {
     if (!_dragStopNoted) { _dragStopNoted = true; showToast(isGM() ? 'A wall stops the move (hold Shift to pass).' : 'A wall blocks the way.', 'warn'); }
   } else if (res.stop === 'web') {
-    if (!_dragStopNoted) { _dragStopNoted = true; showToast('🕸 Webbed - stuck fast until it breaks free (Break Free in the action dialog).', 'warn'); }
+    if (!_dragStopNoted) { _dragStopNoted = true; showToast('🕸 Webbed - stuck fast until it breaks free (Break Free in the Actions tab).', 'warn'); }
   } else if (res.stop === 'limit' && exploring) {
     if (!_dragStopNoted) { _dragStopNoted = true; showToast(_ex.done[combId] ? 'You are done for this round. Press "Not done" to keep moving.' : 'That is as far as you can go this round.', 'warn'); }
   } else _dragStopNoted = false;
@@ -26395,7 +26414,7 @@ async function pathCommit() {
     const clip = _clipRoute(waypoints, { walls: !_moveBypass(), maxFeet: gaitOn ? _moveRemainingFeet(combId) : null,
       traps: _hiddenTrapsFor(_pathFindToken(combId)), stuck: _isWebbed(_pathFindToken(combId)) && !_moveBypass() });
     if (clip.stop === 'web') {
-      showToast('🕸 Webbed - stuck fast until it breaks free (Break Free in the action dialog).', 'warn');
+      showToast('🕸 Webbed - stuck fast until it breaks free (Break Free in the Actions tab).', 'warn');
       exitPathMode();
       return;
     }
@@ -30279,6 +30298,7 @@ function containerRemoveItem(tokenId, i) { _containerEdit(tokenId, c => { c.item
 function renderContainerPanel(token) {
   const el = document.getElementById('play-char-content');
   if (!el) return;
+  _paClearTop();
   const c = _containerOf(token);
   const def = CONTAINER_TYPES[c.type];
   const btn = 'display:block;width:100%;margin-top:6px;padding:7px 10px;border-radius:4px;border:1px solid var(--gold);background:rgba(201,168,76,0.12);color:var(--gold2);cursor:pointer;font-family:var(--ui-font);font-size:0.8rem;text-align:left;';
@@ -30783,7 +30803,14 @@ async function _deleteMapPin(pinId) {
       </div>
       <!-- Persistent active-turn banner (survives content re-renders) -->
       <div id="play-active-banner" style="padding:0;flex-shrink:0;"></div>
+      <!-- Name, Health and Conditions of whoever is shown below; always in view -->
+      <div id="play-top"></div>
+      <div class="gm-tabs" id="play-tabs">
+        <button class="gm-tab active" id="play-tab-char" onclick="paSetTab('char')">Character</button>
+        <button class="gm-tab" id="play-tab-act" onclick="paSetTab('act')">Actions</button>
+      </div>
       <div id="play-char-content" style="padding:10px 12px;flex:1;overflow-y:auto;min-height:0;"></div>
+      <div id="at-dialog-body" style="display:none;"><!-- the actions, built by _paRenderActions (panels.js) --></div>
       <!-- Combat journal pinned to the bottom -->
       <div id="combat-log-wrap" style="flex-shrink:0;border-top:1px solid var(--border);background:var(--bg);">
         <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 10px;font-size:0.62rem;text-transform:uppercase;letter-spacing:0.09em;color:var(--text-dim);">
@@ -31039,9 +31066,6 @@ async function _deleteMapPin(pinId) {
 </div>
 
 <!-- Action Picker Modal -->
-<div id="at-action-modal" class="at-modal-overlay" style="display:none;" onclick="if(event.target===this)atCloseModal()">
-  <div class="at-modal" id="at-dialog-body"><!-- built by atOpenActionDialog (panels.js) --></div>
-</div>
 
 <!-- ─── REPORT BUG / REQUEST FEATURE ────────────────────────────────────── -->
 <div id="modal-bug-report" style="display:none;position:fixed;inset:0;z-index:9600;

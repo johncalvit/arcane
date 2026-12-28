@@ -254,16 +254,6 @@ function _paSecConditions(ent) {
 // it's rolled. Everything else (actions, done, queued readout) lives in the
 // persistent active-turn banner. Players can't see the GM's right-panel
 // tracker, so this is their initiative entry point; it vanishes once rolled.
-// Out of combat: the Explore button (stance, cast, gear - all free, untimed).
-function _paSecExplore(ent, canEdit) {
-  if (!canEdit || _atIsCombatActive()) return '';
-  return _paSection('Explore', `
-    <div class="at-action-row">
-      <span style="font-size:0.85rem;color:var(--text);">Stance, spells, checks, rest, gear</span>
-      <button class="pa-view-btn" data-pa="explore" data-id="${_paEsc(ent.ref)}" style="margin-left:auto;">🧭 Explore</button>
-    </div>`);
-}
-
 function _paSecCombat(ent, canEdit, prefixHtml) {
   const c = atCombatants.find(x => x.id === ent.ref);
   if (!c || !canEdit || c.initiative != null || c.inactive) return ''; // sitting this combat out: no initiative prompt
@@ -675,19 +665,23 @@ function renderEntityPanel(ref, opts = {}) {
   }
 
   // A monster seen by a player: name (in the banner), health, conditions and what it holds. Nothing else.
-  if (_paFoeView(ent)) {
-    el.innerHTML = `${opts.prefixHtml || ''}<div class="pa-id-name" style="margin-bottom:8px;">${_paEsc(name)}</div>${_paSecHealth(ent, false)}${_paSecConditions(ent)}${_paSecEffects(ent)}${_paSecEquip(ent, attrs, false, undefined)}`;
+  // In the play panel the name, Health and Conditions sit above the tabs; anywhere else they lead the sheet.
+  const top = el.id === 'play-char-content' ? document.getElementById('play-top') : null;
+  const foe = _paFoeView(ent);
+  const lead = `<div class="pa-id-name" style="margin-bottom:8px;">${_paEsc(name)}</div>${_paSecHealth(ent, foe ? false : canEdit)}${_paSecConditions(ent)}`;
+  if (top) { top.innerHTML = lead; _paBind(top, { ent, isOwnSheet, skills, attrs }); }
+
+  if (foe) {
+    el.innerHTML = `${opts.prefixHtml || ''}${top ? '' : lead}${_paSecEffects(ent)}${_paSecEquip(ent, attrs, false, undefined)}`;
     _paBind(el, { ent, isOwnSheet, skills, attrs });
     return;
   }
 
   el.innerHTML = `
     ${opts.prefixHtml || ''}
+    ${top ? '' : lead}
     ${headerHtml}
-    ${_paSecHealth(ent, canEdit)}
-    ${_paSecConditions(ent)}
     ${_paSecEffects(ent)}
-    ${_paSecExplore(ent, canEdit)}
     ${_paSecCombat(ent, canEdit, opts.combatPrefix)}
     ${_paSecAbilities(ent, skills, attrs)}
     ${_paSecEquip(ent, attrs, canEdit, opts.loadout)}
@@ -784,8 +778,81 @@ async function _paEnsureActiveLoaded(ac) {
   refreshUI();
 }
 
+function _paClearTop() { const t = document.getElementById('play-top'); if (t) t.innerHTML = ''; }
+
+// ── Character / Actions tabs ────────────────────────────────────────────────
+let _paTab = 'char';
+let _actExploreId = null; // whose Explore actions the GM last opened
+let _actPinned = null;    // combat: a combatant opened by hand, until the turn changes
+let _actTurnKey = '';
+function _paShowTab() {
+  const act = _paTab === 'act';
+  document.getElementById('play-char-panel')?.classList.toggle('pa-acting', act);
+  document.getElementById('play-tab-char')?.classList.toggle('active', !act);
+  document.getElementById('play-tab-act')?.classList.toggle('active', act);
+  const sheet = document.getElementById('play-char-content'), actions = document.getElementById('at-dialog-body');
+  if (sheet) sheet.style.display = act ? 'none' : '';
+  if (actions) actions.style.display = act ? '' : 'none';
+}
+function paSetTab(tab) {
+  _paTab = tab === 'act' ? 'act' : 'char';
+  _paShowTab();
+  _paRenderActions();
+}
+function _paActionsNote(body, html) {
+  body.dataset.mode = '';
+  body.onchange = null;
+  body.onclick = e => { const b = e.target.closest('[data-roll]'); if (b) atRollInitiative(b.dataset.roll); };
+  body.innerHTML = `<div style="color:var(--text-dim);font-size:0.85rem;text-align:center;padding:20px 4px;">${html}</div>`;
+}
+// Fills the Actions tab: the turn's actions in an encounter, the Explore actions otherwise.
+function _paRenderActions() {
+  const body = document.getElementById('at-dialog-body');
+  if (!body) return;
+  const myRef = currentCharacterId ? 'char::' + currentCharacterId : null;
+  const combat = _atIsCombatActive();
+  const ac = combat ? _atSharedActive() : null;
+  const mine = !!ac && (isGM() || ac.id === myRef);
+  // The tab opens by itself when a turn you play starts (the GM: any creature's).
+  const turnKey = mine && (!isGM() || ac.type !== 'char') ? _atSharedRound() + ':' + ac.id : '';
+  const acKey = ac ? _atSharedRound() + ':' + ac.id : '';
+  if (acKey !== _actTurnKey) {
+    _actTurnKey = acKey;
+    _actPinned = null;
+    if (turnKey) _paTab = 'act';
+  }
+  _paShowTab();
+  if (_paTab !== 'act') return;
+  const typing = document.activeElement;
+  if (typing && body.contains(typing) && typing.tagName === 'INPUT') return; // don't wipe a half-typed custom action
+  if (!isGM() && typeof exMode === 'function' && exMode() === 'frozen') { _paActionsNote(body, 'The GM has frozen the game.'); return; }
+  if (combat) {
+    const id = _actPinned || (mine ? ac.id : null);
+    if (id && atCombatants.some(c => c.id === id) && getEntity(id)) { _dlgCombatantId = id; _dlgRender(body); return; }
+    const me = atCombatants.find(c => c.id === myRef);
+    const roll = me && me.initiative == null && !me.inactive
+      ? `<div style="margin-top:12px;"><button class="pa-view-btn" data-roll="${_paEsc(myRef)}">${_paIcon('dice')} Roll initiative</button></div>` : '';
+    const hidden = ac && typeof _atActiveObscured === 'function' && _atActiveObscured(ac);
+    _paActionsNote(body, (hidden ? 'Something moves in the darkness…' : ac ? `Waiting: it is ${_paEsc(ac.name)}'s turn.` : 'Waiting for the next turn.') + roll);
+    return;
+  }
+  const id = isGM() ? (_actExploreId || myRef) : myRef;
+  if (id && getEntity(id)) { _dlgCombatantId = id; _exploreRender(body); return; }
+  _paActionsNote(body, isGM() ? 'Press Actions on a character or creature to see its actions here.' : 'No character to act with yet.');
+}
+// Picking another action while still aiming the last one on the map drops the old aim first.
+document.addEventListener('click', e => {
+  if (!e.target.closest?.('#at-dialog-body [data-dact]')) return;
+  if (attackMode) exitAttackMode();
+  if (aoeMode) exitAoeCastMode();
+  if (obstacleMode) exitObstacleCastMode();
+  if (targetAimMode) exitTargetAimMode();
+}, true);
+
 function renderPlayPanel(el) {
   _renderActiveBanner(); // persistent element above the content
+  _paClearTop();
+  _paRenderActions();
 
   // During combat everyone sees the active combatant's sheet
   if (_atIsCombatActive()) {
@@ -984,11 +1051,10 @@ if (typeof closeRoller === 'function') {
 function atOpenActionDialog(combatantId /*, focusKey */) {
   if (_frozenBlock()) return;
   _dlgCombatantId = combatantId;
-  const overlay = document.getElementById('at-action-modal');
-  const body    = document.getElementById('at-dialog-body');
-  if (!overlay || !body) return;
-  overlay.style.display = 'flex';
-  _dlgRender(body);
+  _actPinned = combatantId;
+  const ac = _atIsCombatActive() ? _atSharedActive() : null;
+  _actTurnKey = ac ? _atSharedRound() + ':' + ac.id : '';
+  paSetTab('act');
 }
 
 // The damage an attack can really do, before armor: the weapon roll runs from 1 up to the lesser of the attacker's
@@ -1073,14 +1139,13 @@ function _enchantSectionHtml(ent, dact, dim) {
 }
 
 function _dlgRefreshIfOpenFor(tokenId) {
-  const modal = document.getElementById('at-action-modal');
-  if (!modal || modal.style.display !== 'flex' || !_dlgCombatantId) return;
+  if (_paTab !== 'act' || !_dlgCombatantId) return;
   const tok = typeof _pathFindToken === 'function' ? _pathFindToken(_dlgCombatantId) : null;
   if (!tok || tok.id !== tokenId) return;
   clearTimeout(_dlgRefreshTimer);
   _dlgRefreshTimer = setTimeout(() => {
-    const m = document.getElementById('at-action-modal'), body = document.getElementById('at-dialog-body');
-    if (!m || m.style.display !== 'flex' || !body) return;
+    const body = document.getElementById('at-dialog-body');
+    if (_paTab !== 'act' || !body) return;
     if (body.dataset.mode === 'combat') _dlgRender(body);
     else if (body.dataset.mode === 'explore') _exploreRender(body);
   }, 60);
@@ -2002,11 +2067,8 @@ function _exploreRollCheck(id, skillName, onResult, critMax = CHECK_CRIT_MAX) {
 function atOpenExploreDialog(ref) {
   if (_frozenBlock()) return;
   _dlgCombatantId = ref;
-  const overlay = document.getElementById('at-action-modal');
-  const body    = document.getElementById('at-dialog-body');
-  if (!overlay || !body) return;
-  overlay.style.display = 'flex';
-  _exploreRender(body);
+  _actExploreId = ref;
+  paSetTab('act');
 }
 
 function _exploreRender(body) {
