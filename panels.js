@@ -734,7 +734,7 @@ function _paActiveBanner() {
     : '';
   const actionBtns = canControl ? `
     <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px;">
-      <button class="at-btn primary" style="flex:2;" onclick="atOpenSlotModal('${acSafeId}','')">⚡ Actions</button>
+      ${isGM() ? `<button class="at-btn primary" style="flex:2;" onclick="atOpenSlotModal('${acSafeId}','')">⚡ Actions</button>` : '' /* a player's actions are always showing just below */}
       <button class="at-btn${acHasAction ? ' primary' : ''}" style="flex:1;" onclick="atAcceptAction('${acSafeId}')">✓ Done</button>
     </div>` : '';
   return `
