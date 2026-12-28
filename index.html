@@ -171,7 +171,7 @@
     flex-shrink: 0;
   }
   #play-char-panel  { width: 300px; min-width: 160px; max-width: 600px; border-right: 1px solid var(--border); }
-  #play-gm-panel    { width: 260px; min-width: 160px; max-width: 480px; border-left:  1px solid var(--border); border-right: none; }
+  #play-gm-panel    { width: 300px; min-width: 160px; max-width: 480px; border-left:  1px solid var(--border); border-right: none; }
 
   .play-resize-handle {
     width: 5px;
@@ -273,7 +273,8 @@
   #play-top .pa-id-name + .pa-sec .pa-sec-b { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
   #play-top .pa-id-name + .pa-sec .pa-sec-b > div { margin-bottom: 2px !important; }
   #play-top .pa-sec + .pa-sec .pa-sec-b { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-  #play-char-panel.pa-acting #combat-log { max-height: 80px; }
+  #play-gm-panel #combat-log-wrap { margin-top: auto; }
+  #play-gm-panel.for-player > .gm-tabs, #play-gm-panel.for-player > [id^="gm-tab-content-"] { display: none !important; }
   #play-char-content .pa-id2-top .pa-id-name { display: none; } /* the name is already at the top of the panel */
   #at-dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; }
   #at-dialog-body h3 { color: var(--gold2); font-size: 0.9rem; }
@@ -9937,7 +9938,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261228b';
+const VERSION = 'v0.1.20261228c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -11666,9 +11667,10 @@ function enterPlayMode() {
   const playCfgBtn = document.getElementById('play-config-btn'); // players never get the GM's configuration button
   if (playCfgBtn) playCfgBtn.style.display = _canEditRules(isGM()) ? '' : 'none';
   if (typeof _refreshXpEditor === 'function') _refreshXpEditor();
+  gmPanel.style.display = 'flex';
+  gmPanel.classList.toggle('for-player', !isGM());
+  resizeRight.style.display = '';
   if (isGM()) {
-    gmPanel.style.display = 'flex';
-    resizeRight.style.display = '';
     gmToolbar.style.display = 'flex';
     gmToolbar.innerHTML = `
       <div class="tb-sep"></div>
@@ -11684,8 +11686,6 @@ function enterPlayMode() {
     loadMapLibrary();
     refreshCampaignNotesTab(); // the notes list otherwise stays blank until you click another tab and back
   } else {
-    gmPanel.style.display = 'none';
-    resizeRight.style.display = 'none';
     gmToolbar.style.display = 'none';
     if (authoringToolbar) authoringToolbar.style.display = 'none';
     if (playerNotesBtn) playerNotesBtn.style.display = '';
@@ -20620,7 +20620,7 @@ function subscribeMapRealtime() {
     .on('broadcast', { event: 'explore-difficulty' }, ({ payload }) => {
       if (payload && EXPLORE_DIFFICULTY[payload.level]) _exploreDifficulty = payload.level;
       const body = document.getElementById('at-dialog-body');
-      if (body && body.dataset.mode === 'explore' && _paTab === 'act') _exploreRender(body);
+      if (body && body.dataset.mode === 'explore' && _paActionsShown()) _exploreRender(body);
     })
     .on('broadcast', { event: 'map-ping' }, ({ payload }) => {
       if (payload && payload.mapId === activeMapId) _pingShow(payload.x, payload.y, payload.who);
@@ -24341,7 +24341,7 @@ function _resolveSentinelCheck(sentinelCid, moverCid, xPct, yPct, preSense) {
   // still resolving underneath. Reopened below once the reaction is done,
   // same "only if it's still actually their turn" guard _dlgMaybeReopen uses.
   const actions = document.getElementById('at-dialog-body');
-  const wasOpen = _paTab === 'act';
+  const wasOpen = _paActionsShown();
   actions?.classList.add('pa-busy'); // no clicking actions while the reaction resolves
   return new Promise(resolve => {
     _sentinelCheckPending = { checkId, sentinelCid, moverCid, x_pct: xPct, y_pct: yPct, vigilantSense, resolve };
@@ -24633,8 +24633,12 @@ async function showTokenInfo(tokenId) {
   const el = document.getElementById('play-char-content');
   if (!el) return;
 
-  if (_tokenInfoViewId !== tokenId) paSetTab('char'); // a newly clicked token is shown, not hidden behind the actions
   _tokenInfoViewId = tokenId; // refreshUI() re-renders this view on data changes
+  const shown = mapTokens[tokenId];
+  if (isGM() && shown && shown.entity_type !== 'item') {
+    _actExploreId = shown.entity_type === 'character' ? 'char::' + shown.entity_id : 'creature::' + tokenId;
+    _paRenderActions();
+  }
   _setReachSelected(tokenId); // its melee reach shows on the map
   if (typeof _renderActiveBanner === 'function') _renderActiveBanner(); // keep the banner up
 
@@ -28555,7 +28559,8 @@ async function addCreatureToken() {
 const _origSwitchGmTab = switchGmTab;
 switchGmTab = function(tab) {
   // extend tab list to include 'actions'
-  const allTabs = ['maps','tokens','actions'];
+  const allTabs = ['maps','tokens','actions','turn']; // 'turn' is the Actions of whoever is acting
+  _gmTab = tab;
   allTabs.forEach(t => {
     const btn = document.getElementById('gm-tab-' + t);
     const el  = document.getElementById('gm-tab-content-' + t);
@@ -28565,6 +28570,7 @@ switchGmTab = function(tab) {
   if (tab === 'tokens')  populateCreatureSpecies();
   if (tab === 'actions') { atPopulateAddSel(); atAutoAddMapTokens(); }
   if (tab === 'maps')    refreshCampaignNotesTab();
+  _paRenderActions();
 };
 
 // ═══ DOCUMENTS (Stage 2: help / campaign notes / map notes) ══════════════════
@@ -30855,20 +30861,7 @@ async function _deleteMapPin(pinId) {
       <div id="play-active-banner" style="padding:0;flex-shrink:0;"></div>
       <!-- Name, Health and Conditions of whoever is shown below; always in view -->
       <div id="play-top"></div>
-      <div class="gm-tabs" id="play-tabs">
-        <button class="gm-tab active" id="play-tab-char" onclick="paSetTab('char')">Character</button>
-        <button class="gm-tab" id="play-tab-act" onclick="paSetTab('act')">Actions</button>
-      </div>
       <div id="play-char-content" style="padding:10px 12px;flex:1;overflow-y:auto;min-height:0;"></div>
-      <div id="at-dialog-body" style="display:none;"><!-- the actions, built by _paRenderActions (panels.js) --></div>
-      <!-- Combat journal pinned to the bottom -->
-      <div id="combat-log-wrap" style="flex-shrink:0;border-top:1px solid var(--border);background:var(--bg);">
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 10px;font-size:0.62rem;text-transform:uppercase;letter-spacing:0.09em;color:var(--text-dim);">
-          <span>📜 Journal</span>
-          <span id="journal-clear-btn" onclick="clearCombatLog()" title="Hide the journal on your screen (until reload)" style="cursor:pointer;">✕</span>
-        </div>
-        <div id="combat-log" style="max-height:170px;overflow-y:auto;padding:0 10px 8px;font-size:0.72rem;line-height:1.45;"></div>
-      </div>
     </div>
 
     <div class="play-resize-handle" id="resize-left" onmousedown="startPanelResize(event,'left')"></div>
@@ -31014,12 +31007,13 @@ async function _deleteMapPin(pinId) {
 
     <div class="play-resize-handle" id="resize-right" style="display:none;" onmousedown="startPanelResize(event,'right')"></div>
 
-    <!-- RIGHT: GM panel (maps + tokens) -->
+    <!-- RIGHT: the actions and the journal under them; the GM's tabs share this column -->
     <div class="play-panel play-panel-right" id="play-gm-panel" style="display:none;flex-direction:column;">
       <div class="gm-tabs">
         <button class="gm-tab active" id="gm-tab-maps"    onclick="switchGmTab('maps')">Maps</button>
         <button class="gm-tab"        id="gm-tab-tokens"  onclick="switchGmTab('tokens')">Tokens</button>
-        <button class="gm-tab"        id="gm-tab-actions" onclick="switchGmTab('actions')">Actions</button>
+        <button class="gm-tab"        id="gm-tab-actions" onclick="switchGmTab('actions')">Encounter</button>
+        <button class="gm-tab"        id="gm-tab-turn"    onclick="switchGmTab('turn')">Actions</button>
       </div>
 
       <!-- MAPS TAB -->
@@ -31093,6 +31087,16 @@ async function _deleteMapPin(pinId) {
         <div id="ex-gm-controls" style="display:none;flex-wrap:wrap;gap:4px;padding:6px 10px;border-bottom:1px solid var(--border);"></div>
         <!-- combatant list -->
         <div id="at-list" style="flex:1;overflow-y:auto;"></div>
+      </div>
+
+      <div id="at-dialog-body" style="display:none;"><!-- the actions, built by _paRenderActions (panels.js) --></div>
+      <!-- Combat journal pinned to the bottom -->
+      <div id="combat-log-wrap" style="flex-shrink:0;border-top:1px solid var(--border);background:var(--bg);">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 10px;font-size:0.62rem;text-transform:uppercase;letter-spacing:0.09em;color:var(--text-dim);">
+          <span>📜 Journal</span>
+          <span id="journal-clear-btn" onclick="clearCombatLog()" title="Hide the journal on your screen (until reload)" style="cursor:pointer;">✕</span>
+        </div>
+        <div id="combat-log" style="max-height:24vh;overflow-y:auto;padding:0 10px 8px;font-size:0.72rem;line-height:1.45;"></div>
       </div>
 
     </div>

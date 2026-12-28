@@ -780,25 +780,14 @@ async function _paEnsureActiveLoaded(ac) {
 
 function _paClearTop() { const t = document.getElementById('play-top'); if (t) t.innerHTML = ''; }
 
-// ── Character / Actions tabs ────────────────────────────────────────────────
-let _paTab = 'char';
-let _actExploreId = null; // whose Explore actions the GM last opened
+// ── Actions (right column) ──────────────────────────────────────────────────
+// A player always sees them; the GM's share the column with the Maps, Tokens and Encounter tabs.
+let _gmTab = 'maps';
+let _actExploreId = null; // out of an encounter: whose Explore actions the GM is looking at
 let _actPinned = null;    // combat: a combatant opened by hand, until the turn changes
 let _actTurnKey = '';
-function _paShowTab() {
-  const act = _paTab === 'act';
-  document.getElementById('play-char-panel')?.classList.toggle('pa-acting', act);
-  document.getElementById('play-tab-char')?.classList.toggle('active', !act);
-  document.getElementById('play-tab-act')?.classList.toggle('active', act);
-  const sheet = document.getElementById('play-char-content'), actions = document.getElementById('at-dialog-body');
-  if (sheet) sheet.style.display = act ? 'none' : '';
-  if (actions) actions.style.display = act ? '' : 'none';
-}
-function paSetTab(tab) {
-  _paTab = tab === 'act' ? 'act' : 'char';
-  _paShowTab();
-  _paRenderActions();
-}
+function _paActionsShown() { return !isGM() || _gmTab === 'turn'; }
+function _paShowActions() { if (isGM() && _gmTab !== 'turn') switchGmTab('turn'); else _paRenderActions(); }
 function _paActionsNote(body, html) {
   body.dataset.mode = '';
   body.onchange = null;
@@ -813,16 +802,15 @@ function _paRenderActions() {
   const combat = _atIsCombatActive();
   const ac = combat ? _atSharedActive() : null;
   const mine = !!ac && (isGM() || ac.id === myRef);
-  // The tab opens by itself when a turn you play starts (the GM: any creature's).
-  const turnKey = mine && (!isGM() || ac.type !== 'char') ? _atSharedRound() + ':' + ac.id : '';
+  // The GM's Actions tab opens by itself when a creature's turn starts.
   const acKey = ac ? _atSharedRound() + ':' + ac.id : '';
   if (acKey !== _actTurnKey) {
     _actTurnKey = acKey;
     _actPinned = null;
-    if (turnKey) _paTab = 'act';
+    if (ac && isGM() && ac.type !== 'char' && _gmTab !== 'turn') { switchGmTab('turn'); return; }
   }
-  _paShowTab();
-  if (_paTab !== 'act') return;
+  body.style.display = _paActionsShown() ? '' : 'none';
+  if (!_paActionsShown()) return;
   const typing = document.activeElement;
   if (typing && body.contains(typing) && typing.tagName === 'INPUT') return; // don't wipe a half-typed custom action
   if (!isGM() && typeof exMode === 'function' && exMode() === 'frozen') { _paActionsNote(body, 'The GM has frozen the game.'); return; }
@@ -838,7 +826,7 @@ function _paRenderActions() {
   }
   const id = isGM() ? (_actExploreId || myRef) : myRef;
   if (id && getEntity(id)) { _dlgCombatantId = id; _exploreRender(body); return; }
-  _paActionsNote(body, isGM() ? 'Press Actions on a character or creature to see its actions here.' : 'No character to act with yet.');
+  _paActionsNote(body, isGM() ? 'Click a character or creature to see its actions here.' : 'No character to act with yet.');
 }
 // Picking another action while still aiming the last one on the map drops the old aim first.
 document.addEventListener('click', e => {
@@ -1054,7 +1042,7 @@ function atOpenActionDialog(combatantId /*, focusKey */) {
   _actPinned = combatantId;
   const ac = _atIsCombatActive() ? _atSharedActive() : null;
   _actTurnKey = ac ? _atSharedRound() + ':' + ac.id : '';
-  paSetTab('act');
+  _paShowActions();
 }
 
 // The damage an attack can really do, before armor: the weapon roll runs from 1 up to the lesser of the attacker's
@@ -1139,13 +1127,13 @@ function _enchantSectionHtml(ent, dact, dim) {
 }
 
 function _dlgRefreshIfOpenFor(tokenId) {
-  if (_paTab !== 'act' || !_dlgCombatantId) return;
+  if (!_paActionsShown() || !_dlgCombatantId) return;
   const tok = typeof _pathFindToken === 'function' ? _pathFindToken(_dlgCombatantId) : null;
   if (!tok || tok.id !== tokenId) return;
   clearTimeout(_dlgRefreshTimer);
   _dlgRefreshTimer = setTimeout(() => {
     const body = document.getElementById('at-dialog-body');
-    if (_paTab !== 'act' || !body) return;
+    if (!_paActionsShown() || !body) return;
     if (body.dataset.mode === 'combat') _dlgRender(body);
     else if (body.dataset.mode === 'explore') _exploreRender(body);
   }, 60);
@@ -2068,7 +2056,7 @@ function atOpenExploreDialog(ref) {
   if (_frozenBlock()) return;
   _dlgCombatantId = ref;
   _actExploreId = ref;
-  paSetTab('act');
+  _paShowActions();
 }
 
 function _exploreRender(body) {
