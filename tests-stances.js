@@ -436,7 +436,7 @@ test('Hidden', 'trap reaction: shield option only with a shield; responses are r
   T.eq(_trapReactionOptions({ held: { right: 'Sword, Long' } }).join(), base.join(), 'no shield, no Hunker option');
   T.eq(_trapReactionOptions({ held: { left: 'Shield, Heater' } }).join(),
     ['Freeze', 'Jump Back', 'Roll to the Side', 'Hunker behind Shield', 'Dash Forward', 'Go Prone', 'Other'].join(), 'a shield adds Hunker behind Shield');
-  T.eq(TRAP_REACT_SECS, 6, 'six seconds on the clock');
+  T.eq(TRAP_REACT_SECS, 8, 'eight seconds on the clock');
   const saved = _trapResponses;
   _trapResponses = {};
   _trapResponseReceived({ who: 'Choppy', response: 'Jump Back', charId: 'c1' });

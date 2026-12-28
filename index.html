@@ -9921,7 +9921,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261227a';
+const VERSION = 'v0.1.20261227b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -25904,7 +25904,34 @@ function _trapClueOptionsHtml(selected) {
 // The moment a trap is sprung its player gets TRAP_REACT_SECS seconds to say how their character reacts; no answer
 // means they Freeze. The choice is only RECORDED (sent to the GM, shown in the trap dialog and Apply Effects):
 // what it does to the trap's effects is the GM's call at the table.
-const TRAP_REACT_SECS = 6;
+const TRAP_REACT_SECS = 8;
+const TRAP_HORN_VOLUME = 0.22;
+// "A-OOO-GA": an old car horn made in the browser (no sound file) - a buzzy tone that swoops up, holds and falls.
+function _ahoogaHorn() {
+  try {
+    if (!_rollerAudioCtx) _rollerAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = _rollerAudioCtx;
+    if (ctx.state === 'suspended') ctx.resume();
+    const out = ctx.createGain(), band = ctx.createBiquadFilter(), rasp = ctx.createOscillator(), depth = ctx.createGain(), buzz = ctx.createGain();
+    band.type = 'bandpass'; band.frequency.value = 1100; band.Q.value = 0.8;
+    rasp.type = 'square'; rasp.frequency.value = 55; depth.gain.value = 0.35; buzz.gain.value = 0.65; // the klaxon's rattle
+    rasp.connect(depth); depth.connect(buzz.gain);
+    buzz.connect(band); band.connect(out); out.connect(ctx.destination);
+    out.gain.value = 0;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth'; osc.connect(buzz);
+    const t0 = ctx.currentTime + 0.02;
+    for (const at of [t0, t0 + 0.95]) { // twice, so it isn't missed
+      const f = osc.frequency, g = out.gain;
+      f.setValueAtTime(230, at); f.setValueAtTime(230, at + 0.1);                    // "a"
+      f.exponentialRampToValueAtTime(520, at + 0.28); f.setValueAtTime(520, at + 0.55); // "OOO"
+      f.exponentialRampToValueAtTime(250, at + 0.82);                                // "ga"
+      g.setValueAtTime(0, at); g.linearRampToValueAtTime(TRAP_HORN_VOLUME, at + 0.03);
+      g.setValueAtTime(TRAP_HORN_VOLUME, at + 0.72); g.linearRampToValueAtTime(0, at + 0.85);
+    }
+    osc.start(t0); rasp.start(t0); osc.stop(t0 + 1.85); rasp.stop(t0 + 1.85);
+  } catch (_) {}
+}
 function _trapReactionOptions(ent) {
   const held = Object.values((ent && ent.held) || {}).filter(Boolean);
   const hasShield = held.some(n => /shield|buckler/i.test(String(n)));
@@ -25945,6 +25972,7 @@ function _trapReactionDialog(w, tok, who, ent, clueLine, sprungBy) {
         <button id="trap-other-go" class="at-btn primary">Go</button>
       </div></div>`;
   document.body.appendChild(o);
+  _ahoogaHorn();
   const t0 = Date.now(), total = TRAP_REACT_SECS * 1000;
   let done = false, timer = null;
   const finish = label => {
