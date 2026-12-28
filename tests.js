@@ -4071,6 +4071,19 @@ test('Encounter', 'the message says whether the foe saw, heard or smelled you', 
   } finally { mapTokens = saveTokens; }
 });
 
+test('Encounter', 'a wall between halves how far hearing carries', async T => {
+  const saveTokens = mapTokens; mapTokens = {};
+  try {
+    T.geo();
+    const w = T.token('w', 10, 50), m = T.token('m', 50, 50); // 40 ft apart on this flat test map
+    T.stub('getEntity', () => ({ attrs: { Hearing: 15, Smell: 0, DayVision: 0, NightVision: 0, Speed: 100 }, armorNoise: 0 })); // hears 60 ft
+    T.random(0);
+    _detectStage = {}; T.eq(_vigilantDetects(w, m, 50, 50).reachFt, 60, 'open ground: full reach');
+    T.stub('_sentinelLineOfSight', () => false);
+    _detectStage = {}; T.eq(_vigilantDetects(w, m, 50, 50).detected, false, 'through a wall it only reaches 30 ft');
+  } finally { mapTokens = saveTokens; _detectStage = {}; }
+});
+
 test('Map', 'a token move this screen missed is picked up from the saved position', async T => {
   T.map();
   const saveMap = activeMapId, saveCamp = currentCampaignId, saveTokens = mapTokens;

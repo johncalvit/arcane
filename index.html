@@ -9937,7 +9937,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261228g';
+const VERSION = 'v0.1.20261228h';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -23489,6 +23489,7 @@ const VIGILANT_CONE_DEG = 120;
 // a sharper ear or nose notices from farther away. The far ring is this reach, the near ring half of it.
 const HEARING_FT_PER_POINT = 4;   // Hearing 15 -> 60 ft
 const SMELL_FT_PER_POINT   = 1.5; // Smell 13 -> 20 ft, an orc's 19 -> 29 ft
+const WALL_MUFFLE          = 0.5; // a wall or closed door between halves how far hearing and smell carry
 const QUINT_FT_PER_POINT   = 4;   // Quintessence 12 -> 48 ft (seeing hidden magic)
 function _vigilantHearingRangeFt(ent) { return Math.max(0, (ent && ent.attrs && ent.attrs.Hearing) || 0) * HEARING_FT_PER_POINT; }
 function _vigilantSmellRangeFt(ent)   { return Math.max(0, (ent && ent.attrs && ent.attrs.Smell)   || 0) * SMELL_FT_PER_POINT; }
@@ -23645,12 +23646,14 @@ function _vigilantDetects(watcherTok, moverTok, xPct, yPct) {
   const pointDeg = Math.atan2(dy, dx) * 180 / Math.PI;
   let diff = Math.abs(pointDeg - _tokenFacingDeg(watcherTok));
   if (diff > 180) diff = 360 - diff;
-  if (diff <= coneDeg / 2 && _sentinelLineOfSight(watcherTok.x_pct, watcherTok.y_pct, xPct, yPct)) inSight = true;
+  const walled = !_sentinelLineOfSight(watcherTok.x_pct, watcherTok.y_pct, xPct, yPct);
+  if (diff <= coneDeg / 2 && !walled) inSight = true;
+  const muffle = walled ? WALL_MUFFLE : 1;
 
   const senses = [
     { k: 'sight',   name: 'SEEN',     reach: _vigilantVisionRangeFt(watcherEnt, dark), stat: _vigilantVisionStat(watcherEnt, dark), hiding: hid.sight,   ok: inSight },
-    { k: 'hearing', name: 'HEARD',    reach: _vigilantHearingRangeFt(watcherEnt), stat: watcherEnt.attrs.Hearing, hiding: hid.hearing, ok: true },
-    { k: 'smell',   name: 'SMELLED',  reach: _vigilantSmellRangeFt(watcherEnt),   stat: watcherEnt.attrs.Smell,   hiding: hid.smell,   ok: true },
+    { k: 'hearing', name: 'HEARD',    reach: _vigilantHearingRangeFt(watcherEnt) * muffle, stat: watcherEnt.attrs.Hearing, hiding: hid.hearing, ok: true },
+    { k: 'smell',   name: 'SMELLED',  reach: _vigilantSmellRangeFt(watcherEnt) * muffle,   stat: watcherEnt.attrs.Smell,   hiding: hid.smell,   ok: true },
   ];
   const tries = []; // what was rolled, for the one Journal line below (so a miss isn't silent)
   const log = res => {
@@ -23666,8 +23669,7 @@ function _vigilantDetects(watcherTok, moverTok, xPct, yPct) {
     const chance = Math.round(detectionChance(sn.stat, sn.hiding, { stage, boosted }));
     const hit = Math.random() * 100 < chance;
     tries.push(`${sn.k} ${chance}% (${stage === 2 ? 'near' : 'far'}, hiding ${Math.round(sn.hiding * 10) / 10}) ${hit ? sn.name : 'missed'}`);
-    if (hit) return log({ detected: true, sense: sn.k, distFt, reachFt: sn.reach,
-      walled: !_sentinelLineOfSight(watcherTok.x_pct, watcherTok.y_pct, xPct, yPct) });
+    if (hit) return log({ detected: true, sense: sn.k, distFt, reachFt: sn.reach, walled });
   }
   return log({ detected: false, sense: null });
 }
