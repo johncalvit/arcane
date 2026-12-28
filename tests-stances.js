@@ -147,7 +147,7 @@ test('Vigilant', 'in the open a sneaker is simply seen; screened by concealment 
   const w = T.token('w', 50, 50, 'creature', 'Ew', ['vigilant', 'facing:0']), m = T.token('m', 0, 0, 'creature', 'Em', ['infiltrating']);
   T.senses({ 'creature::w': { Hearing: 0, Smell: 0, DayVision: 17 } }); // sight only; 17 - 7 = 10
   T.random(0.999);
-  T.eq(_vigilantDetects(w, m, 80, 50), { detected: true, sense: 'sight' }, 'sneaking in the open and the light gives no sight benefit');
+  T.eq(_vigilantDetects(w, m, 80, 50).sense, 'sight', 'sneaking in the open and the light gives no sight benefit');
   mapWalls = [{ id: 'c', type: 'conceal', name: 'Thicket', hide: 25, points: [{ x_pct: 70, y_pct: 40 }, { x_pct: 90, y_pct: 40 }, { x_pct: 90, y_pct: 60 }, { x_pct: 70, y_pct: 60 }] }];
   _detectStage = {}; T.random(0.50);
   T.eq(_vigilantDetects(w, m, 80, 50).sense, 'sight', '(17-7) / thicket 25, to the 1.5, doubled = 51%: a roll of 50 sees');

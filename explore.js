@@ -321,6 +321,8 @@ function _encAwake(t) { return _sentinelCanReact(t) && !getConditions(t.id).has(
 function _encPresent(t) { return t && t.entity_type !== 'item' && t.visible !== false && !getConditions(t.id).has('dead'); }
 function _encName(t) { return getEntity(_refForToken(t))?.name || t.label || 'Someone'; }
 
+const _ENC_SENSE_VERB = { sight: 'sees', hearing: 'hears', smell: 'smells' };
+
 // The first point along a move where something sets off an Encounter, or null. points are image percents.
 function _encScan(mover, points) {
   const others = Object.values(mapTokens || {}).filter(o => o.id !== mover.id && _encPresent(o) && _isEnemyOf(mover, o));
@@ -344,7 +346,7 @@ function _encScan(mover, points) {
         if (!moverFoe && _encAwake(o)) { r = _vigilantDetects(o, here, x, y); watcher = o; seen = mover; }
         else if (moverFoe && _encAwake(mover)) { r = _vigilantDetects(here, o, o.x_pct, o.y_pct); watcher = mover; seen = o; }
         if (!r?.detected && moverFoe && conds.has('vigilant') && _encAwake(o)) { r = _vigilantDetects(o, here, x, y); watcher = o; seen = mover; }
-        if (r?.detected) return { x_pct: x, y_pct: y, noticer: watcher, noticed: seen, reason: `${_encName(watcher)} notices ${_encName(seen)}.` };
+        if (r?.detected) return { x_pct: x, y_pct: y, noticer: watcher, noticed: seen, reason: `${_encName(watcher)} ${_ENC_SENSE_VERB[r.sense] || 'notices'} ${_encName(seen)}.`, sensed: r };
       }
     }
   }
@@ -368,6 +370,8 @@ async function encMoved(tokenId, points) {
   if (hit.noticer) await _markNoticed(hit.noticer, hit.noticed);
   await _moveTokenTo(mover, hit.x_pct, hit.y_pct); // the move stops where it was set off
   if (!(await encTrigger(hit.reason, { aware: [hit.noticer?.id || hit.watch?.id].filter(Boolean) }))) return;
+  // For the GM only: how far off that was, so a surprising one can be checked.
+  if (hit.sensed) logCombat(`(GM) ${_encName(hit.noticer)} ${_ENC_SENSE_VERB[hit.sensed.sense]} ${_encName(hit.noticed)} at ${Math.round(hit.sensed.distFt)} ft${hit.sensed.walled ? ', through a wall' : ''} (its ${hit.sensed.sense} reaches ${Math.round(hit.sensed.reachFt)} ft).`, 'roll', { noBroadcast: true });
   if (hit.watch) await _resolveSentinelCheck(_tokenCid(hit.watch), _tokenCid(mover), hit.x_pct, hit.y_pct);
 }
 // Walking up on someone hiding: they are spotted, which on its own starts nothing.

@@ -4059,6 +4059,18 @@ test('Combat', 'a second swing with the same hand is refused at the target click
   } finally { exitAttackMode(); [atCombatants, atCombatActive, atRound, mapTokens] = save; }
 });
 
+test('Encounter', 'the message says whether the foe saw, heard or smelled you', async T => {
+  const saveTokens = mapTokens; mapTokens = {};
+  try {
+    T.geo();
+    T.token('pc', 10, 10, 'character', 'c1'); T.token('z', 20, 10);
+    T.stub('_isEnemyOf', () => true); T.stub('_isTokenFoe', t => t.id === 'z'); T.stub('_encAwake', () => true);
+    T.stub('_vigilantDetects', () => ({ detected: true, sense: 'hearing', distFt: 40, reachFt: 60, walled: true }));
+    const hit = _encScan(mapTokens.pc, [{ x_pct: 10, y_pct: 10 }, { x_pct: 12, y_pct: 10 }]);
+    T.ok(/ hears /.test(hit.reason), hit.reason);
+  } finally { mapTokens = saveTokens; }
+});
+
 test('Map', 'a token move this screen missed is picked up from the saved position', async T => {
   T.map();
   const saveMap = activeMapId, saveCamp = currentCampaignId, saveTokens = mapTokens;

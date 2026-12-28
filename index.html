@@ -9937,7 +9937,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261228f';
+const VERSION = 'v0.1.20261228g';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -23666,7 +23666,8 @@ function _vigilantDetects(watcherTok, moverTok, xPct, yPct) {
     const chance = Math.round(detectionChance(sn.stat, sn.hiding, { stage, boosted }));
     const hit = Math.random() * 100 < chance;
     tries.push(`${sn.k} ${chance}% (${stage === 2 ? 'near' : 'far'}, hiding ${Math.round(sn.hiding * 10) / 10}) ${hit ? sn.name : 'missed'}`);
-    if (hit) return log({ detected: true, sense: sn.k });
+    if (hit) return log({ detected: true, sense: sn.k, distFt, reachFt: sn.reach,
+      walled: !_sentinelLineOfSight(watcherTok.x_pct, watcherTok.y_pct, xPct, yPct) });
   }
   return log({ detected: false, sense: null });
 }
