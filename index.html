@@ -9937,7 +9937,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261228e';
+const VERSION = 'v0.1.20261228f';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12317,7 +12317,7 @@ async function setCondition(tokenId, condition, active, opts) {
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
     if (condition === 'bleeding') for (const c of [...current]) if (c.startsWith('bleedrate:')) current.delete(c);
   }
-  _markPoisonStart(current);
+  _markCondStarts(current);
   _dropStunIfDown(current);
   const newConds = [...current];
   t.conditions = newConds;
@@ -12362,7 +12362,7 @@ async function setConditions(tokenId, changes) {
   }
   const asleepChange = changes.filter(c => c[0] === 'asleep').pop();
   if (asleepChange) _linkAsleep(tokenId, current, !!asleepChange[1]);
-  _markPoisonStart(current);
+  _markCondStarts(current);
   _dropStunIfDown(current);
   const newConds = [...current];
   t.conditions = newConds;
@@ -13482,8 +13482,13 @@ function _woundBleed(damage, toughnessMax) { const f = damage / toughnessMax; re
 function _bleedRate(conds) { const m = [...conds].find(c => c.startsWith('bleedrate:')); return m ? Math.min(_BLEED_MAX, Math.max(1, parseInt(m.slice(10), 10) || 1)) : 1; }
 const _DISEASE_RATE = 1; // Blood lost per round while diseased
 const _POISON_TOUGHNESS = 1, _POISON_BLOOD = 1; // lost per round while poisoned
-function _markPoisonStart(conds) {
-  if (conds.has('poisoned') && ![...conds].some(c => c.startsWith('poisonsince:'))) conds.add('poisonsince:' + _atSharedRound());
+const _SINCE_MARKS = { stunned: 'stunsince:', bleeding: 'bleedsince:', slowed: 'slowsince:', corroding: 'corrodesince:', poisoned: 'poisonsince:', burning: 'burnsince:' };
+function _markCondStarts(conds) {
+  for (const [cond, mark] of Object.entries(_SINCE_MARKS)) {
+    const marks = [...conds].filter(c => c.startsWith(mark));
+    if (!conds.has(cond)) marks.forEach(c => conds.delete(c)); // a leftover would make the next save far too easy
+    else if (!marks.length) conds.add(mark + _atSharedRound());
+  }
 }
 
 // Location-effect chance modifiers by damage type (0 = that type can't cause it).
@@ -14791,7 +14796,8 @@ function _recoverTarget(ent, tokenId, effectKey) {
   if (!cfg) return { pct: 0, rounds: 1 };
   const statVal = Math.max(1, Math.round(ent?.baseAttrs?.[cfg.stat] ?? ent?.attrs?.[cfg.stat] ?? 10));
   const marker  = [...getConditions(tokenId)].find(c => c.startsWith(cfg.since));
-  const start   = marker ? (parseInt(marker.slice(cfg.since.length), 10) || _atSharedRound()) : _atSharedRound();
+  let start     = marker ? (parseInt(marker.slice(cfg.since.length), 10) || _atSharedRound()) : _atSharedRound();
+  if (start > _atSharedRound()) start = 1; // stamped before this combat's clock restarted
   const rounds  = Math.max(1, _atSharedRound() - start + 1);
   return { pct: statVal * rounds, rounds };
 }
@@ -14812,6 +14818,12 @@ async function atResolveRecovery(combatantId, effectKey, endsTurn) {
   const token = _pathFindToken(combatantId);
   if (!token) return;
   const ent = getEntity(combatantId);
+  const turnWhy = _myTurnRefusal(combatantId);
+  if (turnWhy) { showToast(turnWhy, 'warn'); return; }
+  if (_triedThisRound(combatantId, effectKey)) {
+    if (!isGM()) { showToast('Already tried that this round - try again next turn.', 'warn'); return; }
+    if (!confirm(`${ent?.name || 'They'} already tried that this round. Roll again?`)) return;
+  }
   const { pct: target, rounds } = _recoverTarget(ent, token.id, effectKey);
 
   if (effectKey === 'unconscious') {
@@ -14830,6 +14842,7 @@ async function atResolveRecovery(combatantId, effectKey, endsTurn) {
       target, targetLabel: 'roll under to stabilize',
       onComplete: async (n) => {
         const success = n <= 5 || (n < 96 && n <= target);
+        _markTried(combatantId, effectKey);
         if (success) {
         // baseAttrs — see applyDamage's comment; stabilizing should restore
         // toward the target's real Toughness ceiling, not a live-reduced one.
@@ -14859,6 +14872,7 @@ async function atResolveRecovery(combatantId, effectKey, endsTurn) {
     target, targetLabel: 'roll under to recover',
     onComplete: async (n) => {
       const success = n <= 5 || (n < 96 && n <= target); // mirror the roller's crit rules
+      _markTried(combatantId, effectKey);
       if (success) await setCondition(token.id, effectKey, false); // sweep clears the since marker
       if (effectKey === "stunned") await endTurn("Shake Off Stun");
       if (effectKey === 'diseased') await endTurn('Fight Off Disease'); // one try a turn
@@ -18152,7 +18166,7 @@ function _atBroadcastFullState() {
     active: atCombatActive,
     combatants: atCombatants.map(c => ({
       id: c.id, name: c.name, avatar: c.avatar, type: c.type,
-      initiative: c.initiative, tieBreak: c.tieBreak, slots: c.slots,
+      initiative: c.initiative, tieBreak: c.tieBreak, slots: c.slots, attacked: c.attacked, tried: c.tried,
       dropped: !!c.dropped, inactive: !!c.inactive,
     })),
   }});
@@ -18184,6 +18198,7 @@ async function atStartCombat() {
   await atRollAllRemaining();
   _atRestoreAllStanceSlots();
   atActiveIdx = 0;
+  atCombatants.forEach(c => { delete c.attacked; delete c.tried; });
   { const s = atSortedCombatants(); let n = 0; while (n++ < s.length && _atSkipped(s[atActiveIdx])) atActiveIdx = (atActiveIdx + 1) % s.length; } // open on someone who is actually in the fight
   atRound = 1;
   atCombatActive = true;
@@ -18341,7 +18356,7 @@ function atReset() {
   atCombatants.forEach(c => {
     const token = _pathFindToken(c.id);
     if (token) _clearDefConds(token);
-    c.slots = _newSlots();
+    c.slots = _newSlots(); delete c.attacked; delete c.tried;
   });
   _atUpdateBlink();
   renderAtList();
@@ -18357,7 +18372,7 @@ function _atDoResetFull() {
   atCombatants.forEach(c => {
     const token = _pathFindToken(c.id);
     if (token) _clearDefConds(token);
-    c.slots = _newSlots(); c.initiative = null; c.tieBreak = null;
+    c.slots = _newSlots(); c.initiative = null; c.tieBreak = null; delete c.attacked; delete c.tried;
   });
   _atUpdateBlink();
   renderAtList();
@@ -19507,6 +19522,7 @@ function _openCalledShotModal({ bodyType, baseThreshold, baseSubtitle, actionLab
     border:1px solid var(--border);background:var(--bg3);color:var(--text-dim);`;
   cancel.onclick = () => {
     overlay.remove();
+    if (damageContext?.attackerCombatantId) _unmarkAttack(damageContext.attackerCombatantId);
     if (typeof _dlgMaybeReopen === 'function') _dlgMaybeReopen(); // return to the action dialog on abort
   };
   card.appendChild(cancel);
@@ -20117,7 +20133,8 @@ function _returnToSender(cid, weaponName, throwerCid) {
   if (!tok) return;
   const action = row ? row.action : 'Throw';
   enterAttackMode(cid, weaponName, action, true, (row && row.rangeIncrement) || 5);
-  attackTokenClick(tok.id);
+  _attackIsReaction = true;
+  try { attackTokenClick(tok.id); } finally { _attackIsReaction = false; }
 }
 async function _resolveCatch(dc, hitPart, partLabel, hitRoll) {
   const cid = _entityRef(dc.targetEntityType, dc.targetEntityId);
@@ -20221,6 +20238,8 @@ function closeRoller() {
 // happens and no action is spent (grapple actions commit on result, not open).
 function cancelRoller() {
   if (!_roller || _roller.mirror) return;
+  const attacker = _roller.damageContext?.attackerCombatantId;
+  if (attacker) _unmarkAttack(attacker);
   closeRoller();
 }
 
@@ -20574,6 +20593,10 @@ function subscribeMapRealtime() {
         renderPlayCharacter();
       }
     })
+    .on('broadcast', { event: 'at-used' }, ({ payload }) => {
+      const c = atCombatants.find(x => x.id === payload.combatantId);
+      if (c) { c.attacked = payload.attacked; c.tried = payload.tried; renderPlayCharacter(); }
+    })
     .on('broadcast', { event: 'at-clear-slot' }, ({ payload }) => {
       const c = atCombatants.find(x => x.id === payload.combatantId);
       if (c && c.slots) { c.slots[payload.slot] = null; renderAtList(); renderPlayCharacter(); }
@@ -20690,7 +20713,7 @@ function subscribeMapRealtime() {
           round: atRound, activeId: _atStateFromGM.activeId || null, active: true,
           combatants: atCombatants.map(c => ({
             id: c.id, name: c.name, avatar: c.avatar, type: c.type, initiative: c.initiative, tieBreak: c.tieBreak,
-            slots: c.slots, dropped: !!c.dropped, inactive: !!c.inactive,
+            slots: c.slots, attacked: c.attacked, tried: c.tried, dropped: !!c.dropped, inactive: !!c.inactive,
           })),
         }});
       }
@@ -22511,6 +22534,54 @@ let attackRangeFt     = 0;
 let attackAimed       = false; // an Aimed shot (Marksmen technique) - scales the range penalty
 let attackHeavy       = null;  // a declared Heavy Blow: {stam, dmg, name}
 let attackWhirl       = null;  // one swing of a Whirlwind: {n: targets in the sweep, last: final swing}
+let attackSlot        = null;  // the hand or natural weapon the attack was picked from
+let _attackIsReaction = false; // Sentinel / Target / Return to Sender: off-turn and free
+
+// ── Turn and action limits ──────────────────────────────────────────────────
+// In an encounter a player acts only on their own turn, each hand or natural weapon attacks once a round (a
+// Whirlwind sweep is that one attack), and each recovery save gets one try a round. The GM is warned, not stopped.
+function _myTurnRefusal(cid) {
+  if (isGM() || !_atIsCombatActive()) return null;
+  return _atSharedActive()?.id === cid ? null : "It isn't your turn.";
+}
+function _usedThisRound(cid, field, key) {
+  const c = atCombatants.find(x => x.id === cid);
+  return !!c && _atIsCombatActive() && c[field]?.[key] === _atSharedRound();
+}
+function _attackedThisRound(cid, hand) { return _usedThisRound(cid, 'attacked', hand); }
+function _triedThisRound(cid, key) { return _usedThisRound(cid, 'tried', key); }
+function _sendUsed(c) {
+  mapChannel?.send({ type: 'broadcast', event: 'at-used', payload: { combatantId: c.id, attacked: c.attacked || {}, tried: c.tried || {} } });
+  renderPlayCharacter();
+}
+function _markUsed(cid, field, keys) {
+  const c = atCombatants.find(x => x.id === cid);
+  if (!c || !_atIsCombatActive()) return;
+  c[field] = { ...(c[field] || {}) };
+  for (const k of keys) c[field][k] = _atSharedRound();
+  _sendUsed(c);
+}
+function _markTried(cid, key) { _markUsed(cid, 'tried', [key]); }
+// Which hands an attack uses up: the one it was picked from, both for a two-handed grip.
+function _attackHands(cid, weaponName) {
+  const ent = getEntity(cid), held = ent?.held || {};
+  const hand = attackSlot || _handHoldingWeapon(cid, weaponName) || (!held.right ? 'right' : !held.left ? 'left' : 'right');
+  return (hand === 'right' || hand === 'left') && _twoHandedGrip(ent) ? ['right', 'left'] : [hand];
+}
+let _lastAttackMark = null; // so a cancelled roll gives the attack back
+function _markAttack(cid, hands) {
+  _lastAttackMark = { cid, hands };
+  _markUsed(cid, 'attacked', hands);
+}
+function _unmarkAttack(cid) {
+  const m = _lastAttackMark;
+  if (!m || m.cid !== cid) return;
+  _lastAttackMark = null;
+  const c = atCombatants.find(x => x.id === cid);
+  if (!c?.attacked) return;
+  for (const h of m.hands) delete c.attacked[h];
+  _sendUsed(c);
+}
 
 // ── Whirlwind ───────────────────────────────────────────────────────────────────
 // A sweep: one ordinary melee attack (hit roll, defense, damage) on each living body within the weapon's
@@ -22546,7 +22617,7 @@ function _whirlEnd(combId) {
   if (typeof _dlgReopenId !== 'undefined') _dlgReopenId = combId;
   if (typeof _dlgMaybeReopen === 'function') _dlgMaybeReopen();
 }
-function startWhirlwind(combId, weaponName, action, reachFt) {
+function startWhirlwind(combId, weaponName, action, reachFt, slot) {
   const me = _pathFindToken(combId), ent = getEntity(combId);
   if (!me || !ent) return false;
   if (getConditions(me.id).has('prone')) { showToast('Prone: no melee attacks. Stand Up first.', 'warn'); _whirlEnd(combId); return false; }
@@ -22557,7 +22628,10 @@ function startWhirlwind(combId, weaponName, action, reachFt) {
     showToast(`Not enough Stamina for a Whirlwind: ${ids.length} targets in reach need ${ids.length}, you have ${haveStam}.`, 'warn');
     _whirlEnd(combId); return false;
   }
-  _whirl = { combId, weaponName, action, reachFt, ids: ids.slice(), n: ids.length };
+  if (!isGM() && _attackedThisRound(combId, slot || _handHoldingWeapon(combId, weaponName) || 'right')) {
+    showToast('You already attacked with that this round.', 'warn'); _whirlEnd(combId); return false;
+  }
+  _whirl = { combId, weaponName, action, reachFt, ids: ids.slice(), n: ids.length, slot: slot || null };
   const names = ids.map(i => mapTokens[i]?.label || '?').join(', ');
   logCombat(`${ent.name} spins into a Whirlwind with ${weaponName}: ${ids.length} in reach (${names}). -${ids.length} max damage, ${ids.length} Stamina.`, 'roll');
   _whirlNext();
@@ -22578,6 +22652,7 @@ function _whirlNext() {
   while (w.ids.length && !_whirlValid(me, mapTokens[w.ids[0]], w.reachFt)) { logCombat(`${mapTokens[w.ids[0]]?.label || 'A target'} is no longer in the Whirlwind's path - skipped.`, 'roll'); w.ids.shift(); }
   enterAttackMode(w.combId, w.weaponName, w.action, false, w.reachFt);
   attackWhirl = { n: w.n, last: w.ids.length === 0 };
+  attackSlot = w.slot;
   if (!attackTokenClick(id)) { exitAttackMode(); _whirlEnd(w.combId); }
 }
 
@@ -22600,6 +22675,7 @@ function enterAttackMode(combatantId, weaponName, actionLabel, isRanged, rangeFt
   attackRangeFt     = rangeFt;
   attackAimed       = !!aimed;
   attackHeavy       = heavy && heavy.stam > 0 ? heavy : null;
+  attackSlot        = null;
 
   document.getElementById('map-viewport').classList.add('attack-mode');
 
@@ -22613,6 +22689,7 @@ function exitAttackMode() {
   attackAimed       = false;
   attackHeavy       = null;
   attackWhirl       = null;
+  attackSlot        = null;
   attackCombatantId = null;
   attackWeaponName  = null;
   attackActionLabel = null;
@@ -22707,6 +22784,8 @@ function attackTokenClick(tokenId) {
   if (!attackMode) return false;
   const target = mapTokens[tokenId];
   if (!target) return false;
+  const turnWhy = _attackIsReaction ? null : _myTurnRefusal(attackCombatantId);
+  if (turnWhy) { showToast(turnWhy, 'warn'); exitAttackMode(); return false; }
   // Ground items aren't attack targets. A Grab doubles as "pick it up" (a
   // character can scoop a targeted item into inventory + hand); anything else
   // just cancels rather than resolving a bogus attack.
@@ -22916,6 +22995,18 @@ function attackTokenClick(tokenId) {
   const rawThreshold = hitValue != null ? hitValue * targetAdj * hitMult + techHit + enchB.hit : null;
   const threshold    = rawThreshold != null ? Math.round(rawThreshold) : null; // before range — the modal subtracts it
 
+  // One weapon attack per hand a round. Spells have their own limit, and later swings of a Whirlwind are the same attack.
+  const limited = !_attackIsReaction && attackActionLabel !== 'Cast' && !(attackWhirl && _whirl?.marked)
+    && _atIsCombatActive() && atCombatants.some(x => x.id === attackCombatantId);
+  const hands = limited ? _attackHands(attackCombatantId, attackWeaponName) : [];
+  if (hands.some(h => _attackedThisRound(attackCombatantId, h))) {
+    const who = getEntity(attackCombatantId)?.name || 'This combatant';
+    if (!isGM() || !confirm(`${who} has already attacked with that this round. Attack anyway?`)) {
+      if (!isGM()) showToast('You already attacked with that this round.', 'warn');
+      exitAttackMode(); return false;
+    }
+  }
+
   // Heavy Blow: the Stamina is committed now, before the roll, and is gone whether the swing hits or misses.
   // Checked first so a refused one leaves the hand and the attack untouched.
   if (attackHeavy) {
@@ -22945,7 +23036,7 @@ function attackTokenClick(tokenId) {
   // same weapon is still available if this attacker gets attacked back.
   const actionLabel = `${attackActionLabel} → ${target.label}`;
   if (atCombatants.find(x => x.id === attackCombatantId)) {
-    const atkSlot = _handHoldingWeapon(attackCombatantId, attackWeaponName) || 'right';
+    const atkSlot = attackSlot || _handHoldingWeapon(attackCombatantId, attackWeaponName) || 'right';
     atSetSlot(attackCombatantId, atkSlot, actionLabel, 1, false);
     if (_ammo) _spendAmmo(attackCombatantId, attackWeaponName, _ammoUse && _ammoUse.name); // the shot is fired: one round gone
     // Lunge: the attack on a Sentinel the lunger slipped past uses up that Sentinel's stance. The target can still
@@ -22970,6 +23061,10 @@ function attackTokenClick(tokenId) {
     }
   }
 
+  if (hands.length) {
+    _markAttack(attackCombatantId, hands);
+    if (attackWhirl && _whirl) _whirl.marked = true;
+  }
   encHostile(attackCombatantId, target, 'attacks');
 
   // Capture stray context before exitAttackMode clears attack state
@@ -24527,7 +24622,8 @@ async function _resolveSentinelAttack(pending) {
     ? `${sentinelTok.label} spots ${moverTok.label} sneaking (by ${vigilantSense}) and attacks!`
     : `${sentinelTok.label} reacts to ${moverTok.label} entering ${isTargetAction ? 'their guarded sector' : 'melee range'}!`, 'roll');
   enterAttackMode(sentinelCid, weaponName, actionLabel, isTargetAction, rangeFt);
-  attackTokenClick(moverTok.id);
+  _attackIsReaction = true;
+  try { attackTokenClick(moverTok.id); } finally { _attackIsReaction = false; }
   if (attackMode) { exitAttackMode(); return false; } // refused (e.g. out of reach): nothing is in flight
   return true; // the reaction attack is now in flight (its modal/roller will follow)
 }

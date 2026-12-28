@@ -3989,7 +3989,7 @@ test('Conditions', 'poison drains Toughness and Blood together and gets easier t
   T.stub('updateEntity', async (ref, p) => { wrote = p; }); T.stub('_wakeOnHurt', async () => {});
   await applyPoisonTick({ ref: 'creature::p', baseAttrs: { Toughness: 12 }, damage: { toughness: 3, blood: 2 } });
   T.eq([wrote.damage.toughness, wrote.damage.blood], [4, 3]);
-  const conds = new Set(['poisoned']); _markPoisonStart(conds);
+  const conds = new Set(['poisoned']); _markCondStarts(conds);
   T.ok([...conds].some(c => c.startsWith('poisonsince:')), 'start round recorded however it was applied');
   T.ok(CONDITION_DEFS.some(d => d.key === 'poisoned') && HIT_EFFECTS.some(e => e.key === 'poisoned'));
   T.eq(_parseEnchantEffects('').attrs.length, 0);
@@ -4013,6 +4013,50 @@ test('App', 'turn box and actions are on the right, the journal under the charac
   T.ok(left.contains(document.getElementById('combat-log-wrap')), 'the journal is in the character panel');
   T.ok(right.firstElementChild.id === 'play-active-banner', 'the turn box leads the right column');
   T.ok(!document.getElementById('gm-tab-content-actions').contains(document.getElementById('at-dialog-body')), 'the actions are not buried in the Encounter tab');
+});
+
+test('Combat', 'a hand attacks once a round, players only on their turn, and saves get one try', async T => {
+  const save = [atCombatants, atCombatActive, atRound, atActiveIdx];
+  T.stub('isGM', () => false); T.stub('renderPlayCharacter', () => {});
+  T.stub('_atIsCombatActive', () => true); T.stub('_atSharedRound', () => atRound);
+  T.stub('_atSharedActive', () => atCombatants[0]);
+  atCombatants = [{ id: 'char::a', slots: _newSlots() }, { id: 'char::b', slots: _newSlots() }]; atRound = 2;
+  try {
+    T.ok(!_myTurnRefusal('char::a'), 'the active player may act');
+    T.ok(_myTurnRefusal('char::b'), 'nobody else may');
+    _markAttack('char::a', ['right']);
+    T.ok(_attackedThisRound('char::a', 'right'), 'right hand used');
+    T.ok(!_attackedThisRound('char::a', 'left'), 'left hand still free');
+    _unmarkAttack('char::a');
+    T.ok(!_attackedThisRound('char::a', 'right'), 'a cancelled roll gives it back');
+    _markTried('char::a', 'burning');
+    T.ok(_triedThisRound('char::a', 'burning'), 'one try');
+    atRound = 3;
+    T.ok(!_triedThisRound('char::a', 'burning'), 'a new try next round');
+    const conds = new Set(['burning', 'slowsince:1']);
+    _markCondStarts(conds);
+    T.ok(conds.has('burnsince:3'), 'fire applied any way records its starting round');
+    T.ok(!conds.has('slowsince:1'), 'a leftover marker is dropped');
+  } finally { [atCombatants, atCombatActive, atRound, atActiveIdx] = save; }
+});
+
+test('Combat', 'a second swing with the same hand is refused at the target click', async T => {
+  const save = [atCombatants, atCombatActive, atRound, mapTokens];
+  mapTokens = {}; T.geo();
+  const me = T.char('swinger', { held_items: { right: 'Scimitar', left: 'Knife' } });
+  T.token('me', 10, 10, 'character', me.split('::')[1]); T.token('foe', 10.3, 10);
+  T.stub('isGM', () => false); T.stub('renderPlayCharacter', () => {}); T.stub('_frozenBlock', () => false);
+  T.stub('_atIsCombatActive', () => true); T.stub('_atSharedRound', () => 1); T.stub('_atSharedActive', () => atCombatants[0]);
+  let rolls = 0;
+  T.stub('_openCalledShotModal', () => { rolls++; }); T.stub('switchGmTab', () => {}); T.stub('atSetSlot', async () => {});
+  T.stub('encHostile', () => {});
+  atCombatants = [{ id: me, name: 'swinger', slots: _newSlots() }];
+  const swing = (weapon, hand) => { enterAttackMode(me, weapon, 'Slash', false, 5); attackSlot = hand; return attackTokenClick('foe'); };
+  try {
+    swing('Scimitar', 'right'); T.eq(rolls, 1, 'first swing rolls');
+    swing('Scimitar', 'right'); T.eq(rolls, 1, 'no second swing with that hand');
+    swing('Knife', 'left'); T.eq(rolls, 2, 'the other hand still gets its attack');
+  } finally { exitAttackMode(); [atCombatants, atCombatActive, atRound, mapTokens] = save; }
 });
 
 test('Map', 'a token move this screen missed is picked up from the saved position', async T => {

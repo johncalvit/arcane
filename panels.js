@@ -815,7 +815,7 @@ function _paRenderActions() {
   if (typing && body.contains(typing) && typing.tagName === 'INPUT') return; // don't wipe a half-typed custom action
   if (!isGM() && typeof exMode === 'function' && exMode() === 'frozen') { _paActionsNote(body, 'The GM has frozen the game.'); return; }
   if (combat) {
-    const id = _actPinned || (mine ? ac.id : null);
+    const id = isGM() ? (_actPinned || ac.id) : (mine ? ac.id : null);
     if (id && atCombatants.some(c => c.id === id) && getEntity(id)) { _dlgCombatantId = id; _dlgRender(body); return; }
     const me = atCombatants.find(c => c.id === myRef);
     const roll = me && me.initiative == null && !me.inactive
@@ -1263,6 +1263,7 @@ function _dlgRender(body) {
   // the "Bare Handed" weapon so the row lookup is identical to any real weapon.
   const weaponChips = (itemName, chKey) => {
     const norm = normalizeWeaponName(itemName);
+    const spent = !isGM() && _attackedThisRound(combatantId, chKey); // this hand has had its attack
     // Consumables (potions etc.) aren't weapons — one Consume chip, grab-style
     // targeting picks who receives it (including the holder).
     const consumable = (typeof CONSUMABLES !== 'undefined') ? CONSUMABLES.find(c => normalizeWeaponName(c.name) === norm) : null;
@@ -1273,7 +1274,7 @@ function _dlgRender(body) {
       if (cur?.label === lbl) return '';
       const rng = consumable.throwRange > 0 ? consumable.throwRange : 40;
       return _dlgChip({
-        label: '💣 Throw', sub: `${rng} ft`,
+        label: '💣 Throw', sub: `${rng} ft`, disabled: spent,
         title: `Throw ${itemName} at a spot within ${rng} ft - click where it should land. A bad throw scatters.${consumable.description ? ' — ' + consumable.description : ''}`,
         data: { dact: 'attack', slot: chKey, label: lbl, dur: 3,
                 item: itemName, action: 'Throw Grenade', ranged: 1, range: rng },
@@ -1352,8 +1353,8 @@ function _dlgRender(body) {
       const stealthLocked = !!r.stealthOnly && !(_aConds.has('hiding') || _aConds.has('infiltrating'));
       const normalChip = _dlgChip({
         label: r.action, sub: ammoInfo ? `${sub} · ${_ammoLabel(ammoInfo)}` : sub,
-        disabled: noAmmo || stealthLocked,
-        title: stealthLocked ? 'Only while you are hiding or sneaking' : noAmmo ? `Out of ${ammoInfo.type.unit}` : kb > 0 ? `Knocks the target back (up to ~${kb} ft at full damage; lighter targets fly further, and hitting a wall or another body hurts)` : '',
+        disabled: noAmmo || stealthLocked || (spent && !defensive),
+        title: spent && !defensive ? 'Already attacked with this this round' : stealthLocked ? 'Only while you are hiding or sneaking' : noAmmo ? `Out of ${ammoInfo.type.unit}` : kb > 0 ? `Knocks the target back (up to ~${kb} ft at full damage; lighter targets fly further, and hitting a wall or another body hurts)` : '',
         data: defensive
           ? { dact: 'set', slot: chKey, label: lbl, dur: 99, locks: 0 } // lock-on stance
           : { dact: 'attack', slot: chKey, label: lbl, dur: dur * 3,
@@ -1364,7 +1365,7 @@ function _dlgRender(body) {
       // shot (action slots are whole rounds, so it rounds up), at a reduced range penalty.
       const aimLbl = `Aimed ${r.action} — ${itemName}`;
       const aimedChip = (ranged && aim && r.damageMax > 0 && cur?.label !== aimLbl) ? _dlgChip({
-        label: `🎯 Aimed ${r.action}`, sub: `+${aim.aimSec}s · ×${aim.rangeMult} range`, disabled: noAmmo,
+        label: `🎯 Aimed ${r.action}`, sub: `+${aim.aimSec}s · ×${aim.rangeMult} range`, disabled: noAmmo || spent,
         title: `${aim.name}: ${aim.aimSec}s to aim (the action takes ${Math.ceil((dur * 3 + aim.aimSec) / 3)} rounds), range penalty ×${aim.rangeMult}`,
         data: { dact: 'attack', slot: chKey, label: aimLbl, dur: dur * 3 + aim.aimSec,
                 item: itemName, action: r.action, ranged: 1, aimed: 1, range: r.rangeIncrement || 5 },
@@ -1379,7 +1380,7 @@ function _dlgRender(body) {
           if (cur?.label === hLbl) continue;
           heavyChips += _dlgChip({
             label: `💪 Heavy ${r.action}`, sub: `−${h.stam} Stam · dmg ${_dlgDamageRange(combatantId, ent, itemName, r, h.dmg)}`,
-            disabled: haveStam < h.stam,
+            disabled: haveStam < h.stam || spent,
             title: `${h.name}: spend ${h.stam} Stamina before you roll (lost even on a miss) for +${h.dmg} damage if the attack hits`,
             data: { dact: 'attack', slot: chKey, label: hLbl, dur: dur * 3,
                     item: itemName, action: r.action, ranged: 0, range: r.reach ?? 0, hstam: h.stam, hdmg: h.dmg, hname: h.name },
@@ -1391,9 +1392,9 @@ function _dlgRender(body) {
       const whirlReach = typeof _techniqueWhirlReach === 'function' ? _techniqueWhirlReach(ent?.stats?.Techniques, itemName, r.reach ?? 0) : (r.reach ?? 0);
       if (!ranged && r.damageMax > 0 && !defensive && whirlReach > 0 && typeof _techniqueWhirlwind === 'function' && _techniqueWhirlwind(ent?.stats?.Techniques, itemName)) {
         whirlChip = _dlgChip({
-          label: `🌀 Whirlwind ${r.action}`, sub: '1 stam / target',
+          label: `🌀 Whirlwind ${r.action}`, sub: '1 stam / target', disabled: spent,
           title: `${_techniqueWhirlwind(ent?.stats?.Techniques, itemName)}: attack EVERY living body within ${whirlReach} ft, allies included. Costs 1 Stamina per target attacked, and the damage cap of each swing drops by 1 for each target.`,
-          data: { dact: 'whirl', item: itemName, action: r.action, range: whirlReach },
+          data: { dact: 'whirl', slot: chKey, item: itemName, action: r.action, range: whirlReach },
         });
       }
       return normalChip + aimedChip + heavyChips + whirlChip;
@@ -1577,8 +1578,9 @@ function _dlgRender(body) {
     recoverHtml = _dlgSection('🎲 Recover', recoverable.map(r => {
       const t = (typeof _recoverTarget === 'function' && ent && ent.tokenId) ? _recoverTarget(ent, ent.tokenId, r.key) : null;
       const sub = t ? `${t.pct}%${r.key !== 'unconscious' && r.key !== 'diseased' ? ` (rd ${t.rounds})` : ''}` : 'save';
+      const tried = !isGM() && _triedThisRound(combatantId, r.key);
       return _dlgChip({
-        label: r.label, sub, iconHtml: _condIco(r.key),
+        label: r.label, sub: tried ? 'tried this round' : sub, iconHtml: _condIco(r.key), disabled: tried,
         title: 'Roll a percentile save to shake off this condition',
         data: { dact: 'recover', key: r.key },
       });
@@ -2399,6 +2401,8 @@ async function _dlgClick(e) {
 }
 
 async function _dlgAct(d, id, body) {
+  const turnWhy = d.dact !== 'close' && _myTurnRefusal(id);
+  if (turnWhy) { showToast(turnWhy, 'warn'); _paRenderActions(); return; }
   switch (d.dact) {
     case 'set': {
       if (d.label === 'Hide' && !_hideCheck(id)) { _dlgRender(body); break; }
@@ -2435,6 +2439,9 @@ async function _dlgAct(d, id, body) {
       _dlgRender(body);
       break;
     case 'attack': {
+      if (!isGM() && d.action !== 'Loot' && d.action !== 'Consume' && _attackedThisRound(id, d.slot)) {
+        showToast('You already attacked with that this round.', 'warn'); _dlgRender(body); break;
+      }
       // Only a Ranged Attack is in the round-ending list — melee and
       // Consume (both ranged:0) are untouched.
       const endsRound = d.ranged === '1';
@@ -2448,11 +2455,12 @@ async function _dlgAct(d, id, body) {
       atCloseModal();
       enterAttackMode(id, d.item, d.action, d.ranged === '1', +d.range, d.aimed === '1',
         +d.hstam > 0 ? { stam: +d.hstam, dmg: +d.hdmg, name: d.hname } : null);
+      attackSlot = d.slot;
       break;
     }
     case 'whirl':
       atCloseModal();
-      startWhirlwind(id, d.item, d.action, +d.range); // the sweep reopens the dialog itself when it ends
+      startWhirlwind(id, d.item, d.action, +d.range, d.slot); // the sweep reopens the dialog itself when it ends
       break;
     case 'lootcheck': {
       const why = _lootHandRefusal(id, d.slot);
