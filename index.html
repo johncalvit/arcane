@@ -9937,7 +9937,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261229a';
+const VERSION = 'v0.1.20261229b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -21291,6 +21291,8 @@ function _sfxJag(a, b, segs, amp) {
 function spellFx(fx) {
   if (!fx) return;
   fx.mapId = activeMapId;
+  // Not while my roll window covers the map: play it (here and for everyone watching) once that is dismissed.
+  if (_roller && !_roller.mirror) { _rollerCloseCbs.push(() => spellFx(fx)); return; }
   _spellFxShow(fx);
   mapChannel?.send({ type: 'broadcast', event: 'spell-fx', payload: fx });
 }
@@ -21641,12 +21643,18 @@ function _sfxTethers() {
   const out = [];
   for (const t of Object.values(mapTokens || {})) {
     const conds = Array.isArray(t.conditions) ? t.conditions : [];
-    const m = conds.find(c => c.startsWith('lockon:'));
-    if (!m) continue;
+    const held = conds.find(c => c.startsWith('maintaining:'));
+    if (!held) continue; // only while the caster is still maintaining: a stale lock never draws a tether
     try {
-      const lock = JSON.parse(m.slice(7));
-      // Only while the caster is still maintaining that spell: a stale lock never draws a tether.
-      if (!conds.some(c => c.startsWith('maintaining:') && c.includes(JSON.stringify(lock.s)))) continue; out.push({ from: t.id, to: lock.t, cat: (SPELLS.find(sp => sp.name === lock.s) || {}).damageCategory || 'shock' }); } catch (e) {}
+      const info = JSON.parse(held.slice('maintaining:'.length));
+      const spell = SPELLS.find(sp => sp.name === info.spell);
+      const m = conds.find(c => c.startsWith('lockon:'));
+      const lock = m ? JSON.parse(m.slice(7)) : null;
+      if (lock && lock.s === info.spell) { out.push({ from: t.id, to: lock.t, cat: spell?.damageCategory || 'shock' }); continue; }
+      // Any other held spell ties its caster to whoever it is on (nothing for a self-cast, a wall or an area).
+      const to = info.target ? _pathFindToken(info.target)?.id : null;
+      if (to && to !== t.id && spell && _sfxCastFx(spell) !== 'none') out.push({ from: t.id, to, hold: true, col: _sfxSealColor(spell) });
+    } catch (e) {}
   }
   return out;
 }
@@ -21661,6 +21669,14 @@ function _sfxDrawTethers() {
   for (const tl of list) {
     if (!_sfxVisible(tl.from) || !_sfxVisible(tl.to)) continue;
     const a = _sfxTokPx(tl.from), b = _sfxTokPx(tl.to), len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (tl.hold) { // a steady sagging thread in the magic's color, its beads flowing toward the target
+      const bow = Math.min(len * 0.12, 30 * k) / (len || 1);
+      const curve = `M${a.x} ${a.y} Q${(a.x + b.x) / 2 - (b.y - a.y) * bow} ${(a.y + b.y) / 2 + (b.x - a.x) * bow} ${b.x} ${b.y}`;
+      _sfxEl('path', { d: curve, stroke: tl.col, 'stroke-width': 5 * k, fill: 'none', opacity: 0.25 }, g);
+      _sfxEl('path', { d: curve, stroke: tl.col, 'stroke-width': 2.2 * k, fill: 'none', opacity: 0.9, 'stroke-linecap': 'round',
+        'stroke-dasharray': `${6 * k} ${8 * k}`, 'stroke-dashoffset': still ? 0 : -((Date.now() / 45) % 14) * k }, g);
+      continue;
+    }
     const d = still ? `M${a.x} ${a.y} L${b.x} ${b.y}` : _sfxJag(a, b, Math.max(5, Math.round(len / (18 * k))), 6 * k);
     const col = tl.cat === 'shock' ? '#7dffd9' : _sfxColor(tl.cat); // Witch Bolt's blue-green
     _sfxEl('path', { d, stroke: col, 'stroke-width': 6 * k, fill: 'none', opacity: 0.28, 'stroke-linejoin': 'round' }, g);

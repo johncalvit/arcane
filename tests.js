@@ -4096,6 +4096,30 @@ test('Spell effects', "the casting glyph shows on a player's screen too", async 
   } finally { [atCombatants, atCombatActive, mapTokens] = save; }
 });
 
+test('Spell effects', 'any held spell ties its caster to the target; effects wait for the roll window', async T => {
+  const saveTokens = mapTokens; mapTokens = {};
+  const spell = SPELLS.find(sp => !sp.castFx && !sp.lockOn);
+  try {
+    T.map();
+    T.token('mage', 10, 10, 'creature', 'x', ['maintaining:' + JSON.stringify({ spell: spell.name, target: 'creature::foe' })]);
+    T.token('foe', 40, 10);
+    T.eq(_sfxTethers().map(l => [l.from, l.to, l.hold]), [['mage', 'foe', true]]);
+    mapTokens.mage.conditions = ['maintaining:' + JSON.stringify({ spell: spell.name, target: 'creature::mage' })];
+    T.eq(_sfxTethers().length, 0, 'no line to yourself');
+    let shown = 0;
+    T.stub('_spellFxShow', () => { shown++; });
+    const saveRoller = _roller, waiting = _rollerCloseCbs.splice(0);
+    try {
+      _roller = { mirror: false };
+      spellFx({ kind: 'flare', to: 'foe' });
+      T.eq(shown, 0, 'held back while the roll is up');
+      _roller = null;
+      _rollerCloseCbs.splice(0).forEach(f => f());
+      T.eq(shown, 1, 'played once it is dismissed');
+    } finally { _roller = saveRoller; _rollerCloseCbs.splice(0); _rollerCloseCbs.push(...waiting); }
+  } finally { mapTokens = saveTokens; }
+});
+
 test('Map', 'a token move this screen missed is picked up from the saved position', async T => {
   T.map();
   const saveMap = activeMapId, saveCamp = currentCampaignId, saveTokens = mapTokens;
