@@ -4120,6 +4120,20 @@ test('Spell effects', 'any held spell ties its caster to the target; effects wai
   } finally { mapTokens = saveTokens; }
 });
 
+test('Explore', 'the GM can mark an NPC done, so the round can end', async T => {
+  const saveTokens = mapTokens, saveEx = _ex; mapTokens = {}; _ex = { on: true, round: 4, done: {}, used: {}, gmDone: false };
+  try {
+    T.token('npc', 10, 10, 'character', 'c9');
+    T.stub('isGM', () => true); T.stub('exActive', () => true); T.stub('_exPublish', () => {}); T.stub('_exMaybeAdvance', () => {});
+    T.ok(!_exEveryoneDone(), 'the round is waiting on the NPC');
+    T.ok(exDoneButtonHtml('char::c9').includes('Mark done'), 'the GM has a button for them');
+    exToggleDoneFor('char::c9');
+    T.ok(_exEveryoneDone(), 'and now it is not');
+    T.stub('isGM', () => false);
+    T.eq(exDoneButtonHtml('char::c9'), '', 'players get no such button');
+  } finally { mapTokens = saveTokens; _ex = saveEx; }
+});
+
 test('Map', 'a token move this screen missed is picked up from the saved position', async T => {
   T.map();
   const saveMap = activeMapId, saveCamp = currentCampaignId, saveTokens = mapTokens;

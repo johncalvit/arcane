@@ -122,6 +122,14 @@ function exToggleDone() {
   _exSend({ cid, done: !_ex.done[cid] });
 }
 
+// The GM's Done for one character: an NPC, or a player who is away. The round waits for every character on the map.
+function exToggleDoneFor(cid) { if (isGM()) _exSend({ cid, done: !_ex.done[cid] }); }
+function exDoneButtonHtml(cid) {
+  if (!isGM() || !exActive() || !exRoster().some(t => _exCid(t) === cid)) return '';
+  const done = !!_ex.done[cid];
+  return `<button class="at-btn ex-done-for${done ? ' primary' : ''}" data-cid="${_paEsc(cid)}" onclick="event.stopPropagation(); exToggleDoneFor(this.dataset.cid)" title="The round waits until every character is done">${done ? '✓ Done - undo' : '✓ Mark done'}</button>`;
+}
+
 function _exEveryoneDone() { const r = exRoster(); return r.every(t => _ex.done[_exCid(t)]); }
 function _exMaybeAdvance() { if (isGM() && exActive() && _ex.gmDone && _exEveryoneDone()) exNextRound(); }
 function exToggleGmDone() { if (!isGM()) return; _ex.gmDone = !_ex.gmDone; _exPublish(); _exMaybeAdvance(); }
@@ -216,9 +224,10 @@ function exStatusHtml(cid) {
   const t = exRoster().find(x => _exCid(x) === cid);
   if (!t) return '';
   const gait = _exGaitNote(cid);
-  if (_ex.done[cid]) return `<div style="color:#4de080;font-size:0.72rem;">✓ Done${gait}</div>`;
+  const button = isGM() ? `<div style="margin:3px 0;">${exDoneButtonHtml(cid)}</div>` : '';
+  if (_ex.done[cid]) return `<div style="color:#4de080;font-size:0.72rem;">✓ Done${gait}</div>${button}`;
   const left = mapScalePPF > 0 ? ` · ${Math.round(exRemainingFeet(cid))} ft left` : '';
-  return `<div style="color:var(--text-dim);font-size:0.72rem;">Still going${left}${gait}</div>`;
+  return `<div style="color:var(--text-dim);font-size:0.72rem;">Still going${left}${gait}</div>${button}`;
 }
 // " · Run (−2 Stamina)" once this round's movement is more than a walk.
 function _exGaitNote(cid) {
@@ -262,6 +271,12 @@ function exRender() {
         + `<button class="at-btn" onclick="exNextRound()" title="End the round now, whoever is still going">⏭ Next round</button>`
         + `<span style="font-size:0.72rem;color:var(--text-dim);align-self:center;">${n} of ${roster.length} done</span>`;
   }
+
+  // The button in the GM's Actions panel follows the round (a new one clears it).
+  document.querySelectorAll('#at-dialog-body .ex-done-for').forEach(b => {
+    const html = exDoneButtonHtml(b.dataset.cid);
+    if (html) b.outerHTML = html; else b.remove();
+  });
 
   const bar = document.getElementById('ex-bar');
   if (!bar) return;
