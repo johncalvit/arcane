@@ -9937,7 +9937,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261228h';
+const VERSION = 'v0.1.20261229a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -21587,7 +21587,7 @@ function _sfxSyncToken(tokenId) {
 // been forming (up to three). Read from the initiative tracker, which every client already holds.
 function _sfxWindup(tokenId) {
   const t = mapTokens[tokenId];
-  if (!t || typeof atCombatants === 'undefined' || !atCombatActive) return null;
+  if (!t || typeof atCombatants === 'undefined' || !_atIsCombatActive()) return null; // a player's screen has its own view of whether combat is on
   for (const c of atCombatants) {
     const label = c?.slots?.full?.label;
     if (typeof label !== 'string' || !label.startsWith('Casting: ')) continue;

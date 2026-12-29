@@ -3162,7 +3162,7 @@ test('Spell effects', 'a caster mid-windup gets a glyph in the color of the spel
     let round = 3;
     T.stub('_atSharedRound', () => round);
     T.stubObj(SPELLS, 'find', fn => [{ name: 'Hellfire', magicClass: 'Demonic' }, { name: 'Hush', magicClass: 'Arcane', castFx: 'none' }].find(fn));
-    atCombatActive = true;
+    atCombatActive = true; T.stub('_atIsCombatActive', () => atCombatActive);
     atCombatants = [{ id: 'character::mage', slots: { full: { label: 'Casting: Hellfire', startRound: 3 } } }];
     _sfxSyncGlyph('T_mage');
     let gl = d.querySelector(':scope > .sfx-glyph');
@@ -4082,6 +4082,18 @@ test('Encounter', 'a wall between halves how far hearing carries', async T => {
     T.stub('_sentinelLineOfSight', () => false);
     _detectStage = {}; T.eq(_vigilantDetects(w, m, 50, 50).detected, false, 'through a wall it only reaches 30 ft');
   } finally { mapTokens = saveTokens; _detectStage = {}; }
+});
+
+test('Spell effects', "the casting glyph shows on a player's screen too", async T => {
+  const save = [atCombatants, atCombatActive, mapTokens];
+  mapTokens = {}; T.map();
+  try {
+    T.token('mage', 10, 10, 'character', 'c1');
+    T.stub('isGM', () => false); T.stub('_atIsCombatActive', () => true); T.stub('_atSharedRound', () => 2);
+    atCombatActive = false; // only the GM's browser ever sets this
+    atCombatants = [{ id: 'char::c1', slots: { full: { label: 'Casting: ' + SPELLS[0].name, startRound: 1 } } }];
+    T.eq(_sfxWindup('mage')?.rounds, 1);
+  } finally { [atCombatants, atCombatActive, mapTokens] = save; }
 });
 
 test('Map', 'a token move this screen missed is picked up from the saved position', async T => {
