@@ -1659,6 +1659,9 @@
              dialog's per-channel selects) without touching the species itself. -->
         <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);margin-bottom:8px;">Natural Weapons (non-Humanoid only)</div>
         <div class="grid-2" style="margin-bottom:12px;" id="smgr-natural"></div>
+        <div class="field" style="margin-bottom:12px;max-width:320px;"><label>Natural damage × (1 = what its size gives)</label>
+          <input type="number" id="smgr-natdamage" min="0.1" step="0.1">
+          <div style="font-size:0.72rem;color:var(--text-dim);margin-top:3px;">Natural weapons already scale with size: Height and Build. Raise this for a creature that hits above its size.</div></div>
 
         <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);margin-bottom:8px;">Physical</div>
         <div class="grid-2" style="margin-bottom:12px;" id="smgr-physical"></div>
@@ -6295,7 +6298,7 @@ function _wedRender() {
     if (a.reqTechnique && !TECHNIQUES.some(t => t.id === a.reqTechnique)) techs.push([a.reqTechnique, a.reqTechnique + ' (missing)']);
     const types = [['', 'From the action name'], ['slash', 'Slash'], ['pierce', 'Stab'], ['crush', 'Smash'], ['burn', 'Burn'], ['shock', 'Shock'], ['freeze', 'Freeze'], ['corrode', 'Corrode']];
     const select = (label, key, list) => `<label>${label}<select class="wed-in" onchange="wedSetAction(${i},'${key}',this.value)">${options(list, String(a[key] || ''))}</select></label>`;
-    const advancedSet = a.reqTechnique || a.gapMult > 1 || a.stealthOnly || a.knockback > 0 || a.webs > 0 || a.drainsBlood > 0;
+    const advancedSet = a.reqTechnique || a.gapMult > 1 || a.stealthOnly || a.knockback > 0 || a.webs > 0 || a.drainsBlood > 0 || (a.canGrab !== undefined && a.canGrab !== '');
     return `<div class="wed-act">${row}<div class="wed-more">${formula}
       <div class="wed-grid">${select('Damage type', 'damageType', types)}${field('Material', 'material')}${field('Minimum Power', 'minStr')}</div>
       ${a._r ? '' : `<details style="margin-top:8px;"${advancedSet ? ' open' : ''}><summary style="cursor:pointer;font-size:0.76rem;color:var(--text-dim);">Advanced</summary>
@@ -6305,6 +6308,7 @@ function _wedRender() {
           ${field('Webs (strength ×)', 'webs', 'title="Natural weapons: a hit wraps the target in webbing."')}
           ${field('Drains Blood (max)', 'drainsBlood', 'title="Natural weapons: gives a Drain Blood action against a held target."')}
           ${select('Required technique', 'reqTechnique', techs)}
+          <label title="Natural weapons: a hit that does damage offers a free grab.">Grabs on a hit<select class="wed-in" onchange="wedSetAction(${i},'canGrab',this.value)">${options([['', 'Default (bites, talons)'], ['1', 'Yes'], ['0', 'No']], a.canGrab === undefined || a.canGrab === '' ? '' : _canGrab(a) ? '1' : '0')}</select></label>
           <label>Stealth only<select class="wed-in" onchange="wedSetAction(${i},'stealthOnly',this.value==='1')">${options([['', 'No'], ['1', 'Yes']], a.stealthOnly ? '1' : '')}</select></label>
         </div></details>`}</div></div>`;
   };
@@ -6398,6 +6402,7 @@ function _wedCommit(draft) {
       if (row.drainsBlood > 0) row.drainsBlood = Math.round(row.drainsBlood); else delete row.drainsBlood;
       if (!row.reqTechnique) delete row.reqTechnique;
       if (!row.stealthOnly) delete row.stealthOnly;
+      if (row.canGrab === undefined || row.canGrab === '') delete row.canGrab; else row.canGrab = _canGrab(row);
       row.quintessence = quint;
       row.naturalSlot = sh.naturalSlot || '';
       const cover = parseFloat(sh.coverSize) || 0;
@@ -9163,6 +9168,7 @@ function openSpeciesForm(name) {
   document.getElementById('smgr-height').value       = d.Height ?? 66;
   document.getElementById('smgr-weight').value       = d.Weight ?? 1;
   document.getElementById('smgr-blood').value        = d.Blood ?? 1;
+  document.getElementById('smgr-natdamage').value    = d.NatDamage ?? 1;
   document.getElementById('smgr-body-type').value    = d.BodyType ?? 'Humanoid';
   document.getElementById('smgr-monster-only').checked = !!d.monsterOnly;
   _setSpeciesAvatarPreview(d.avatarUrl || '');
@@ -9257,6 +9263,8 @@ function saveSpecies() {
     entry[s.raceKey] = document.getElementById('smgr-natural-' + s.key)?.value || '';
   });
 
+  const natDamage = parseFloat(document.getElementById('smgr-natdamage').value);
+  if (natDamage > 0 && natDamage !== 1) entry.NatDamage = natDamage;
   entry.description = _cleanSpellText(document.getElementById('smgr-description').value.trim());
   entry.innate = [..._speciesInnate];
   if (isRename) delete RACE_DATA[oldName];
@@ -9937,7 +9945,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261229c';
+const VERSION = 'v0.1.20261230a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -14430,18 +14438,15 @@ const HIT_EFFECTS = [
     // so the escape contest knows whose Hold to beat; badges ignore it since it
     // isn't a CONDITION_DEFS key.
     gate: ctx => /grab/i.test(ctx.actionLabel || '') && !ctx.conds.has('held'),
+    onHit: async ctx => { await _applyGrab(ctx.targetTokenId, ctx.attackerCombatantId); },
+  },
+  {
+    // Natural weapons that can hang on (see _canGrab): the offer waits for the attack roll to be dismissed.
+    key: 'graboffer', label: 'Grab', silent: true,
+    gate: ctx => !/grab/i.test(ctx.actionLabel || '') && _mayGrabOnHit(ctx),
     onHit: async ctx => {
-      await setCondition(ctx.targetTokenId, 'held', true);
-      if (ctx.attackerCombatantId) {
-        await setCondition(ctx.targetTokenId, 'heldby:' + ctx.attackerCombatantId, true);
-        const atkTok = _pathFindToken(ctx.attackerCombatantId);
-        if (atkTok) {
-          await setCondition(atkTok.id, 'holding', true);
-          // Melee range isn't hard-enforced when targeting, so a grab can land
-          // on a target that's still visually far away — snap them together.
-          await _snapAdjacent(mapTokens[ctx.targetTokenId], atkTok);
-        }
-      }
+      const cid = ctx.attackerCombatantId, tid = ctx.targetTokenId, weapon = ctx.weaponRow.weapon;
+      _tpRollerClosed().then(() => _offerNaturalGrab(cid, tid, weapon));
     },
   },
   {
@@ -14539,10 +14544,73 @@ const HIT_EFFECTS = [
   },
 ];
 
-// Opposed Power + Coordination threshold for a grapple contest (d100 roll-under).
+// Opposed Power + Coordination threshold for a grapple contest (d100 roll-under), scaled by size like natural damage.
 function _grappleMax(ent) {
   const a = ent?.attrs || {};
-  return Math.max(1, Math.round((a['Power'] || 0) + (a['Physical Coordination'] || 0)));
+  return Math.max(1, Math.round(((a['Power'] || 0) + (a['Physical Coordination'] || 0)) * _sizeFactor(a._targetAdj)));
+}
+
+// ── Natural weapons scale with the creature ─────────────────────────────────
+// Each natural weapon is defined once, for a human-sized body (size 6). The one using it multiplies damage, power
+// modifier, reach and knockback by the square root of its size over 6, and a species may hit above or below its
+// size (NatDamage, default 1).
+const SIZE_REF = 6;
+const GRAB_WEAPONS = ['Fangs', 'Mandibles', 'Talons', 'Vampire Fangs']; // unless the weapon entry says otherwise
+function _sizeFactor(size) { return Math.sqrt(Math.max(1, Number(size) || SIZE_REF) / SIZE_REF); }
+function _canGrab(row) {
+  if (!row) return false;
+  if (row.canGrab !== undefined && row.canGrab !== '') return row.canGrab === true || String(row.canGrab) === '1';
+  return !!row.naturalSlot && GRAB_WEAPONS.includes(row.weapon);
+}
+// The weapon row as THIS body uses it. Anything that isn't a natural weapon comes back untouched.
+function _naturalRow(row, size, species) {
+  if (!row || !row.naturalSlot) return row;
+  const f = _sizeFactor(size), dmgF = f * (Number(RACE_DATA[species]?.NatDamage) || 1);
+  const half = v => Math.round(v * 2) / 2, hurt = v => (v > 0 ? Math.max(1, Math.round(v * dmgF)) : v);
+  const reach = half((Number(row.reach) || 0) * f + Math.max(0, f - 1)); // a big body's bite also reaches further
+  return { ...row, damageMax: hurt(row.damageMax), maxPowerMod: Math.round((row.maxPowerMod ?? 0.5) * dmgF * 100) / 100,
+    reach, minReach: Math.min(Number(row.minReach) || 0, reach), knockback: Math.round(_knockbackFor(row) * dmgF),
+    canGrab: _canGrab(row) };
+}
+function _naturalRowFor(row, ref) {
+  if (!row || !row.naturalSlot) return row;
+  return _naturalRow(row, getEntity(ref)?.attrs?._targetAdj, _entityCacheRow(ref)?.species);
+}
+// The grabbed target is held by the attacker: the markers, and the two drawn together.
+async function _applyGrab(targetTokenId, grabberCid) {
+  await setCondition(targetTokenId, 'held', true);
+  if (!grabberCid) return;
+  await setCondition(targetTokenId, 'heldby:' + grabberCid, true);
+  const atkTok = _pathFindToken(grabberCid);
+  if (atkTok) {
+    await setCondition(atkTok.id, 'holding', true);
+    // Melee range isn't hard-enforced when targeting, so a grab can land
+    // on a target that's still visually far away — snap them together.
+    await _snapAdjacent(mapTokens[targetTokenId], atkTok);
+  }
+}
+// A bite or talons that landed may hang on: a free grab contest, once the attack roll is off the screen.
+function _mayGrabOnHit(ctx) {
+  if (!(ctx.finalDamage > 0) || !_canGrab(ctx.weaponRow) || ctx.conds.has('held') || !ctx.attackerCombatantId) return false;
+  const atk = getEntity(ctx.attackerCombatantId), tgt = getEntity(_entityRef(ctx.targetEntityType, ctx.targetEntityId));
+  const atkTok = _pathFindToken(ctx.attackerCombatantId);
+  if (!atk || !tgt || !atkTok || getConditions(atkTok.id).has('holding')) return false;
+  return (tgt.attrs?._targetAdj || SIZE_REF) <= (atk.attrs?._targetAdj || SIZE_REF) * 1.5; // not something much bigger
+}
+async function _offerNaturalGrab(grabberCid, targetTokenId, weapon) {
+  const tok = mapTokens[targetTokenId];
+  const atk = getEntity(grabberCid), tgt = tok && getEntity(_tokenCid(tok));
+  if (!atk || !tgt) return;
+  const conds = getConditions(targetTokenId);
+  if (conds.has('held') || conds.has('dead')) return;
+  if (!confirm(`${atk.name} can grab ${tgt.name} with its ${weapon}. Try to hold on?`)) return;
+  await _grappleContest({
+    label: `${weapon} Grab — ${atk.name} vs ${tgt.name}`,
+    actorMax: _grappleMax(atk), oppMax: _grappleMax(tgt), tiesToActor: false,
+    actorName: atk.name, oppName: tgt.name, goal: 'hold on',
+    onWin:  { label: 'GRABBED', toast: '✊ Grabbed!', act: () => _applyGrab(targetTokenId, grabberCid) },
+    onLose: { label: 'SLIPS FREE', toast: 'Slips free.' },
+  });
 }
 
 // Break a Hold: clears the target's held + heldby marker, and the grabber's
@@ -22924,6 +22992,7 @@ function attackTokenClick(tokenId) {
       _resolveHitValue(atkAttrs);
     }
   }
+  attackWeaponRow = _naturalRowFor(attackWeaponRow, attackCombatantId); // a bite is as big as the biter
   // Stealth attack: made while hiding or sneaking against someone who has not noticed you (nobody recorded as
   // 'noticedby'). Double chance to hit, extra damage, and no defense roll - they did not see it coming.
   const _atkTokS = _pathFindToken(attackCombatantId);
@@ -23448,13 +23517,12 @@ function _sentinelMeleeReachFt(t) {
   const row = t.entity_type === 'character' ? playCharCache[t.entity_id]
             : t.entity_type === 'creature' ? sessionCreatureCache[t.entity_id] : null;
   if (row) {
-    const held = row.held_items || {};
-    for (const side of ['right', 'left']) {
-      const itemName = held[side];
+    const cid = _tokenCid(t);
+    for (const itemName of Object.values(getEntity(cid)?.held || row.held_items || {})) {
       if (!itemName) continue;
       const norm = normalizeWeaponName(itemName);
       const rows = MELEE_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm && r.damageMax > 0);
-      if (rows.length) maxReach = Math.max(maxReach, ...rows.map(r => r.reach));
+      if (rows.length) maxReach = Math.max(maxReach, ...rows.map(r => _naturalRowFor(r, cid).reach));
     }
   }
   return maxReach;
@@ -24621,10 +24689,9 @@ async function _resolveSentinelAttack(pending) {
     }
   } else {
     let bestReach = -1;
-    for (const side of ['right', 'left']) {
-      const itemName = held[side];
+    for (const itemName of Object.values(held)) { // hands, or a creature's jaws and claws
       if (!itemName) continue;
-      for (const r of MELEE_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === normalizeWeaponName(itemName) && r.damageMax > 0)) {
+      for (const r of MELEE_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === normalizeWeaponName(itemName) && r.damageMax > 0).map(r => _naturalRowFor(r, sentinelCid))) {
         if (r.reach > bestReach) { bestReach = r.reach; weaponName = itemName; actionLabel = r.action; rangeFt = r.reach; }
       }
     }

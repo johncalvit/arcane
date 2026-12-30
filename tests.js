@@ -4134,6 +4134,19 @@ test('Explore', 'the GM can mark an NPC done, so the round can end', async T => 
   } finally { mapTokens = saveTokens; _ex = saveEx; }
 });
 
+test('Natural weapons', 'one definition scales with size; bites can grab', async T => {
+  const bite = MELEE_WEAPONS.find(r => r.weapon === 'Fangs' && r.naturalSlot);
+  const human = _naturalRow(bite, 6, 'Human'), wolf = _naturalRow(bite, 3, 'x'), dragon = _naturalRow(bite, 48, 'x');
+  T.eq([human.damageMax, human.reach], [bite.damageMax, bite.reach], 'human size is the written entry');
+  T.ok(wolf.damageMax < human.damageMax && dragon.damageMax > 2 * human.damageMax, 'smaller hits less, bigger more');
+  T.ok(dragon.reach > human.reach && dragon.maxPowerMod > human.maxPowerMod, 'and reaches further');
+  const sword = MELEE_WEAPONS.find(r => !r.naturalSlot && r.damageMax > 0);
+  T.ok(_naturalRow(sword, 48, 'x') === sword, 'held weapons are untouched');
+  T.ok(_canGrab(bite) && !_canGrab(sword) && !_canGrab({ ...bite, canGrab: false }), 'who can hang on');
+  const ent = size => ({ attrs: { Power: 10, 'Physical Coordination': 10, _targetAdj: size } });
+  T.eq([_grappleMax(ent(6)), _grappleMax(ent(24))], [20, 40], 'size counts in a grab contest');
+});
+
 test('Map', 'a token move this screen missed is picked up from the saved position', async T => {
   T.map();
   const saveMap = activeMapId, saveCamp = currentCampaignId, saveTokens = mapTokens;

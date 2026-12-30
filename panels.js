@@ -360,7 +360,7 @@ function _paWeaponRowsHtml(ent, attrs) {
     if (!itemName) continue;
     const norm = normalizeWeaponName(itemName);
     const wRows = [
-      ...MELEE_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm && r.damageMax > 0),
+      ...MELEE_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm && r.damageMax > 0).map(r => _naturalRowFor(r, ent.ref)),
       ...RANGED_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm),
     ];
     const ench = _weaponEnchantBonus(itemName);
@@ -1294,7 +1294,7 @@ function _dlgRender(body) {
     }
     const rangedRows = RANGED_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm);
     const rows = [
-      ...MELEE_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm && (typeof _rowUnlocked !== 'function' || _rowUnlocked(ent?.stats?.Techniques, r))).map(r => ({ r, ranged: false })),
+      ...MELEE_WEAPONS.filter(r => normalizeWeaponName(r.weapon) === norm && (typeof _rowUnlocked !== 'function' || _rowUnlocked(ent?.stats?.Techniques, r))).map(r => ({ r: _naturalRowFor(r, ent?.ref), ranged: false })),
       ...rangedRows.map(r => ({ r, ranged: true })),
     ];
     const cur = c.slots[chKey];
