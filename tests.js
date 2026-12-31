@@ -4179,3 +4179,17 @@ test('Lock on', "the GM's browser restores a player's lock that was not saved, a
   T.eq([lock.s, lock.t, lock.r <= 98], ['Witch Bolt', 'orc', true]);
   T.eq([...getConditions('caster')].filter(c => c.startsWith('maintaining:')).length, 1);
 });
+
+test('Weapons', 'venom on a hit: saved by the editor, applied by a wound, ticks by its strength', async T => {
+  const eff = HIT_EFFECTS.find(e => e.key === 'venom');
+  const row = { weapon: 'Stinger', damageMax: 5, onHitCond: 'poisoned', onHitPct: 60, poisonDose: 3 };
+  const ctx = (conds, finalDamage = 2) => ({ weaponRow: row, finalDamage, conds: new Set(conds) });
+  T.ok(eff.gate(ctx([])) && !eff.gate(ctx([], 0)), 'needs a wound');
+  T.ok(!eff.gate(ctx(['poisoned', 'poisondose:3'])) && eff.gate(ctx(['poisoned'])), 'only a stronger dose re-poisons');
+  T.eq(eff.chance(ctx([])), 0.6);
+  T.map(); T.fakeWrites(); T.token('orc', 30, 10); T.stub('logCombat', () => {});
+  await eff.onHit({ weaponRow: row, targetTokenId: 'orc' });
+  T.eq([getConditions('orc').has('poisoned'), _poisonDose(getConditions('orc'))], [true, 3]);
+  await setCondition('orc', 'poisoned', false);
+  T.ok(![...getConditions('orc')].some(c => c.startsWith('poisondose:')), 'curing clears the dose');
+});

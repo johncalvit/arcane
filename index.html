@@ -6074,6 +6074,7 @@ let MELEE_WEAPONS = [...DEFAULT_MELEE_WEAPONS];
 // The saved data is still one MELEE_WEAPONS row per action; the editor gathers a weapon's rows into a draft and
 // writes them back on Save. Fields that are the same for the whole weapon are edited once.
 const _WED_SHARED = ['weaponType', 'price', 'wt', 'quintessence', 'naturalSlot', 'coverSize'];
+const VENOM_EFFECTS = [['', 'None'], ['poisoned', 'Poisoned'], ['paralyzed', 'Paralyzed'], ['asleep', 'Asleep'], ['slowed', 'Slowed'], ['stunned', 'Stunned']];
 const _WED_NUM = ['minReach', 'reach', 'damageMax', 'maxPowerMod', 'minStr', 'gapMult', 'knockback', 'webs', 'drainsBlood'];
 let _wed = null; // { orig: saved name or null, copyOf, name, shared:{}, actions:[row], open: index, dirty }
 
@@ -6217,6 +6218,7 @@ function _wedDescribe(a) {
     parts.push(`up to ${num('damageMax')} ${word} damage (rolls up to Power × ${num('maxPowerMod')})`);
   } else parts.push('no damage');
   if (num('minStr') > 0) parts.push(`needs Power ${num('minStr')}`);
+  if (a.onHitCond) parts.push(`a wound: ${num('onHitPct') || 100}% ${a.onHitCond}${a.onHitCond === 'poisoned' ? ` (${_venomDose(a)} a round)` : ''}`);
   if (num('gapMult') > 1) parts.push(`armor gap × ${num('gapMult')}`);
   if (num('knockback') > 0) parts.push(`knocks back ${num('knockback')} ft`);
   if (a.stealthOnly) parts.push('only from stealth');
@@ -6301,6 +6303,11 @@ function _wedRender() {
     const advancedSet = a.reqTechnique || a.gapMult > 1 || a.stealthOnly || a.knockback > 0 || a.webs > 0 || a.drainsBlood > 0 || (a.canGrab !== undefined && a.canGrab !== '');
     return `<div class="wed-act">${row}<div class="wed-more">${formula}
       <div class="wed-grid">${select('Damage type', 'damageType', types)}${field('Material', 'material')}${field('Minimum Power', 'minStr')}</div>
+      <div class="wed-grid" style="margin-top:8px;">
+        <label title="A hit that wounds can leave the target with this. Armor that stops the damage stops it too.">Venom on a hit<select class="wed-in" onchange="wedSetAction(${i},'onHitCond',this.value)">${options(VENOM_EFFECTS, a.onHitCond || '')}</select></label>
+        ${field('Venom chance %', 'onHitPct', 'placeholder="100"')}
+        ${field('Poison per round', 'poisonDose', 'placeholder="1" title="Poisoned only: Toughness and Blood lost each round."')}
+      </div>
       ${a._r ? '' : `<details style="margin-top:8px;"${advancedSet ? ' open' : ''}><summary style="cursor:pointer;font-size:0.76rem;color:var(--text-dim);">Advanced</summary>
         <div class="wed-grid" style="margin-top:6px;">
           ${field('Armor gap ×', 'gapMult', 'title="Multiplies the armor\'s gap chance for this action. Blank or 1 = none."')}
@@ -6383,6 +6390,11 @@ function _wedCommit(draft) {
     row.material = String(row.material || '').trim();
     if (!row.damageType) delete row.damageType;
     row.price = price; row.wt = wt; row.weaponType = type;
+    if (!row.onHitCond) { delete row.onHitCond; delete row.onHitPct; delete row.poisonDose; }
+    else {
+      row.onHitPct = Math.max(1, Math.min(100, Math.round(parseFloat(row.onHitPct) || 100)));
+      if (row.onHitCond === 'poisoned') row.poisonDose = _venomDose(row); else delete row.poisonDose;
+    }
     if (enchant) row.enchant = enchant;
     if (_r) {
       row.rangeIncrement = parseFloat(row.rangeIncrement) || 0;
@@ -9945,7 +9957,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261230c';
+const VERSION = 'v0.1.20261231a';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -12189,7 +12201,7 @@ const CONDITION_DEFS = [
   { key:'diseased',    label:'Diseased',    icon:'🤢', color:'#9aa63a', noArt:true,
     desc:'Sick: loses 1 Blood each combat round (which also weakens every physical stat but Toughness). Fight it off with a Toughness roll (uses your turn; the odds don\'t improve), or be cured by a spell or potion that clears it.' },
   { key:'poisoned',    label:'Poisoned',    icon:'🐍', color:'#a86adf', noArt:true,
-    desc:'Poisoned: loses 1 Toughness and 1 Blood each round. Shake it off with a Toughness roll that gets easier each round, or be cured by a spell or potion that clears it.' },
+    desc:'Poisoned: loses 1 Toughness and 1 Blood each round (more for a strong venom). Shake it off with a Toughness roll that gets easier each round, or be cured by a spell or potion that clears it.' },
   { key:'deafened',    label:'Deafened',    icon:'🔇', color:'#888888',
     desc:'Cannot hear.' },
   { key:'held',        label:'Held',        icon:'✊', color:'#d98c40',
@@ -12324,6 +12336,7 @@ async function setCondition(tokenId, condition, active, opts) {
     const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', poisoned: 'poisonsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
     if (condition === 'bleeding') for (const c of [...current]) if (c.startsWith('bleedrate:')) current.delete(c);
+    if (condition === 'poisoned') for (const c of [...current]) if (c.startsWith('poisondose:')) current.delete(c);
   }
   _markCondStarts(current);
   _dropStunIfDown(current);
@@ -12367,6 +12380,7 @@ async function setConditions(tokenId, changes) {
     const sweep = { slowed: 'legdmg:', stunned: 'stunsince:', bleeding: 'bleedsince:', poisoned: 'poisonsince:', corroding: 'corrodesince:', burning: 'burnsince:', buffed: 'buff:', held: 'heldby:', webbed: 'web:', target: 'facing:', vigilant: 'facing:' }[condition];
     if (sweep) for (const c of [...current]) if (c.startsWith(sweep)) current.delete(c);
     if (condition === 'bleeding') for (const c of [...current]) if (c.startsWith('bleedrate:')) current.delete(c);
+    if (condition === 'poisoned') for (const c of [...current]) if (c.startsWith('poisondose:')) current.delete(c);
   }
   const asleepChange = changes.filter(c => c[0] === 'asleep').pop();
   if (asleepChange) _linkAsleep(tokenId, current, !!asleepChange[1]);
@@ -14391,7 +14405,7 @@ const HIT_EFFECTS = [
     // Poison: drains Toughness and Blood together; only set directly (a spell, an enchantment or the GM).
     key: 'poisoned', label: 'Poisoned', icon: '🐍',
     gate: () => false,
-    onTick: async ent => { await applyPoisonTick(ent); },
+    onTick: async (ent, token) => { await applyPoisonTick(ent, _poisonDose(getConditions(token.id))); },
     deathMsg: 'died of poison',
   },
   {
@@ -14429,6 +14443,31 @@ const HIT_EFFECTS = [
     key: 'regenerating', label: 'Regenerating', icon: '💚',
     gate: () => false,
     onTick: async ent => { await applyRegenTick(ent, 1, 1); },
+  },
+  {
+    // Venom: a weapon action that sets a condition when it wounds (tail stinger, blow dart) - see the weapon editor's
+    // "Venom on a hit". A stronger dose replaces a weaker one; otherwise an affected target isn't rolled again.
+    key: 'venom',
+    gate: ctx => {
+      const w = ctx.weaponRow;
+      if (!w?.onHitCond || (w.damageMax > 0 && !(ctx.finalDamage > 0))) return false; // armor that stops the point stops the venom
+      return !ctx.conds.has(w.onHitCond) || (w.onHitCond === 'poisoned' && _venomDose(w) > _poisonDose(ctx.conds));
+    },
+    chance: ctx => Math.max(0, Math.min(1, (Number(ctx.weaponRow.onHitPct) || 100) / 100)),
+    labelFor: ctx => CONDITION_DEFS.find(d => d.key === ctx.weaponRow.onHitCond)?.label || ctx.weaponRow.onHitCond,
+    iconFor:  ctx => CONDITION_DEFS.find(d => d.key === ctx.weaponRow.onHitCond)?.icon || '🐍',
+    onHit: async ctx => {
+      const w = ctx.weaponRow;
+      await _applySpellCondition(ctx.targetTokenId, w.onHitCond, getEntity(ctx.attackerCombatantId), null);
+      if (w.onHitCond === 'poisoned') {
+        const conds = getConditions(ctx.targetTokenId);
+        const changes = [...conds].filter(c => c.startsWith('poisondose:')).map(c => [c, false]);
+        changes.push(['poisondose:' + _venomDose(w), true]);
+        await setConditions(ctx.targetTokenId, changes);
+      }
+      const def = CONDITION_DEFS.find(d => d.key === w.onHitCond);
+      logCombat(`${mapTokens[ctx.targetTokenId]?.label || 'The target'} is ${(def?.label || w.onHitCond).toLowerCase()} by the ${w.weapon.replace(' (Thrown)', '')}.`, 'hit');
+    },
   },
   {
     key: 'held', label: 'Grabbed',
@@ -17774,13 +17813,16 @@ async function applyBloodLoss(ent, amount) {
   await updateEntity(ent.ref, { damage: Object.assign({}, ent.damage, { blood: newBlood }) });
 }
 
+// Strength of a poisoning: how many Toughness and Blood go each round (poisondose: marker, 1 without one).
+function _venomDose(row) { return Math.max(1, Math.round(Number(row?.poisonDose) || 1)); }
+function _poisonDose(conds) { const m = [...(conds || [])].find(c => c.startsWith('poisondose:')); return m ? Math.max(1, parseInt(m.slice(11), 10) || 1) : 1; }
 // One round of poison, written once: Toughness (spilling into Blood) and Blood together.
-async function applyPoisonTick(ent) {
+async function applyPoisonTick(ent, dose = 1) {
   if (!ent) return;
   const tMax = Math.max(1, Math.round(ent.baseAttrs.Toughness ?? 10));
   const bMax = _bloodMax(tMax, ent.baseAttrs._bloodMult);
-  let toughness = (ent.damage.toughness || 0) + _POISON_TOUGHNESS;
-  let blood = (ent.damage.blood || 0) + _POISON_BLOOD;
+  let toughness = (ent.damage.toughness || 0) + _POISON_TOUGHNESS * dose;
+  let blood = (ent.damage.blood || 0) + _POISON_BLOOD * dose;
   if (toughness > tMax) { blood += toughness - tMax; toughness = tMax; }
   await updateEntity(ent.ref, { damage: Object.assign({}, ent.damage, { toughness, blood: Math.min(bMax, blood) }) });
   await _wakeOnHurt(ent.ref);
