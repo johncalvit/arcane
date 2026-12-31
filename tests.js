@@ -4139,7 +4139,10 @@ test('Natural weapons', 'one definition scales with size; bites can grab', async
   const human = _naturalRow(bite, 6, 'Human'), wolf = _naturalRow(bite, 3, 'x'), dragon = _naturalRow(bite, 48, 'x');
   T.eq([human.damageMax, human.reach], [bite.damageMax, bite.reach], 'human size is the written entry');
   T.ok(wolf.damageMax < human.damageMax && dragon.damageMax > 2 * human.damageMax, 'smaller hits less, bigger more');
-  T.ok(dragon.reach > human.reach && dragon.maxPowerMod > human.maxPowerMod, 'and reaches further');
+  T.ok(dragon.reach > human.reach, 'and reaches further');
+  T.eq(_naturalRow({ ...bite, damageMax: 8 }, 25, 'x').damageMax, 48, 'a size 25 bite of 8 does 48');
+  T.eq(_naturalRow({ ...bite, damageMax: 8 }, 3, 'x').damageMax, 6, 'small bodies use the gentler square root');
+  T.eq([wolf.maxPowerMod, dragon.maxPowerMod], [bite.maxPowerMod, bite.maxPowerMod], 'size leaves the power modifier alone');
   const sword = MELEE_WEAPONS.find(r => !r.naturalSlot && r.damageMax > 0);
   T.ok(_naturalRow(sword, 48, 'x') === sword, 'held weapons are untouched');
   T.ok(_canGrab(bite) && !_canGrab(sword) && !_canGrab({ ...bite, canGrab: false }), 'who can hang on');

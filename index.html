@@ -9945,7 +9945,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261230a';
+const VERSION = 'v0.1.20261230b';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -14551,12 +14551,14 @@ function _grappleMax(ent) {
 }
 
 // ── Natural weapons scale with the creature ─────────────────────────────────
-// Each natural weapon is defined once, for a human-sized body (size 6). The one using it multiplies damage, power
-// modifier, reach and knockback by the square root of its size over 6, and a species may hit above or below its
-// size (NatDamage, default 1).
+// Each natural weapon is defined once, for a human-sized body (size 6). Maximum damage grows with (size/6)^1.25
+// for bigger bodies and the square root for smaller ones; reach and knockback use the square root. The power
+// modifier is not scaled by size (the species' Power already is its strength). A species may hit above or below
+// its size (NatDamage, default 1).
 const SIZE_REF = 6;
 const GRAB_WEAPONS = ['Fangs', 'Mandibles', 'Talons', 'Vampire Fangs']; // unless the weapon entry says otherwise
 function _sizeFactor(size) { return Math.sqrt(Math.max(1, Number(size) || SIZE_REF) / SIZE_REF); }
+function _sizeDamage(size) { const f = _sizeFactor(size); return f > 1 ? Math.pow(f, 2.5) : f; } // f = sqrt(size/6)
 function _canGrab(row) {
   if (!row) return false;
   if (row.canGrab !== undefined && row.canGrab !== '') return row.canGrab === true || String(row.canGrab) === '1';
@@ -14565,11 +14567,11 @@ function _canGrab(row) {
 // The weapon row as THIS body uses it. Anything that isn't a natural weapon comes back untouched.
 function _naturalRow(row, size, species) {
   if (!row || !row.naturalSlot) return row;
-  const f = _sizeFactor(size), dmgF = f * (Number(RACE_DATA[species]?.NatDamage) || 1);
-  const half = v => Math.round(v * 2) / 2, hurt = v => (v > 0 ? Math.max(1, Math.round(v * dmgF)) : v);
+  const f = _sizeFactor(size), nat = Number(RACE_DATA[species]?.NatDamage) || 1;
+  const half = v => Math.round(v * 2) / 2, hurt = v => (v > 0 ? Math.max(1, Math.round(v * _sizeDamage(size) * nat)) : v);
   const reach = half((Number(row.reach) || 0) * f + Math.max(0, f - 1)); // a big body's bite also reaches further
-  return { ...row, damageMax: hurt(row.damageMax), maxPowerMod: Math.round((row.maxPowerMod ?? 0.5) * dmgF * 100) / 100,
-    reach, minReach: Math.min(Number(row.minReach) || 0, reach), knockback: Math.round(_knockbackFor(row) * dmgF),
+  return { ...row, damageMax: hurt(row.damageMax), maxPowerMod: Math.round((row.maxPowerMod ?? 0.5) * nat * 100) / 100,
+    reach, minReach: Math.min(Number(row.minReach) || 0, reach), knockback: Math.round(_knockbackFor(row) * f * nat),
     canGrab: _canGrab(row) };
 }
 function _naturalRowFor(row, ref) {
