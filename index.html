@@ -9945,7 +9945,7 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-const VERSION = 'v0.1.20261230b';
+const VERSION = 'v0.1.20261230c';
 
 // ─── UPDATE PROMPT ───────────────────────────────────────────────────────────
 // A tab that has been open for a while keeps running the version it loaded (signing in as someone else does not
@@ -14552,7 +14552,8 @@ function _grappleMax(ent) {
 
 // ── Natural weapons scale with the creature ─────────────────────────────────
 // Each natural weapon is defined once, for a human-sized body (size 6). Maximum damage grows with (size/6)^1.25
-// for bigger bodies and the square root for smaller ones; reach and knockback use the square root. The power
+// for bigger bodies and the square root for smaller ones. A bigger body reaches half a foot further per point of
+// size over 6; a smaller one's reach, and all knockback, use the square root. The power
 // modifier is not scaled by size (the species' Power already is its strength). A species may hit above or below
 // its size (NatDamage, default 1).
 const SIZE_REF = 6;
@@ -14569,7 +14570,8 @@ function _naturalRow(row, size, species) {
   if (!row || !row.naturalSlot) return row;
   const f = _sizeFactor(size), nat = Number(RACE_DATA[species]?.NatDamage) || 1;
   const half = v => Math.round(v * 2) / 2, hurt = v => (v > 0 ? Math.max(1, Math.round(v * _sizeDamage(size) * nat)) : v);
-  const reach = half((Number(row.reach) || 0) * f + Math.max(0, f - 1)); // a big body's bite also reaches further
+  const base = Number(row.reach) || 0, over = (Number(size) || SIZE_REF) - SIZE_REF;
+  const reach = half(over > 0 ? base + over / 2 : base * f); // a big body's bite also reaches further
   return { ...row, damageMax: hurt(row.damageMax), maxPowerMod: Math.round((row.maxPowerMod ?? 0.5) * nat * 100) / 100,
     reach, minReach: Math.min(Number(row.minReach) || 0, reach), knockback: Math.round(_knockbackFor(row) * f * nat),
     canGrab: _canGrab(row) };
